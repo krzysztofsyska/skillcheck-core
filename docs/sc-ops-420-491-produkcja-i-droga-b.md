@@ -133,16 +133,20 @@ Kroki:
      `select private.rotate_sales_lead_request_secret(encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'));`
      w ramce `begin;` … `commit;` wymaganej przez `apply.mjs`. Nikt jej nie zna i niczego nie
      kopiuje. Skutek: późniejsze włączenie formularza wymaga nowej rotacji ze znaną wartością.
-   - Formularz **włączony**: Vercel i baza muszą mieć tę samą wartość, więc ktoś musi ją znać. To
-     osobna decyzja właściciela (TAK/NIE: najpierw wyłączyć formularz na czas wymiany — polecane —
-     albo osobna instrukcja wymiany ze znaną wartością). Ten dokument jej nie opisuje.
+   - Formularz **włączony**: **wariant niedostępny** do czasu osobnego, zrecenzowanego runbooka
+     (zadanie T6). Vercel i baza muszą mieć tę samą wartość, a w oknie przejściowym baza przyjmuje
+     podpis zarówno nowym, jak i starym kluczem — przyjęte zgłoszenie nie dowodzi więc, że Vercel
+     podpisuje nową wartością, a samo zgłoszenie zapisuje dane i może uruchomić prawdziwą wysyłkę.
+     Brak dziś sondy, która bez ujawniania wartości i bez zapisu zgłoszenia odróżnia klucze. Do
+     tego czasu jedyna droga: decyzja właściciela TAK/NIE o wyłączeniu formularza na czas wymiany
+     (polecane), potem wariant z formularzem wyłączonym.
    - `previous_set = true` przed startem: poprzednia rotacja niedokończona — najpierw krok 3–4.
 2. **Rotacja.** Wykonawca: PR z migracją rotacji (L3, niezależny przegląd); po wydaniu na `main`
    link dla właściciela do zatwierdzenia `db-migrate-production`. Właściciel: jedno zatwierdzenie.
 3. **Potwierdzenie przed wycofaniem (agent).** Krok 0 ponownie: oczekiwane `current_ok = true`,
-   `previous_set = true`, `request_secret_rotated_at` z dnia rotacji; stan formularza bez zmian
-   (wyłączony) albo — w wariancie z formularzem włączonym — potwierdzenie, że nowa konfiguracja
-   Vercel działa (zgłoszenie testowe przyjęte). Wynik w #420, bez wartości.
+   `previous_set = true`, `request_secret_rotated_at` z dnia rotacji; formularz nadal wyłączony
+   (`SALES_LEADS_ENABLED` w Vercel Production różne od `true`). Ani upływ 60 minut, ani przyjęte
+   zgłoszenie nie są dowodem wystarczającym do wycofania. Wynik w #420, bez wartości.
 4. **Wycofanie.** Dopiero po kroku 3 i najwcześniej 60 minut po rotacji (najprościej następnego
    dnia): osobny PR z migracją `select private.retire_sales_lead_previous_secret();`, ta sama
    ścieżka i jedno zatwierdzenie właściciela. Za wcześnie → `sales_lead_secret_history_open`, nic
@@ -273,7 +277,7 @@ która wywołała przebieg (`ref: ${{ github.sha }}`), z kluczem OpenAI w zmienn
 | # | Czynność | Kiedy | Blokuje |
 |---|---|---|---|
 | O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest); środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu | od razu; lepiej po T3 (rola tylko do odczytu) | nocną próbę odtworzenia |
-| O2 | Rotacja `request_secret_current` (sekcja 3): decyzja o wariancie, gdy formularz jest włączony; potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
+| O2 | Rotacja `request_secret_current` (sekcja 3): gdy formularz jest włączony — decyzja TAK/NIE o jego wyłączeniu na czas wymiany (wariant z włączonym formularzem niedostępny do T6; upływ 60 minut ani udane zgłoszenie nie wystarczają do wycofania starego klucza); potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
 | O3 | Sekret `AUTO_MIGRATE_DATABASE_URL` w środowisku `auto-migrate`; środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu (inaczej dostałby go job z innej gałęzi, który wskaże to środowisko) | po decyzji o roli (sekcja 4) | drogę B |
 | O4 | `SUPABASE_ACCESS_TOKEN` w `agent-control` | **dopiero po T1** (sekcja 5) | drogę B (dowód kopii) |
 | O5 | Opcjonalnie `PRODUCTION_DATABASE_CA_CERT` w `production-approval` (Supabase → Database → SSL Configuration → Download certificate) | dowolnie | nic (wzmocnienie) |
@@ -309,6 +313,7 @@ rotacji, w tej samej sesji: `production-approval` → `PRODUCTION_DATABASE_URL` 
 | T2 | `preview-ai-smoke.yml`: uruchamiać skrypt smoke z zaufanego `integration` (jak `preflight`), limit 10 analiz i strażnik bazy w zaufanym kodzie. | L3, OPERATIONS | sekcja 6 |
 | T3 | Rola bazy tylko do odczytu dla próby odtworzenia (migracja z grantami — `NON_ADDITIVE_SQL`, więc przez `db-migrate-production` za zgodą właściciela) + aktualizacja opisu O1. | L3, BACKEND | sekcja 4 |
 | T4 | (Tylko na życzenie właściciela) PASS nocnej próby jako dodatkowy warunek drogi B. | L3, OPERATIONS | sekcja 2 |
+| T6 | (Tylko jeśli właściciel chce rotacji przy włączonym formularzu) Sonda zgodności klucza: funkcja w bazie, która dla podpisu kontrolnego zwraca wyłącznie, czy pasuje do `request_secret_current` (bez wartości, bez zapisu zgłoszenia i bez wysyłki), plus osobny, zrecenzowany runbook wymiany ze znaną wartością. | L3, BACKEND (migracja z funkcją — droga A) | sekcja 3 |
 | T5 | Sprawdzić ustawienia środowisk (`production-approval`: zatwierdzający; `auto-migrate`, `backup-drill`: tylko `main`) — odczyt sesją z dostępem do ustawień repozytorium; wynik w #491. | L1, OPERATIONS | sekcja „Jak to sprawdzono” |
 
 ## 10. Bezpieczeństwo publikacji tego PR
