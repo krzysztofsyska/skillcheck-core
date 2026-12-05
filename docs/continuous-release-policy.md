@@ -111,6 +111,11 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
   - Backup proof = the Supabase Management API backup list (`tools/release/auto/backups.mjs`,
     GET only, token `SUPABASE_ACCESS_TOKEN` of `agent-control`); no token or a failed read is
     `BACKUP_EVIDENCE_MISSING`.
+    The nightly restore drill (below) is **not** part of this gate: its result neither blocks nor
+    unblocks the publisher. The same `SUPABASE_ACCESS_TOKEN` also enables the worker deploy step
+    (#461), which then runs on its own when the scope after the merge is unknown or a rollback is
+    resumed; placing the token is therefore held until that step has its own switch (task T1 in
+    `docs/sc-ops-420-491-produkcja-i-droga-b.md`).
   - Flow in one run: `publish` stops at `AWAIT_MIGRATIONS` (release PR open, its CI green, every
     gate rechecked) → `migrate` (`tools/release/auto/migrate.mjs`, trusted `main` code) takes the
     list from the release commit itself (only new files, `DESTRUCTIVE_SQL` again), checks the
