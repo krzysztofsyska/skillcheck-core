@@ -19,7 +19,7 @@ Never ask, just do:
 - technical and product-detail choices inside the scope of `docs/ROADMAP.md` (technical limits such as file size or rate limits — not package sizes or CV counts; wording, error handling, data minimisation, test setup). Pick the safer option, write the reasoning in the PR description and mention it in one line in the report.
 
 Still the owner's decision (ask once, YES/NO with a recommendation, all open questions in one message):
-- approving production database migrations in `production-approval`;
+- approving production database migrations in `production-approval` (every migration except the additive ones that path B releases by itself — `AGENTS.md`, Production access rule 1, #491);
 - new costs (paid services, plans, domains);
 - external or irreversible actions (any contact with real candidates or customers by any channel, deleting real data, changing production settings or secrets);
 - billing and charge actions, including package or balance changes in `/operator/billing` on production;

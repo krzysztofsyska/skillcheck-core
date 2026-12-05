@@ -111,6 +111,14 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
   - Backup proof = the Supabase Management API backup list (`tools/release/auto/backups.mjs`,
     GET only, token `SUPABASE_ACCESS_TOKEN` of `agent-control`); no token or a failed read is
     `BACKUP_EVIDENCE_MISSING`.
+    The nightly restore drill (below) is a separate check: it proves that a copy can be
+    restored, but the publisher does not read its result. The same `SUPABASE_ACCESS_TOKEN` is
+    also what #461 needs for the worker deploy, so placing it affects both (setup and order:
+    `docs/release/backup-drill-auto-migrate-konfiguracja.md`).
+  - Access rule: path B is written into `AGENTS.md`, Production access rule 1, with the owner's
+    verbatim words. The environment must be restricted to deployment branch `main` **before** the
+    secret is placed: a job on any other branch that names the environment would otherwise
+    receive it.
   - Flow in one run: `publish` stops at `AWAIT_MIGRATIONS` (release PR open, its CI green, every
     gate rechecked) → `migrate` (`tools/release/auto/migrate.mjs`, trusted `main` code) takes the
     list from the release commit itself (only new files, `DESTRUCTIVE_SQL` again), checks the

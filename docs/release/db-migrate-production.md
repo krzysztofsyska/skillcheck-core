@@ -2,7 +2,10 @@
 
 TASK: SC-OPS-DB-MIGRATE · LEVEL: L3 · SCOPE: OPERATIONS · PRODUCTION_APPROVAL: NO
 
-Jedyna dozwolona ścieżka migracji bazy produkcyjnej (AGENTS.md, zasady dostępu do produkcji, pkt 1).
+Droga A migracji bazy produkcyjnej (AGENTS.md, zasady dostępu do produkcji, pkt 1): jedyna droga dla
+migracji kasujących lub przerabiających dane i dla wszystkiego, czego nie wypuszcza droga B. Migracje
+tylko dodające może wgrać sam publikator drogą B (#491, `docs/continuous-release-policy.md`), gdy
+właściciel ustawi jej sekret (`docs/release/backup-drill-auto-migrate-konfiguracja.md`).
 Agent nie uruchamia tego workflow, nie zatwierdza go i nie zna sekretów. Robi to wyłącznie właściciel.
 
 ## Jak to działa

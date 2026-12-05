@@ -29,8 +29,9 @@ their own subject, those files win; on gates, this file wins.
 - **CI** — deterministic checks.
 - **`chatgpt-codex-connector` bot** — comments on PRs automatically. Do not wait for it; handle its
   findings if it has posted (see „Review loop”).
-- **Owner (Krzysztof)** — approves production database migrations in `production-approval`, new
-  costs, and external or irreversible actions. Nothing else; no routine acceptance is needed.
+- **Owner (Krzysztof)** — approves, in `production-approval`, every production database migration
+  that path B (rule 1, #491) does not release by itself; approves new costs and external or
+  irreversible actions. Nothing else; no routine acceptance is needed.
 
 The author of a change never reviews or merges it.
 
@@ -47,7 +48,7 @@ The owner is not technical and works mostly from his phone.
 - When something truly needs him (a key, a credential, an approval listed above): a direct link and
   exactly what to click. If a check needs something the agent lacks, report it as a blocker with a
   proposal that removes the need for the owner next time.
-- In the release path (CI, review, merge into `integration`, the automatic publisher #369, promotions), do not add gates or steps that need an owner click or a proof issuer that does not exist. This does not remove any owner decision listed in `CLAUDE.md` or the prohibitions below: production migrations through `production-approval`, new costs, secrets and settings, data deletion and external or irreversible actions still need the owner.
+- In the release path (CI, review, merge into `integration`, the automatic publisher #369, promotions), do not add gates or steps that need an owner click or a proof issuer that does not exist. This does not remove any owner decision listed in `CLAUDE.md` or the prohibitions below: production migrations through `production-approval` (all except the additive ones path B releases by itself, rule 1), new costs, secrets and settings, data deletion and external or irreversible actions still need the owner.
 
 ## Commands
 
@@ -125,8 +126,9 @@ policy”). A full `integration -> main` promotion goes like this:
    owner has said he can approve the migrations right away.
 4. Only that reviewer session merges the promotion into `main` (merge method `merge`,
    `expectedHeadSha` = reviewed SHA). The builder never merges a promotion.
-5. Production migrations still run only through `db-migrate-production` after the **owner's**
-   approval (rule 1). Edge Functions and secrets are not deployed by an agent.
+5. Production migrations of a promotion run only as rule 1 allows: through `db-migrate-production`
+   after the **owner's** approval, or, for additive migrations only, through path B (#491) in the
+   publisher. Edge Functions and secrets are not deployed by an agent.
 6. Right after the merge, the merging session tells the owner, in Polish, what went in and, if there
    are migrations, gives the direct link to approve them and what to click. Smoke tests and
    production documentation are required before DONE.
@@ -145,7 +147,10 @@ policy”). A full `integration -> main` promotion goes like this:
 
 These rules apply to every agent session and to its MCP connections and tokens.
 
-1. Production migrations run only through the `db-migrate-production` workflow in the `production-approval` environment, after an owner approval bound to the exact release SHA and the exact list of migrations. Migrations are applied one by one in manifest order, never with `supabase db push`. The ledger records `statements` and the file hash for every migration (`statements = NULL` is not allowed). Production database credentials exist only as secrets of that environment. The workflow is `.github/workflows/db-migrate-production.yml` on `main` and `integration`.
+1. Production migrations run through exactly two paths. Both apply migrations one by one in manifest order through `tools/db-migrate/apply.mjs`, never with `supabase db push`, and the ledger records `statements` and the file hash for every migration (`statements = NULL` is not allowed).
+   - **Path A — owner approval (default, and the only path for everything path B refuses):** the `db-migrate-production` workflow in the `production-approval` environment, after an owner approval bound to the exact release SHA and the exact list of migrations. The workflow is `.github/workflows/db-migrate-production.yml` on `main` and `integration`.
+   - **Path B — additive migrations released by the publisher (#491).** Owner decision, verbatim (`docs/DECYZJE.md`, 17.11.2026): 07:20 „Na pierwsze pytanie to będzie B”, 07:25 „Część pierwsza to uruchom.” — to the option „B. Automat dla bezpiecznych zmian — Zmiany, które tylko dodają (nowa tabela, nowa kolumna), idą same po sprawdzeniu świeżej kopii; kasujące lub przerabiające dane dalej czekają na Ciebie”. The publisher (`.github/workflows/auto-release.yml`, job `migrate`, trusted `main` code) applies a release's migrations only when every one passes the additive-only and `DESTRUCTIVE_SQL` gates and a completed Supabase backup at most 24 h old is proven (details and reason codes: `docs/continuous-release-policy.md`). Anything else waits for path A. Path B stays inert (`MIGRATION_EXECUTOR_UNAVAILABLE`) until the owner places its secret; setup: `docs/release/backup-drill-auto-migrate-konfiguracja.md`.
+   - **Where owner-level production database credentials may exist** (a login that can run migrations or read every table; narrow application roles the app itself uses are not meant here): only as GitHub environment secrets, never in Vercel, the repository or an agent session: `production-approval` (path A), `auto-migrate` (path B executor `AUTO_MIGRATE_DATABASE_URL`, deployment branch `main` only, used only by the `migrate` job) and `backup-drill` (`BACKUP_DRILL_DATABASE_URL`, read-only nightly restore drill, deployment branch `main` only). Only the owner creates or changes them (rules 3 and 5). The publisher job never receives a database credential; the `production-approval` credential is never used by the publisher.
 2. The production Supabase project (`wsvjawuikxfzjyivxgsu`) is reachable from agent sessions only through Supabase MCP with `read_only=true` and `project_ref=wsvjawuikxfzjyivxgsu`. Write-capable Supabase MCP is allowed only for development projects or branches. Vercel Preview builds of `integration` use `skillcheck-preview` (`orbyscrupgnupifzlqxp`) through branch-scoped `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 3. Agents do not change Vercel Production environment variables, secrets, aliases, domains, deployment protection or shareable/bypass links. Only the owner does, or a pipeline after an approval. Tools that create share links as a side effect (for example fetching a protected deployment URL through Vercel MCP) are not used against production.
 4. Any production change made outside the pipeline is an incident, not a missing record. It is reported in an issue with SHA, time, actor and scope.
@@ -176,7 +181,7 @@ Details and reason codes: [docs/continuous-release-policy.md](docs/continuous-re
 - **Payment path (owner decision 19.11.2026, `docs/DECYZJE.md`)**: the payment-path freeze is lifted. Building and reviewing changes to the payment integration (Stripe), the purchase flow, prices, the package catalog and order states is allowed; such PRs are merged into `integration` like other work and reach production like any other reviewed work, through the publisher or a promotion. Payments in this repository move to Stripe (the same Stripe account of KTIG Consulting as `skillcheck-preselekcja`); Przelewy24 is to be removed. The publisher stops refusing them (`PAYMENT_PATH_FREEZE`, `PAYMENT_CONTENT_FREEZE`) once PR #564 is on `main`; that PR changes the publisher itself, so it reaches `main` only through a promotion under „Production loop”, and until then the publisher on `main` still refuses them. After that it refuses only the money-moving and invoicing core by path and content (`PAYMENTS`, `PAYMENTS_CONTENT`: billing, `sc19-payment*`, P24, Fakturownia); those go to production through a promotion under „Production loop”. Opened by the owner on 20.11.2026, 18:29 (`docs/DECYZJE.md`, point 5): live Stripe payments on the KTIG Consulting account and the Fakturownia automation (VAT invoice after a confirmed payment, correction after a refund, existing `FAKTUROWNIA_*` variables; Fakturownia sends to KSeF itself). Single, explicit exception to Production access rule 3, to „production secret changes” and to the #369 line on production secrets: for the Stripe launch task only, the builder session the owner instructed may write one value — `STRIPE_WEBHOOK_SECRET` (Production, sensitive) in the Vercel project `skillcheck-core` — returned by Stripe when the webhook endpoint is created. No other variable or secret. Still closed: prices other than `docs/cennik-2026-11-02.md`, reading or changing any other secret, and deleting the `P24_*` variables without the owner's consent.
 - **Voicebot cost (owner decision 19.11.2026)**: a paid call provider (Retell) is allowed with a hard limit of 50 zł per month, enforced in the application itself (above the limit no new call starts and the owner is notified). Real calls start only after the owner enters the provider key.
 - **Worker gate**: `WORKER_DEPLOY_REQUIRED` stays until the automatic screening-worker deploy (#461) works.
-- **Always refused automatically**: real charges and other live payment actions, the money-moving and invoicing core (`PAYMENTS`, see above), outbound sends, workflows/pipeline/secrets, destructive SQL, and every migration until a fresh backup and an unattended migration executor exist (#491).
+- **Always refused automatically**: real charges and other live payment actions, the money-moving and invoicing core (`PAYMENTS`, see above), outbound sends, workflows/pipeline/secrets, destructive SQL, every non-additive migration (it waits for path A, rule 1), and every additive migration until a fresh backup is proven and the unattended migration executor exists (path B, #491).
 - Rulesets `main-production-protection` and `protect-main-integration` stay as they are. Data deletion, prices outside `docs/cennik-2026-11-02.md`, live payment actions, new real sends, new costs, wider access and production secrets still need separate owner consent.
 
 ## Agent controller
