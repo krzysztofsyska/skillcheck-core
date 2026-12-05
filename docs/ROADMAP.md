@@ -249,6 +249,7 @@ nie dodają nowego zakresu.
 |---|---|---|---|
 | Brakujące przejścia raportu na Preview | R2 | dwa punkty NOT RUN z 26.11.2026: stronicowanie historii eksportów przy 100+ wpisach oraz wpis byłego członka firmy („former_member”); dane testowe na `skillcheck-preview` | `docs/checks/r2-preview-walk-2026-11-26.md` |
 | Porównanie bazy produkcji z kodem na żywo | R0 SC-002 | porównanie tylko do odczytu (Supabase MCP `read_only=true`, AGENTS.md zasada 2); dowód: 29.11.2026 `db-migrate-production` nr 20 wgrał 5 ostatnich migracji, w repozytorium jest 117 plików migracji | `docs/checks/sc002-db-parity-2026-11-26.md` |
+| Pozostałości tylko na Preview (schemat `checkout`, 3 wpisy w rejestrze) | R0 SC-002 | zostawić bez zmian (zalecenie raportu: bez działania) i zapisać to w dowodzie SC-002; zgoda właściciela potrzebna dopiero, gdyby ktoś proponował usunięcie | `docs/checks/sc002b-preview-sync-2026-11-27.md` |
 | Przygotowanie testu końcowego SC-005/006 i SC-009 do uruchomienia jednym poleceniem po wpisaniu klucza AI | R0 | scenariusze, konta testowe trzech ról, fikcyjne CV; bez wywołań AI do czasu klucza | `docs/release/preview-openai-testy.md` |
 | Migracje rotacji `request_secret_current` (dwa pliki, osobne PR, L3) | #420 | najpierw sprawdzenie obecności (bez odczytu wartości); potem pliki wg procedury; wgrywa je droga A po zgodzie właściciela | `docs/release/rotacja-request-secret-420.md` |
 | Weryfikacja po ustawieniu sekretów drogi B, próby kopii i tokenu Supabase | #491, #461 | odczyt logów przebiegów `backup-restore-drill` i `auto-release` (bez wartości sekretów); #461 etap 2 dopiero po jednym prawdziwym, potwierdzonym wdrożeniu workera | `docs/release/backup-drill-auto-migrate-konfiguracja.md` |
@@ -269,7 +270,6 @@ koszty, zgody na migracje drogą A, realne wysyłki). Wszystkie kroki „przy ko
 | Adres dla testu white-label: subdomena posiadanej domeny (bez kosztu) albo nowa domena (koszt) | ustawienie DNS domeny produkcyjnej lub nowy koszt | R8 przejście na Preview | `docs/white-label-uruchomienie.md` |
 | Prawdziwe rozmowy voicebota (klucz dostawcy rozmów) i e-mail o przekroczeniu limitu 50 zł | sekret, nowa realna wysyłka | R6, R7 limit kosztu | R6, R7 w tym pliku |
 | Włączenie flag cennika (W3, W4, suwak) i kontroli kosztów AI na produkcji | ustawienia produkcji, ceny widoczne klientom | R5, R9 krok 2 | R5, R9 w tym pliku |
-| Pozostałości tylko na Preview (schemat `checkout`, 3 wpisy w rejestrze): usunąć czy zostawić — rekomendacja: zostawić (nie przeszkadzają) | usunięcie danych jest nieodwracalne | domknięcie R0 SC-002 | `docs/checks/sc002b-preview-sync-2026-11-27.md` |
 
 Nie są już blokadą (zrobione): rotacja hasła bazy produkcyjnej (#420, 16.11.2026, sprawdzona
 przebiegiem `db-migrate-production` 43919976736) — nie powtarzać; migracje z 27.11.2026 (SC-003a,

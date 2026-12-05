@@ -116,7 +116,9 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
     also what #461 needs for the worker deploy, so placing it affects both (setup and order:
     `docs/release/backup-drill-auto-migrate-konfiguracja.md`).
   - Access rule: path B is written into `AGENTS.md`, Production access rule 1, with the owner's
-    verbatim words. The environment must be restricted to deployment branch `main` **before** the
+    verbatim words. Path B covers only the single-PR releases the publisher prepares itself;
+    migrations that reach `main` through an `integration -> main` promotion always go through
+    `db-migrate-production` (the publisher skips commits already on `main`). The environment must be restricted to deployment branch `main` **before** the
     secret is placed: a job on any other branch that names the environment would otherwise
     receive it.
   - Flow in one run: `publish` stops at `AWAIT_MIGRATIONS` (release PR open, its CI green, every

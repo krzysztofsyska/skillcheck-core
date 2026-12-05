@@ -70,9 +70,13 @@ właściciela, `docs/release/db-migrate-production.md`).
 ```sql
 -- #420: unieważnia wartość odsłoniętą 11.11.2026. Nowa wartość powstaje tutaj, nigdzie nie jest
 -- zapisana poza bazą. 2 losowe UUID v4 (244 bity losowości) -> sha256 -> 64 znaki hex.
+begin;
+
 select private.rotate_sales_lead_request_secret(
   encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex')
 );
+
+commit;
 ```
 
 **M2 — wyczyszczenie poprzedniej wartości** (osobne wydanie, najwcześniej 60 minut po M1;
@@ -80,8 +84,16 @@ najprościej następnego dnia):
 
 ```sql
 -- #420: odsłonięta wartość przestaje działać także jako „poprzednia”.
+begin;
+
 select private.retire_sales_lead_previous_secret();
+
+commit;
 ```
+
+Oba pliki muszą mieć dokładnie jedną samodzielną linię `begin;` (pierwsze polecenie) i jedną
+`commit;` (ostatnie) — inaczej `tools/db-migrate/apply.mjs` (`unframe`) odmówi wykonania. Przed
+otwarciem PR wykonawca sprawdza to lokalnie funkcją `unframe` i pełnym łańcuchem migracji w CI.
 
 Zachowanie bezpieczne z kodu funkcji:
 
