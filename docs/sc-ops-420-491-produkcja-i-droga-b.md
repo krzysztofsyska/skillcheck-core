@@ -53,9 +53,13 @@ Reguła wymienia też trzy środowiska, w których mogą być dane dostępowe do
 `AGENTS.md`, linia „Always refused automatically” w `AGENTS.md`, pierwsza pozycja listy decyzji
 właściciela w `CLAUDE.md` i wiersz #491 w `docs/ROADMAP.md`.
 
-Bez zmian: zakaz `supabase db push`, rejestr (ledger) z `statements` i hashem, reguły 2–6, krok 5
-„Production loop” (promocja `integration → main` nie wgrywa migracji sama — robi to dalej
-`db-migrate-production` albo, dla migracji dodających, publikator).
+**Promocje `integration → main`.** Droga B obejmuje tylko pojedyncze wydania, które publikator
+przygotowuje sam (`release/auto-pr-<N>`). Publikator pomija PR-y, których commit jest już na `main`
+(`publisher.mjs`: `merge-base --is-ancestor … origin/main` → pominięcie), więc migracje, które trafiły
+na `main` promocją, **zawsze** idą ręcznie przez `db-migrate-production` za zgodą właściciela —
+także dodające. Zapisane w regule 1 (b) i w kroku 5 „Production loop”.
+
+Bez zmian: zakaz `supabase db push`, rejestr (ledger) z `statements` i hashem, reguły 2–6.
 
 ## 2. Zabezpieczenia migracji — wszystkie zachowane
 
@@ -86,46 +90,68 @@ zmiana kodu — zadanie T4.
 ## 3. Procedura rotacji `request_secret_current`
 
 Sekret podpisu formularza kontaktowego (`private.sales_lead_settings.request_secret_current`) został
-odsłonięty w dwóch sesjach agentów 11.11.2026 (issue #420). **Rotacja: NIE ZROBIONA.**
+odsłonięty w dwóch sesjach agentów 11.11.2026 (issue #420). **Rotacja: NIE ZROBIONA. Ten PR jej nie
+wykonuje** — opisuje tylko procedurę.
 
 Jak to działa (z migracji `20261007000200_sales_leads.sql` i `app/rozmowa/actions.ts`):
 
 - aplikacja podpisuje zgłoszenie wartością zmiennej `SALES_LEAD_REQUEST_SECRET` (Vercel Production);
-  baza sprawdza podpis kluczem `request_secret_current` **albo** `request_secret_previous`;
-- `private.rotate_sales_lead_request_secret(new_secret)` przenosi obecny klucz do „poprzedniego”,
-  wstawia nowy (min. 32 bajty) i zapisuje czas; drugiej rotacji nie da się zacząć, dopóki poprzedni
-  klucz nie zostanie wycofany (`sales_lead_secret_rotation_busy`);
-- `private.retire_sales_lead_previous_secret()` usuwa poprzedni klucz, najwcześniej 60 minut po
-  rotacji (wcześniej `sales_lead_secret_history_open`).
+  baza przyjmuje podpis kluczem `request_secret_current` **albo** — dopóki nie jest pusty —
+  `request_secret_previous`;
+- `private.rotate_sales_lead_request_secret(new_secret)`: obecny → poprzedni, nowy (min. 32 bajty)
+  → obecny, zapis czasu; przy niewycofanym poprzednim kończy się `sales_lead_secret_rotation_busy`
+  i nic nie zmienia;
+- `private.retire_sales_lead_previous_secret()`: czyści poprzedni, najwcześniej 60 minut po rotacji
+  (wcześniej `sales_lead_secret_history_open`, nic się nie zmienia);
+- obie funkcje są niedostępne dla `anon` i `authenticated`; wywołuje je migracja.
 
-Dzięki temu zmiana jest bez przerwy w działaniu formularza: przez co najmniej 60 minut ważne są oba
-klucze.
+Wniosek: **sama rotacja nie wystarcza.** Odsłonięta wartość staje się „poprzednią” i nadal przyjmuje
+podpisy, dopóki nie zostanie wycofana. Część #420 jest zamknięta dopiero po wycofaniu.
 
-Kolejność (krok 1–4 wykonuje właściciel, bo dotyczy sekretu produkcyjnego i zmiennej Vercel
-Production — reguły 3 i 6 `AGENTS.md`; agent nie zna i nie potrzebuje wartości):
+Zasady procedury:
 
-1. Wygenerować nową losową wartość, co najmniej 32 znaki (np. generator haseł w menedżerze haseł,
-   64 znaki szesnastkowe). Nie wklejać jej do czatu ani do issue.
-2. Supabase → projekt `wsvjawuikxfzjyivxgsu` → SQL Editor
-   (https://supabase.com/dashboard/project/wsvjawuikxfzjyivxgsu/sql/new): uruchomić
-   `select private.rotate_sales_lead_request_secret('<nowa wartość>');`
-3. W ciągu 60 minut: Vercel → projekt `skillcheck-core` → Settings → Environment Variables →
-   `SALES_LEAD_REQUEST_SECRET` (Production) → Edit → nowa wartość → Save; potem Deployments →
-   ostatnie wdrożenie produkcyjne → „Redeploy” (zmienna działa dopiero w nowym wdrożeniu).
-4. Po co najmniej 60 minutach w tym samym SQL Editor:
-   `select private.retire_sales_lead_previous_secret();`
-5. Sprawdzenie (agent, tylko odczyt, Supabase MCP `read_only=true`, test obecności — reguła 6):
-   `select request_secret_previous is null as retired, request_secret_rotated_at from private.sales_lead_settings;`
-   oczekiwane: `retired = true` i data rotacji z dnia wykonania. Agent zapisuje wynik w #420
-   (czas, wykonawca: właściciel, zakres) — to spełnia wymóg zapisu z reguły 4.
+- **Bez jawnego sekretu w panelu SQL produkcji.** Wartość nie jest wklejana do SQL Editora, czatu,
+  issue ani repozytorium.
+- **Tylko zatwierdzona ścieżka.** Rotacja i wycofanie to dwie osobne migracje (zmieniają dane, więc
+  `NON_ADDITIVE_SQL`: droga B ich nie wypuści), każda przez `db-migrate-production` za zgodą
+  właściciela na dokładny SHA i plik (reguła 1 (a)). Rejestr zapisuje tylko treść pliku — samo
+  wywołanie funkcji, bez wartości.
+- **Wycofanie nie tylko „po 60 minutach”.** Upływ 60 minut to minimum techniczne funkcji, nie
+  warunek wystarczający. Wycofanie przygotowuje się dopiero po potwierdzeniu stanu (krok 3).
 
-Uwagi:
+Kroki:
 
-- Jeśli formularz jest wyłączony (`SALES_LEADS_ENABLED` ≠ `true`), kroki są te same, a okno 60 minut
-  nie ma znaczenia dla klientów.
-- Kroku 2 nie da się zrobić migracją: wartość sekretu trafiłaby do repozytorium.
-- Przy okazji (z #420, bez odsłonięcia): `private.cv_bulk_settings.worker_secret` i
-  `private.sales_mail_settings.worker_secret` — przegląd, nie pilne.
+0. **Sprawdzenie stanu (agent, tylko odczyt, bez wartości).** Supabase MCP `read_only=true`
+   (reguła 2); najpierw lista kolumn, potem wyłącznie test obecności (reguła 6, nigdy `select *`):
+   `select leads_enabled, request_secret_current is not null as current_set,
+   octet_length(request_secret_current) >= 32 as current_ok, request_secret_previous is not null as
+   previous_set, request_secret_rotated_at from private.sales_lead_settings;`
+   oraz w Vercel Production tylko nazwy/flaga: czy formularz jest włączony
+   (`SALES_LEADS_ENABLED=true`). Gdy nie da się tego ustalić, traktować jak włączony.
+1. **Wybór wariantu.**
+   - Formularz **wyłączony** (zalecany): nowa wartość powstaje w samej bazie w migracji, np.
+     `select private.rotate_sales_lead_request_secret(encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'));`
+     w ramce `begin;` … `commit;` wymaganej przez `apply.mjs`. Nikt jej nie zna i niczego nie
+     kopiuje. Skutek: późniejsze włączenie formularza wymaga nowej rotacji ze znaną wartością.
+   - Formularz **włączony**: Vercel i baza muszą mieć tę samą wartość, więc ktoś musi ją znać. To
+     osobna decyzja właściciela (TAK/NIE: najpierw wyłączyć formularz na czas wymiany — polecane —
+     albo osobna instrukcja wymiany ze znaną wartością). Ten dokument jej nie opisuje.
+   - `previous_set = true` przed startem: poprzednia rotacja niedokończona — najpierw krok 3–4.
+2. **Rotacja.** Wykonawca: PR z migracją rotacji (L3, niezależny przegląd); po wydaniu na `main`
+   link dla właściciela do zatwierdzenia `db-migrate-production`. Właściciel: jedno zatwierdzenie.
+3. **Potwierdzenie przed wycofaniem (agent).** Krok 0 ponownie: oczekiwane `current_ok = true`,
+   `previous_set = true`, `request_secret_rotated_at` z dnia rotacji; stan formularza bez zmian
+   (wyłączony) albo — w wariancie z formularzem włączonym — potwierdzenie, że nowa konfiguracja
+   Vercel działa (zgłoszenie testowe przyjęte). Wynik w #420, bez wartości.
+4. **Wycofanie.** Dopiero po kroku 3 i najwcześniej 60 minut po rotacji (najprościej następnego
+   dnia): osobny PR z migracją `select private.retire_sales_lead_previous_secret();`, ta sama
+   ścieżka i jedno zatwierdzenie właściciela. Za wcześnie → `sales_lead_secret_history_open`, nic
+   się nie zmienia.
+5. **Zamknięcie (agent).** Krok 0: oczekiwane `current_ok = true`, `previous_set = false`.
+   Komentarz w #420 i zamknięcie tej części.
+
+Przy okazji (z #420, bez odsłonięcia): `private.cv_bulk_settings.worker_secret` i
+`private.sales_mail_settings.worker_secret` — przegląd, nie pilne.
 
 ## 4. Rozdzielenie środowisk GitHuba
 
@@ -189,37 +215,48 @@ człowieka:
    katalogu są odrzucane przez publikator (`SECRETS_OR_PIPELINE`), ale mogą wejść na `main` promocją
    scaloną przez sesję recenzenta.
 
-Wniosek: **nie wpisywać `SUPABASE_ACCESS_TOKEN` do `agent-control`, zanim nie zostanie zrobione
-zadanie T1** (rozdzielenie: token do odczytu kopii nie włącza wdrożenia workera). Do tego czasu
-droga B zostaje nieaktywna. Nie dotyczy to `backup-drill` — ten sekret można wpisać niezależnie.
+Wniosek: **T1 jest warunkiem przed dodaniem `SUPABASE_ACCESS_TOKEN` do `agent-control`.** T1
+rozdziela użycia tokenu tak, żeby odczyt dowodu kopii działał bez możliwości wdrożenia workera.
+Test T1 (offline, bez produkcji, atrapy `gh`/`git`/`spawn` jak w `tests/auto-release-*.test.mjs`):
+z tokenem obecnym i wdrożeniem workera wyłączonym — `backupGate` dostaje listę kopii, a krok
+wdrożenia nie wywołuje CLI w żadnej ścieżce: zwykłe wydanie, `WORKER_SCOPE_UNKNOWN` po scaleniu
+(post-merge) i wznowione wycofanie (recovery); w tych dwóch ostatnich wynik to wycofanie +
+zamrożenie, jak dziś bez tokenu. Do tego czasu droga B zostaje nieaktywna. Nie dotyczy to
+`backup-drill` — ten sekret można wpisać niezależnie.
 
 ## 6. OpenAI na Preview — izolacja i koszty
 
-Stan:
+Stan (NOT VERIFIED dziś dla zmiennych Vercel i sekretów funkcji — agent nie czyta wartości):
 
-- **Vercel Preview**: brak `OPENAI_API_KEY` (przejście R1 26.11.2026,
-  `docs/checks/r1-preview-walk-2026-11-26b.md`: „Konfiguracja modelu jest niedostępna”). Wpisanie go
-  to nowy koszt i decyzja właściciela (`docs/ROADMAP.md`, „Czeka na właściciela”). NOT VERIFIED dziś
-  (zmiennych Vercel agent nie odczytuje).
-- **GitHub, środowisko `preview-db`**: `OPENAI_API_KEY` + `PREVIEW_DATABASE_URL`, używane przez
-  `preview-ai-smoke.yml` (start: push na gałąź `preview-ai/**`).
-- Baza: skrypt odmawia adresu, który nie jest `orbyscrupgnupifzlqxp` albo zawiera
-  `wsvjawuikxfzjyivxgsu`. Zgoda na zapis na Preview pochodzi z zaufanej polityki z `integration`
-  (`scripts/preview-freeze-guard.mjs`).
-- Koszty w aplikacji: budżety AI SC-021-C (80% ostrzeżenie, 100% blokada, `ai_ledger` w bazie danego
-  środowiska) i limit 20 prób generowania zadań na rekrutację. Na Preview działają na bazie Preview,
-  osobno od produkcji.
+- **Kto czyta klucz (z kodu).** Analiza CV: funkcja `screening-worker` czyta `OPENAI_API_KEY`
+  z sekretów funkcji Supabase (`supabase/functions/screening-worker/index.ts`), nie z Vercela.
+  Zadania z AI (R1 krok 3a): `exercise-generation-action.ts` czyta `OPENAI_API_KEY` z Vercela.
+  Test dymny: `preview-ai-smoke.yml` w środowisku GitHuba `preview-db`.
+- **Vercel Preview**: 26.11.2026 brak klucza (`docs/checks/r1-preview-walk-2026-11-26b.md`:
+  „Konfiguracja modelu jest niedostępna”). Wpisanie go to nowy koszt i decyzja właściciela
+  (`docs/ROADMAP.md`, „Czeka na właściciela”).
+- **Baza**: skrypt testu dymnego odmawia adresu innego niż `orbyscrupgnupifzlqxp`; zgoda na zapis
+  na Preview pochodzi z zaufanej polityki z `integration` (`scripts/preview-freeze-guard.mjs`).
 
-Luki (do zadań, nie do tego PR):
+Kontrole kosztów — trzy osobne, żadnej nie deklarujemy jako potwierdzonej:
 
-- zadanie `smoke` uruchamia kod z **gałęzi, która wywołała przebieg** (`ref: ${{ github.sha }}`),
-  z kluczem OpenAI w zmiennych. Limit „najwyżej 10 analiz” i strażnik bazy są w tym samym kodzie
-  gałęzi, więc nie są twardą granicą. Zadanie T2;
-- nie wiadomo, czy klucz w `preview-db` jest osobnym kluczem (osobny projekt OpenAI z własnym limitem
-  miesięcznym), czy tym samym co produkcyjny. Jedyną twardą granicą kosztu poza aplikacją jest limit
-  w panelu OpenAI. Zalecenie dla właściciela: osobny projekt OpenAI „SkillCheck Preview” z niskim
-  twardym limitem i osobny klucz dla Preview (Vercel Preview i `preview-db`); klucz produkcyjny nigdy
-  w środowiskach Preview.
+1. **Rejestr kosztów i budżety w aplikacji** (SC-021-B/C: wpis w `ai_ledger`, 80% ostrzeżenie,
+   100% blokada). Działają **tylko przy `AI_GATEWAY_ENABLED=true`**, osobno w Vercel Preview
+   (zadania z AI) i w sekretach funkcji `screening-worker` na `skillcheck-preview` (analiza CV);
+   bez tej flagi analiza CV omija bramkę, rejestr i budżety (`index.ts`: wyłączona = bezpośrednie
+   wywołanie). Warunek przed każdym pomiarem kosztu (R9): potwierdzić, że każda analiza CV
+   z przebiegu ma wpis w rejestrze. Do tego limit 20 prób generowania zadań na rekrutację.
+2. **Osobny projekt i klucz OpenAI dla Preview** (zalecenie dla właściciela): projekt
+   „skillcheck-preview” z własnym kluczem, klucz produkcyjny nigdy w Preview. Daje rozdzielenie
+   zużycia i porównanie z rejestrem; dziś nie wiadomo, czy klucz w `preview-db` jest osobny.
+3. **Limit w projekcie OpenAI.** Ustawienie limitu w projekcie może działać jako powiadomienie
+   (alert), a nie twarda blokada — nie nazywamy go twardym limitem, dopóki pierwszy przebieg nie
+   pokaże, jak działa ([dokumentacja OpenAI o projektach](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)).
+   Ewentualne twarde egzekwowanie limitu to osobna kontrola (budżety z pkt 1).
+
+Luka (do zadania, nie do tego PR): zadanie `smoke` w `preview-ai-smoke.yml` uruchamia kod z gałęzi,
+która wywołała przebieg (`ref: ${{ github.sha }}`), z kluczem OpenAI w zmiennych; limit „najwyżej
+10 analiz” i strażnik bazy są w tym samym kodzie gałęzi, więc nie są twardą granicą. Zadanie T2.
 
 ## 7. Co robią agenci, a co naprawdę wymaga właściciela
 
@@ -228,16 +265,16 @@ Luki (do zadań, nie do tego PR):
 - ta dokumentacja; zadania T1–T5 (kod, testy, PR, przegląd, scalenie do `integration`, promocja wg
   „Production loop”);
 - po wpisaniu sekretów przez właściciela: sprawdzenie najbliższych przebiegów (próba odtworzenia,
-  publikator) w logach, test obecności po rotacji (sekcja 3, krok 5), zapis wyników w #420/#491;
+  publikator) w logach, sprawdzenia stanu przy rotacji (sekcja 3, kroki 0, 3 i 5), zapis wyników w #420/#491;
 - przygotowanie list migracji i linków do zatwierdzenia w `production-approval`.
 
 **Właściciel (sekrety, nowe dane dostępowe, koszty — reguły 3, 5, 6 i lista w `CLAUDE.md`):**
 
 | # | Czynność | Kiedy | Blokuje |
 |---|---|---|---|
-| O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest) | od razu; lepiej po T3 (rola tylko do odczytu) | nocną próbę odtworzenia |
-| O2 | Rotacja `request_secret_current` (sekcja 3) | od razu | zamknięcie #420 |
-| O3 | Sekret `AUTO_MIGRATE_DATABASE_URL` w środowisku `auto-migrate` | po decyzji o roli (sekcja 4) | drogę B |
+| O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest); środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu | od razu; lepiej po T3 (rola tylko do odczytu) | nocną próbę odtworzenia |
+| O2 | Rotacja `request_secret_current` (sekcja 3): decyzja o wariancie, gdy formularz jest włączony; potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
+| O3 | Sekret `AUTO_MIGRATE_DATABASE_URL` w środowisku `auto-migrate`; środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu (inaczej dostałby go job z innej gałęzi, który wskaże to środowisko) | po decyzji o roli (sekcja 4) | drogę B |
 | O4 | `SUPABASE_ACCESS_TOKEN` w `agent-control` | **dopiero po T1** (sekcja 5) | drogę B (dowód kopii) |
 | O5 | Opcjonalnie `PRODUCTION_DATABASE_CA_CERT` w `production-approval` (Supabase → Database → SSL Configuration → Download certificate) | dowolnie | nic (wzmocnienie) |
 | O6 | Decyzja o kluczu OpenAI dla Preview (sekcja 6) | dowolnie | R0 SC-005, R1 krok 3a, R9 |
@@ -268,7 +305,7 @@ rotacji, w tej samej sesji: `production-approval` → `PRODUCTION_DATABASE_URL` 
 
 | # | Zadanie | Poziom | Dlaczego |
 |---|---|---|---|
-| T1 | Rozdzielić użycia `SUPABASE_ACCESS_TOKEN` w publikatorze: krok wdrożenia `screening-worker` za jawnym przełącznikiem (domyślnie wyłączony do etapu 2 #461) albo osobny sekret/środowisko dla wdrożenia; odczyt kopii przekazywać tylko do `readBackups`. Testy: z tokenem i bez przełącznika `WORKER_SCOPE_UNKNOWN` daje wycofanie + zamrożenie, nie wdrożenie. | L3, OPERATIONS (`tools/release/auto/`, `auto-release.yml`) | sekcja 5 |
+| T1 | Rozdzielić użycia `SUPABASE_ACCESS_TOKEN` w publikatorze: krok wdrożenia `screening-worker` za jawnym przełącznikiem (domyślnie wyłączony do etapu 2 #461) albo osobny sekret/środowisko dla wdrożenia; odczyt kopii przekazywać tylko do `readBackups`. Test offline bez produkcji: odczyt dowodu kopii działa bez możliwości wdrożenia workera — w zwykłym wydaniu, po scaleniu (`WORKER_SCOPE_UNKNOWN`) i przy wznowionym wycofaniu (sekcja 5). Warunek przed O4. | L3, OPERATIONS (`tools/release/auto/`, `auto-release.yml`) | sekcja 5 |
 | T2 | `preview-ai-smoke.yml`: uruchamiać skrypt smoke z zaufanego `integration` (jak `preflight`), limit 10 analiz i strażnik bazy w zaufanym kodzie. | L3, OPERATIONS | sekcja 6 |
 | T3 | Rola bazy tylko do odczytu dla próby odtworzenia (migracja z grantami — `NON_ADDITIVE_SQL`, więc przez `db-migrate-production` za zgodą właściciela) + aktualizacja opisu O1. | L3, BACKEND | sekcja 4 |
 | T4 | (Tylko na życzenie właściciela) PASS nocnej próby jako dodatkowy warunek drogi B. | L3, OPERATIONS | sekcja 2 |

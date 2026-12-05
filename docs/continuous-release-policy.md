@@ -116,6 +116,12 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
     (#461), which then runs on its own when the scope after the merge is unknown or a rollback is
     resumed; placing the token is therefore held until that step has its own switch (task T1 in
     `docs/sc-ops-420-491-produkcja-i-droga-b.md`).
+  - Path B covers only the single-PR releases the publisher prepares itself. Migrations that reach
+    `main` through an `integration -> main` promotion always go through `db-migrate-production`
+    with the owner's approval (the publisher skips commits already on `main`). The environments
+    `auto-migrate` and `backup-drill` must be restricted to deployment branch `main` **before**
+    their secrets are placed: a job on any other branch that names the environment would
+    otherwise receive them.
   - Flow in one run: `publish` stops at `AWAIT_MIGRATIONS` (release PR open, its CI green, every
     gate rechecked) → `migrate` (`tools/release/auto/migrate.mjs`, trusted `main` code) takes the
     list from the release commit itself (only new files, `DESTRUCTIVE_SQL` again), checks the

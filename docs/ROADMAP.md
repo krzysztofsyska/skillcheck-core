@@ -242,8 +242,7 @@ Rzeczy, których agent nie może zrobić sam. Szczegóły i linki są w podanych
 
 | Sprawa | Gdzie |
 |---|---|
-| Zmiana sekretu `request_secret_current` (rotacja z audytu bezpieczeństwa; hasło bazy produkcyjnej zmienione i potwierdzone 16.11.2026) | issue [#420](https://github.com/krzysztofsyska/skillcheck-core/issues/420); procedura: `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcja 3 |
-| Sekret `BACKUP_DRILL_DATABASE_URL` dla nocnej próby odtworzenia kopii (zgoda 29.11.2026; każda noc od 25.11 kończy się brakiem sekretu) | issue [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) |
-| Sekret i środowisko dla automatycznego wgrywania migracji (droga B): `AUTO_MIGRATE_DATABASE_URL` w `auto-migrate`, a token Supabase w `agent-control` dopiero po zadaniu T1 | issue [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491); `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcje 4, 5 i 7 |
+| Zmiana sekretu `request_secret_current` (rotacja z audytu bezpieczeństwa) | issue [#420](https://github.com/krzysztofsyska/skillcheck-core/issues/420); hasło bazy produkcyjnej zmienione i potwierdzone 16.11.2026 (przebieg 43919976736); procedura: `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcja 3 |
+| Sekret i środowisko dla automatycznego wgrywania migracji (droga B) — po scaleniu PR #499 | issue [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491); stan i kolejność (sekret nocnej próby, `auto-migrate`, token po T1): `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcje 4, 5 i 7 |
 | Klucz dostawcy AI na Preview (nowy koszt) — potrzebny do R0 SC-005, R1 krok 3a i R9 | R1, R0, R9 w tym pliku |
 | Akceptacja przykładowych raportów (R0 SC-009, R2) | raport statusu |
