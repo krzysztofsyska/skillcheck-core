@@ -13,6 +13,13 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 29.11.2026
+
+**Nocna próba odtworzenia kopii na maszynie GitHuba (issue
+[#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491), komentarz z 29.11.2026).**
+Czat, godzina niezapisana. Pytanie czatu: „czy zgadzasz się, żeby nocna próba kopiowała na chwilę
+bazę z CV na maszynę GitHuba?” — właściciel: **„tak prosze”**.
+
 ## 27.11.2026
 
 **Test kompetencji tylko z płatnym pakietem (R7 SC-019b, issue #638).** Czat pisany, 07:12. Pytanie

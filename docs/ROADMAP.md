@@ -228,7 +228,7 @@ Tylko otwarte zadania, bez których gotowa funkcja nie może wejść na produkcj
 |---|---|---|
 | [#369](https://github.com/krzysztofsyska/skillcheck-core/issues/369) — polityka wydań i automatyczny publikator | W TOKU (publikator działa, issue otwarte) | `.github/workflows/auto-release.yml` |
 | [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461) — wdrożenie screening-worker razem z wydaniem; do końca obowiązuje bramka `WORKER_DEPLOY_REQUIRED` | W TOKU (etap 1 scalony) | PR #465 |
-| [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; sekret i środowisko — niżej) | PR #499 |
+| [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; reguła 1 w `AGENTS.md` uzgodniona z drogą B 05.12.2026; nieaktywne: brak sekretu `auto-migrate` i tokenu Supabase w `agent-control`; token dopiero po zadaniu T1, bo dziś włączyłby też wdrożenie workera) | PR #499; `docs/sc-ops-420-491-produkcja-i-droga-b.md` |
 
 ## Porządki przyspieszające pracę (17.11.2026)
 
@@ -242,7 +242,7 @@ Rzeczy, których agent nie może zrobić sam. Szczegóły i linki są w podanych
 
 | Sprawa | Gdzie |
 |---|---|
-| Zmiana sekretu `request_secret_current` (rotacja z audytu bezpieczeństwa) | issue [#420](https://github.com/krzysztofsyska/skillcheck-core/issues/420) |
-| Sekret i środowisko dla automatycznego wgrywania migracji (droga B) — po scaleniu PR #499 | issue [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) |
+| Zmiana sekretu `request_secret_current` (rotacja z audytu bezpieczeństwa) | issue [#420](https://github.com/krzysztofsyska/skillcheck-core/issues/420); hasło bazy produkcyjnej zmienione i potwierdzone 16.11.2026 (przebieg 43919976736); procedura: `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcja 3 |
+| Sekret i środowisko dla automatycznego wgrywania migracji (droga B) — po scaleniu PR #499 | issue [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491); stan i kolejność (sekret nocnej próby, `auto-migrate`, token po T1): `docs/sc-ops-420-491-produkcja-i-droga-b.md`, sekcje 4, 5 i 7 |
 | Klucz dostawcy AI na Preview (nowy koszt) — potrzebny do R0 SC-005, R1 krok 3a i R9 | R1, R0, R9 w tym pliku |
 | Akceptacja przykładowych raportów (R0 SC-009, R2) | raport statusu |
