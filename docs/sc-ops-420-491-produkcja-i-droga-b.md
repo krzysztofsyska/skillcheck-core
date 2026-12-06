@@ -4,7 +4,9 @@ Zadanie: „Utrzymanie wydań” w `docs/ROADMAP.md`, issue
 [#420](https://github.com/krzysztofsyska/skillcheck-core/issues/420) i
 [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491). Zakres: **tylko
 dokumentacja**. Ten dokument nie zmienia kodu, workflow, ustawień, sekretów ani bazy. Rzeczy, które
-wymagają zmiany kodu lub workflow, są opisane jako osobne zadania T1–T5 (sekcja 9).
+wymagają zmiany kodu lub workflow, są opisane w sekcji 9: zadanie T1 (część istniejącej pozycji
+#491 w `docs/ROADMAP.md`) i propozycje T2–T7, które **nie są zadaniami agentów**, dopóki właściciel
+nie wpisze ich do `docs/ROADMAP.md`.
 
 Źródło prawdy o stanie wydań to git, PR-y i issue. Ten dokument opisuje stan sprawdzony 05.12.2026
 na gałęzi `integration` (commit `18430997e228d2699c0066fb8bbaca948619497f`) i w przebiegach
@@ -22,7 +24,8 @@ GitHub Actions z tego dnia.
   czytane ani potrzebne.
 - **NOT VERIFIED:** ustawienia środowisk GitHuba (wymagani zatwierdzający, dozwolone gałęzie). API
   środowisk jest niedostępne z sesji agenta (HTTP 403 z proxy). Opis środowisk poniżej pochodzi
-  z komentarzy w workflow i z dokumentów, nie z odczytu ustawień. Sprawdzenie: zadanie T5.
+  z komentarzy w workflow i z dokumentów, nie z odczytu ustawień. Sprawdzenie: propozycja T5
+  (sekcja 9).
 
 ## 1. Konflikt zasad produkcyjnych z drogą B — usunięty w tym PR
 
@@ -68,7 +71,7 @@ Sprawdzone w kodzie na `integration` (to samo co `main` dla `tools/release/auto/
 | Zabezpieczenie | Gdzie | Stan |
 |---|---|---|
 | Migracje kasujące/przerabiające (`DROP`, `DELETE FROM`, `TRUNCATE`, `ALTER … DROP/TYPE`, `RENAME`, `UPDATE … SET`) nie idą automatem | `policy.mjs` `DESTRUCTIVE_SQL`; drugi raz w `migrate.mjs` | zachowane |
-| Tylko lista dozwolonych instrukcji (`create schema/table/index`, `add column`, `enable row level security`, `comment on`, ramka `begin`/`commit`); granty, polityki, funkcje, widoki, inserty → właściciel | `policy.mjs` `NON_ADDITIVE_SQL` (jeden lekser SQL), w publikatorze i w `migrate` | zachowane |
+| Tylko lista dozwolonych instrukcji (`create schema/table/index`, `add column`, `enable row level security`, `comment on`, ramka `begin`/`commit`); granty, polityki, funkcje, widoki, inserty → właściciel | `policy.mjs` `NON_ADDITIVE_SQL` (jeden lekser SQL), w publikatorze i w `migrate` | zachowane, **z jednym wyjątkiem** (niżej) |
 | Dowód ukończonej kopii Supabase ≤ 24 h | `policy.mjs` `backupGate`, `backups.mjs` (tylko GET) | zachowane; bez tokenu = `BACKUP_EVIDENCE_MISSING` |
 | Brak wykonawcy = brak migracji | `executor` sprawdza tylko obecność sekretu → `MIGRATION_EXECUTOR_UNAVAILABLE` | zachowane |
 | Po kolei, stop na pierwszym błędzie, nigdy `supabase db push` | `tools/db-migrate/apply.mjs` | zachowane |
@@ -78,14 +81,31 @@ Sprawdzone w kodzie na `integration` (to samo co `main` dla `tools/release/auto/
 | Scalanie tylko gdy dokładnie ta lista jest zgłoszona jako wgrana dla dokładnie tego SHA | `run.mjs` faza `finish` | zachowane |
 | Błąd → zamrożenie wydań + issue `[auto-release-freeze]`, `ROLLBACK_INSUFFICIENT_DATA_CHANGED` gdy dane mogły się zmienić, `MIGRATION_OUTCOME_UNKNOWN` gdy zadanie padło | `publisher.mjs` | zachowane |
 | Publikator nie używa `production-approval` | `auto-release.yml` (brak tego środowiska) | zachowane |
-| Kod produktu nie wychodzi przed swoimi migracjami | `UNRELEASED_MIGRATIONS_PRECEDE` | zachowane |
+| Kod produktu nie wychodzi przed migracjami, których nie ma jeszcze na `main` | `UNRELEASED_MIGRATIONS_PRECEDE` (`publisher.mjs`: porównanie tylko z `origin/main`) | zachowane, **ale tylko względem `main`** (niżej) |
+
+**Wyjątek: `ENABLE_RLS` jest szerszy niż „tylko dodaje”.** Reguła `ENABLE_RLS` w `policy.mjs`
+(z PR #499) przepuszcza `alter table <dowolna tabela> enable row level security`, także dla tabeli,
+która już istnieje na produkcji. Włączenie RLS na istniejącej tabeli bez polityk odcina do niej
+dostęp ról `anon`/`authenticated` — to nie jest „nowa tabela, nowa kolumna” z decyzji 17.11.2026.
+Zapisane jako wyjątek w regule 1 (b) w `AGENTS.md`: do czasu poprawki recenzent każdej migracji
+z `enable row level security` sprawdza, że dotyczy ona wyłącznie tabeli tworzonej w tej samej
+migracji; inaczej migracja nie może iść drogą B (PR wstrzymany, migracja przez drogę A).
+Poprawka kodu („`ENABLE_RLS` tylko dla tabel tworzonych w tej samej migracji”) to **propozycja T7**
+(sekcja 9), nie zadanie agenta, dopóki właściciel nie wpisze jej do `docs/ROADMAP.md`. Droga B jest
+dziś nieaktywna (brak sekretu `auto-migrate`), więc wyjątek nie działa jeszcze na produkcji.
+
+**`UNRELEASED_MIGRATIONS_PRECEDE` widzi tylko `main`.** Brama porównuje migracje wydania z
+`origin/main`. Migracje, które weszły na `main` promocją, ale nie zostały jeszcze wgrane drogą A
+(czekają na zatwierdzenie właściciela w `production-approval`), są dla niej niewidoczne: kod, który
+ich potrzebuje, może wyjść wcześniej. Zabezpieczeniem jest tu krok 3 „Production loop” (recenzent
+promocji ocenia, czy kod działa na schemacie sprzed migracji), nie publikator.
 
 **Sprostowanie zapisu w issue #491 (komentarz z 29.11.2026).** Nocna próba odtworzenia kopii
 (`backup-drill`) **nie jest** warunkiem (a) drogi B. Brama `backupGate` czyta wyłącznie listę kopii
 z Supabase Management API (token `SUPABASE_ACCESS_TOKEN`). Próba odtworzenia to dodatkowe
 sprawdzenie, czy kopię da się odtworzyć i czy czekające migracje na niej przechodzą; jej wynik nie
 blokuje i nie odblokowuje publikatora. Gdyby właściciel chciał, żeby PASS próby był warunkiem, to
-zmiana kodu — zadanie T4.
+zmiana kodu — propozycja T4 (sekcja 9).
 
 ## 3. Procedura rotacji `request_secret_current`
 
@@ -132,14 +152,24 @@ Kroki:
    - Formularz **wyłączony** (zalecany): nowa wartość powstaje w samej bazie w migracji, np.
      `select private.rotate_sales_lead_request_secret(encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'));`
      w ramce `begin;` … `commit;` wymaganej przez `apply.mjs`. Nikt jej nie zna i niczego nie
-     kopiuje. Skutek: późniejsze włączenie formularza wymaga nowej rotacji ze znaną wartością.
+     kopiuje.
    - Formularz **włączony**: **wariant niedostępny** do czasu osobnego, zrecenzowanego runbooka
-     (zadanie T6). Vercel i baza muszą mieć tę samą wartość, a w oknie przejściowym baza przyjmuje
+     (propozycja T6). Vercel i baza muszą mieć tę samą wartość, a w oknie przejściowym baza przyjmuje
      podpis zarówno nowym, jak i starym kluczem — przyjęte zgłoszenie nie dowodzi więc, że Vercel
      podpisuje nową wartością, a samo zgłoszenie zapisuje dane i może uruchomić prawdziwą wysyłkę.
-     Brak dziś sondy, która bez ujawniania wartości i bez zapisu zgłoszenia odróżnia klucze. Do
-     tego czasu jedyna droga: decyzja właściciela TAK/NIE o wyłączeniu formularza na czas wymiany
-     (polecane), potem wariant z formularzem wyłączonym.
+     Brak dziś sondy, która bez ujawniania wartości i bez zapisu zgłoszenia odróżnia klucze.
+   - **Wyłączenie formularza robi wyłącznie właściciel** (reguła 3 w `AGENTS.md`: agent nie zmienia
+     zmiennych Vercel Production). Co kliknąć: https://vercel.com/ → projekt `skillcheck-core` →
+     Settings → Environment Variables → zmienna `SALES_LEADS_ENABLED` (środowisko Production) → Edit →
+     wartość `false` → Save, potem Deployments → ostatnie wdrożenie Production → Redeploy (zmienna
+     działa dopiero po nowym wdrożeniu).
+   - **Skutek, który właściciel musi znać przed odpowiedzią:** po rotacji w bazie nikt nie zna nowej
+     wartości, a Vercel podpisuje starą, więc formularz kontaktowy **nie może wrócić**, dopóki nie
+     będzie kolejnej rotacji ze znaną wartością (propozycja T6 albo inny zrecenzowany runbook). To
+     oznacza wyłączenie formularza sprzedażowego **na czas nieokreślony**.
+   - Pytanie do właściciela (jedno, TAK/NIE, dopiero z powyższym skutkiem): „Czy wyłączasz formularz
+     kontaktowy na czas nieokreślony, żeby wymienić odsłonięty klucz? Polecam TAK — odsłonięty klucz
+     nadal przyjmuje podpisy.” Przy NIE rotacja czeka na T6.
    - `previous_set = true` przed startem: poprzednia rotacja niedokończona — najpierw krok 3–4.
 2. **Rotacja.** Wykonawca: PR z migracją rotacji (L3, niezależny przegląd); po wydaniu na `main`
    link dla właściciela do zatwierdzenia `db-migrate-production`. Właściciel: jedno zatwierdzenie.
@@ -148,8 +178,8 @@ Kroki:
    (`SALES_LEADS_ENABLED` w Vercel Production różne od `true`). Ani upływ 60 minut, ani przyjęte
    zgłoszenie nie są dowodem wystarczającym do wycofania. Wynik w #420, bez wartości.
 4. **Wycofanie.** Dopiero po kroku 3 i najwcześniej 60 minut po rotacji (najprościej następnego
-   dnia): osobny PR z migracją `select private.retire_sales_lead_previous_secret();`, ta sama
-   ścieżka i jedno zatwierdzenie właściciela. Za wcześnie → `sales_lead_secret_history_open`, nic
+   dnia): osobny PR z migracją `select private.retire_sales_lead_previous_secret();` w samodzielnej
+   ramce `begin;` … `commit;` wymaganej przez `apply.mjs` (jak przy rotacji), ta sama ścieżka i jedno zatwierdzenie właściciela. Za wcześnie → `sales_lead_secret_history_open`, nic
    się nie zmienia.
 5. **Zamknięcie (agent).** Krok 0: oczekiwane `current_ok = true`, `previous_set = false`.
    Komentarz w #420 i zamknięcie tej części.
@@ -187,7 +217,7 @@ to:
   `auto-migrate` zatrzyma drogę B przy pierwszej migracji (`MIGRATION_FAILED`, zamrożenie wydań),
   pominięcie `backup-drill` — nocną próbę.
 
-Zalecenie: osobna rola tylko do odczytu dla próby (zadanie T3). Dla `auto-migrate` osobna rola jest
+Zalecenie: osobna rola tylko do odczytu dla próby (propozycja T3). Dla `auto-migrate` osobna rola jest
 trudniejsza (migracje muszą być właścicielem tworzonych obiektów) — do czasu decyzji procedura
 rotacji hasła (sekcja 8) obejmuje wszystkie sekrety z tym samym hasłem.
 
@@ -260,14 +290,16 @@ Kontrole kosztów — trzy osobne, żadnej nie deklarujemy jako potwierdzonej:
 
 Luka (do zadania, nie do tego PR): zadanie `smoke` w `preview-ai-smoke.yml` uruchamia kod z gałęzi,
 która wywołała przebieg (`ref: ${{ github.sha }}`), z kluczem OpenAI w zmiennych; limit „najwyżej
-10 analiz” i strażnik bazy są w tym samym kodzie gałęzi, więc nie są twardą granicą. Zadanie T2.
+10 analiz” i strażnik bazy są w tym samym kodzie gałęzi, więc nie są twardą granicą. Propozycja T2.
 
 ## 7. Co robią agenci, a co naprawdę wymaga właściciela
 
 **Agenci (bez pytania):**
 
-- ta dokumentacja; zadania T1–T5 (kod, testy, PR, przegląd, scalenie do `integration`, promocja wg
-  „Production loop”);
+- ta dokumentacja; zadanie T1 w ramach #491 (kod, testy, PR, przegląd, scalenie do `integration`,
+  promocja wg „Production loop”);
+- propozycje T2–T7 **nie** są robione bez pytania: czekają, aż właściciel wpisze je do
+  `docs/ROADMAP.md` (kolejność i zakres zmienia tylko właściciel);
 - po wpisaniu sekretów przez właściciela: sprawdzenie najbliższych przebiegów (próba odtworzenia,
   publikator) w logach, sprawdzenia stanu przy rotacji (sekcja 3, kroki 0, 3 i 5), zapis wyników w #420/#491;
 - przygotowanie list migracji i linków do zatwierdzenia w `production-approval`.
@@ -276,8 +308,8 @@ która wywołała przebieg (`ref: ${{ github.sha }}`), z kluczem OpenAI w zmienn
 
 | # | Czynność | Kiedy | Blokuje |
 |---|---|---|---|
-| O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest); środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu | od razu; lepiej po T3 (rola tylko do odczytu) | nocną próbę odtworzenia |
-| O2 | Rotacja `request_secret_current` (sekcja 3): gdy formularz jest włączony — decyzja TAK/NIE o jego wyłączeniu na czas wymiany (wariant z włączonym formularzem niedostępny do T6; upływ 60 minut ani udane zgłoszenie nie wystarczają do wycofania starego klucza); potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
+| O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest); środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu | od razu; lepiej po T3 (rola tylko do odczytu), jeśli właściciel wpisze ją do ROADMAP | nocną próbę odtworzenia |
+| O2 | Rotacja `request_secret_current` (sekcja 3): gdy formularz jest włączony — decyzja TAK/NIE o jego wyłączeniu; skutek: formularz wyłączony **na czas nieokreślony**, do rotacji ze znaną wartością (T6 lub inny zrecenzowany runbook). Przy TAK właściciel sam zmienia `SALES_LEADS_ENABLED` na `false` w Vercel Production (https://vercel.com/ → `skillcheck-core` → Settings → Environment Variables → Edit → Save, potem Redeploy) — agent tego nie robi (reguła 3). Upływ 60 minut ani udane zgłoszenie nie wystarczają do wycofania starego klucza. Potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
 | O3 | Sekret `AUTO_MIGRATE_DATABASE_URL` w środowisku `auto-migrate`; środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu (inaczej dostałby go job z innej gałęzi, który wskaże to środowisko) | po decyzji o roli (sekcja 4) | drogę B |
 | O4 | `SUPABASE_ACCESS_TOKEN` w `agent-control` | **dopiero po T1** (sekcja 5) | drogę B (dowód kopii) |
 | O5 | Opcjonalnie `PRODUCTION_DATABASE_CA_CERT` w `production-approval` (Supabase → Database → SSL Configuration → Download certificate) | dowolnie | nic (wzmocnienie) |
@@ -305,16 +337,26 @@ rotacji, w tej samej sesji: `production-approval` → `PRODUCTION_DATABASE_URL` 
 `AUTO_MIGRATE_DATABASE_URL` / `BACKUP_DRILL_DATABASE_URL`, który używa tej roli. Sprawdzenie:
 `db-migrate-production` w trybie `inspect` oraz najbliższy nocny przebieg próby.
 
-## 9. Osobne zadania (zmiana kodu lub workflow — poza tym PR)
+## 9. Osobne zadania i propozycje (zmiana kodu lub workflow — poza tym PR)
+
+**Zadanie w ramach istniejącej pozycji `docs/ROADMAP.md`** (#491, „Utrzymanie wydań”):
 
 | # | Zadanie | Poziom | Dlaczego |
 |---|---|---|---|
 | T1 | Rozdzielić użycia `SUPABASE_ACCESS_TOKEN` w publikatorze: krok wdrożenia `screening-worker` za jawnym przełącznikiem (domyślnie wyłączony do etapu 2 #461) albo osobny sekret/środowisko dla wdrożenia; odczyt kopii przekazywać tylko do `readBackups`. Test offline bez produkcji: odczyt dowodu kopii działa bez możliwości wdrożenia workera — w zwykłym wydaniu, po scaleniu (`WORKER_SCOPE_UNKNOWN`) i przy wznowionym wycofaniu (sekcja 5). Warunek przed O4. | L3, OPERATIONS (`tools/release/auto/`, `auto-release.yml`) | sekcja 5 |
+
+**Propozycje — nie są zadaniami agentów**, dopóki właściciel nie wpisze ich do `docs/ROADMAP.md`
+(zakres i kolejność zmienia tylko właściciel). Agent ich nie zaczyna i nie proponuje jako pracy
+„bez pytania”.
+
+| # | Propozycja | Poziom | Dlaczego |
+|---|---|---|---|
 | T2 | `preview-ai-smoke.yml`: uruchamiać skrypt smoke z zaufanego `integration` (jak `preflight`), limit 10 analiz i strażnik bazy w zaufanym kodzie. | L3, OPERATIONS | sekcja 6 |
 | T3 | Rola bazy tylko do odczytu dla próby odtworzenia (migracja z grantami — `NON_ADDITIVE_SQL`, więc przez `db-migrate-production` za zgodą właściciela) + aktualizacja opisu O1. | L3, BACKEND | sekcja 4 |
 | T4 | (Tylko na życzenie właściciela) PASS nocnej próby jako dodatkowy warunek drogi B. | L3, OPERATIONS | sekcja 2 |
-| T6 | (Tylko jeśli właściciel chce rotacji przy włączonym formularzu) Sonda zgodności klucza: funkcja w bazie, która dla podpisu kontrolnego zwraca wyłącznie, czy pasuje do `request_secret_current` (bez wartości, bez zapisu zgłoszenia i bez wysyłki), plus osobny, zrecenzowany runbook wymiany ze znaną wartością. | L3, BACKEND (migracja z funkcją — droga A) | sekcja 3 |
 | T5 | Sprawdzić ustawienia środowisk (`production-approval`: zatwierdzający; `auto-migrate`, `backup-drill`: tylko `main`) — odczyt sesją z dostępem do ustawień repozytorium; wynik w #491. | L1, OPERATIONS | sekcja „Jak to sprawdzono” |
+| T6 | (Tylko jeśli właściciel chce rotacji przy włączonym formularzu albo jego ponownego włączenia) Sonda zgodności klucza: funkcja w bazie, która dla podpisu kontrolnego zwraca wyłącznie, czy pasuje do `request_secret_current` (bez wartości, bez zapisu zgłoszenia i bez wysyłki), plus osobny, zrecenzowany runbook wymiany ze znaną wartością. | L3, BACKEND (migracja z funkcją — droga A) | sekcja 3 |
+| T7 | `policy.mjs` `ENABLE_RLS`: dopuszczać `enable row level security` tylko dla tabel tworzonych w tej samej migracji (inne → `NON_ADDITIVE_SQL`), z testem offline. Do tego czasu obowiązuje wyjątek z reguły 1 (b). | L3, OPERATIONS (`tools/release/auto/`) | sekcja 2 |
 
 ## 10. Bezpieczeństwo publikacji tego PR
 
