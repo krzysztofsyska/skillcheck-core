@@ -3,25 +3,21 @@
 // skillcheck-preview. Same store contract as supabase/functions/screening-worker.
 // Logs attempt ids, statuses and token counts only — never CV text.
 //
-// Env: PREVIEW_DATABASE_URL, OPENAI_API_KEY, optional MAX_ATTEMPTS (default 10).
+// Env: PREVIEW_DATABASE_URL, OPENAI_API_KEY, FIXTURE_ATTEMPT_IDS (seeded synthetic IDs), optional MAX_ATTEMPTS (default 10).
 import pg from 'pg';
 import { callOpenAiResponses, runScreeningAttempt } from '../lib/screening-worker.ts';
 import { screeningClaimRpcName } from '../lib/screening-claim-route.ts';
 
-const PREVIEW_REF = 'orbyscrupgnupifzlqxp', PRODUCTION_REF = 'wsvjawuikxfzjyivxgsu';
-const url = process.env.PREVIEW_DATABASE_URL ?? '';
-if (!url.includes(PREVIEW_REF) || url.includes(PRODUCTION_REF)) throw new Error('Refusing: not the skillcheck-preview database');
-if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY missing');
-const max = Math.min(Math.max(Number(process.env.MAX_ATTEMPTS ?? 10) || 10, 1), 20);
+import { previewSmokeAttemptLimit, previewSmokeConnectionString, previewSmokeFixtureIds, previewSmokePassed, previewSmokeRunnerCompleted } from './preview-ai-smoke-guard.mjs';
 
-// TLS: Supabase Postgres certificates are signed by Supabase's own root CA (not in the system store), so
-// full verification needs that CA. With PREVIEW_DATABASE_CA_CERT (PEM of "Supabase Root 2021 CA", from the
-// project's Database settings) the server certificate is verified; without it the connection is encrypted
-// but unverified. Preview holds synthetic data only.
+const url = previewSmokeConnectionString(process.env.PREVIEW_DATABASE_URL);
+const max = previewSmokeAttemptLimit(process.env.MAX_ATTEMPTS);
+const requested = previewSmokeFixtureIds(process.env.FIXTURE_ATTEMPT_IDS, max);
+if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY missing');
+// Verify the peer before using either the database or the model.
 const ca = process.env.PREVIEW_DATABASE_CA_CERT?.trim();
-if (!ca) console.warn('PREVIEW_DATABASE_CA_CERT not set: TLS certificate of the preview database is not verified');
-const pool = new pg.Pool({ connectionString: url.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, ''), max: 2,
-  ssl: ca ? { ca, rejectUnauthorized: true } : { rejectUnauthorized: false } });
+if (!ca) throw new Error('PREVIEW_DATABASE_CA_CERT missing');
+const pool = new pg.Pool({ connectionString: url, max: 2, ssl: { ca, rejectUnauthorized: true } });
 async function asWorker(fn) {
   const client = await pool.connect();
   try {
@@ -57,8 +53,12 @@ const store = {
 const attempts = (await pool.query(`select t.id from public.screening_analysis_attempts t
   join public.screening_analysis_versions s on s.id = t.analysis_id
   join public.companies c on c.id = s.company_id
-  where t.status = 'pending' and c.name like 'Firma Testowa%'
-  order by t.created_at desc limit $1`, [max])).rows.map(r => r.id); // newest first: the batch just uploaded
+  where t.status = 'pending' and c.name like 'Firma Testowa%' and t.id = any($1::uuid[])
+  order by t.created_at desc limit $2`, [requested, max])).rows.map(r => r.id);
+if (attempts.length !== requested.length) {
+  await pool.end();
+  throw new Error('Not all requested synthetic attempts are pending in Preview');
+}
 console.log(JSON.stringify({ pending_selected: attempts.length, max }));
 const runtime = {
   enabled: true, store,
@@ -68,7 +68,10 @@ const runtime = {
 };
 let failed = 0;
 for (const id of attempts) {
-  try { await runScreeningAttempt(id, runtime); }
+  try {
+    const result = await runScreeningAttempt(id, runtime);
+    if (!previewSmokeRunnerCompleted(result)) failed++;
+  }
   catch { failed++; console.log(JSON.stringify({ attempt_id: id, status: 'runner_error' })); }
 }
 const summary = (await pool.query(`select count(*) filter (where t.status='completed')::int completed, count(*) filter (where t.status='failed')::int failed,
@@ -76,4 +79,4 @@ const summary = (await pool.query(`select count(*) filter (where t.status='compl
   from public.screening_analysis_attempts t where t.id = any($1::uuid[])`, [attempts])).rows[0];
 console.log(JSON.stringify({ summary, runner_errors: failed }));
 await pool.end();
-if (attempts.length && summary.completed === 0) process.exit(1);
+if (!previewSmokePassed(requested.length, summary, failed)) process.exitCode = 1;
