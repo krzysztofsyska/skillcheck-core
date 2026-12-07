@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { createGit } from '../tools/release/auto/git.mjs';
 import { runPublisher, releasedFromMain, readMarker, FREEZE_TITLE } from '../tools/release/auto/publisher.mjs';
 import { createWorkerDeployer } from '../tools/release/auto/worker-deploy.mjs';
+import { readBackups } from '../tools/release/auto/backups.mjs';
 
 const ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 Object.assign(process.env, ENV);
@@ -600,7 +601,7 @@ test('#461: no token (or no deploy step at all) fails closed: WORKER_DEPLOY_UNAV
     workerReleaseOnMain(fx, state);
     let spawned = 0;
     const extra = variant === 'no-token'
-      ? { deployWorker: createWorkerDeployer({ git: fx.git, env: { SUPABASE_ACCESS_TOKEN: '  ' }, spawn: () => { spawned++; return { status: 0 }; } }) }
+      ? { deployWorker: createWorkerDeployer({ git: fx.git, enabled: true, token: '  ', spawn: () => { spawned++; return { status: 0 }; } }) }
       : {};
     const r = await runPublisher(deps(fx, gh, extra));
     // This fixture reaches the step through recovery, where the earlier worker state is unknown:
@@ -629,13 +630,13 @@ test('#461: worker deployer runs the CLI on a worktree of the exact main SHA, wi
   const TOKEN = 'sbp_secret_token_value';
   const seen = [];
   const deployer = out => createWorkerDeployer({
-    git: fx.git, env: { SUPABASE_ACCESS_TOKEN: TOKEN, PATH: '/usr/bin', APP_PRIVATE_KEY: 'k' }, log: l => seen.push(l),
+    git: fx.git, enabled: true, token: TOKEN, env: { AUTO_MIGRATE_BACKUP_TOKEN: 'backup-only', SUPABASE_ACCESS_TOKEN: 'not-the-worker-token', PATH: '/usr/bin', APP_PRIVATE_KEY: 'k' }, log: l => seen.push(l),
     spawn: (cmd, args, opts) => {
       assert.equal(cmd, 'supabase');
       assert.deepEqual(args, ['functions', 'deploy', 'screening-worker', '--project-ref', 'wsvjawuikxfzjyivxgsu']);
       assert.equal(createGit(opts.cwd)('rev-parse', 'HEAD').trim(), merge, 'deploys the exact SHA');
       assert.notEqual(opts.cwd, fx.runner, 'never the publisher checkout');
-      assert.deepEqual(Object.keys(opts.env).sort(), ['PATH', 'SUPABASE_ACCESS_TOKEN']);
+      assert.deepEqual(opts.env, { PATH: '/usr/bin', SUPABASE_ACCESS_TOKEN: TOKEN });
       return out;
     },
   });
@@ -687,6 +688,92 @@ const FRESH = [{ status: 'COMPLETED', inserted_at: '2026-11-16T03:00:00Z' }];
 const migDeps = (fx, gh, extra = {}) => deps(fx, gh, { migrationExecutor: true, backups: FRESH, ...extra });
 const twoPrs = () => fixture([addNotes, { 'app/regulamin/page.tsx': 'v2\n' }]);
 const passBoth = fx => ({ 100: [pass(fx.prs[0].head)], 101: [pass(fx.prs[1].head)] });
+
+// Account token may be present while worker capability is unavailable. Use the real backup
+// reader with fake HTTP and the real deploy adapter with a spawn spy (no production access).
+async function backupOnlyCapability(fx, options = {}) {
+  const accountToken = 'synthetic-backup-token';
+  let reads = 0; let spawns = 0;
+  const backups = await readBackups({ token: accountToken, fetchImpl: async (url, opts) => {
+    reads++;
+    assert.match(url, /\/database\/backups$/);
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.headers.authorization, 'Bearer ' + accountToken);
+    return { ok: true, json: async () => ({ backups: FRESH }) };
+  } });
+  assert.equal(reads, 1);
+  const deployWorker = createWorkerDeployer({
+    git: fx.git, env: { AUTO_MIGRATE_BACKUP_TOKEN: accountToken, SUPABASE_ACCESS_TOKEN: accountToken },
+    spawn: () => { spawns++; return { status: 1 }; }, ...options,
+  });
+  return { backups, deployWorker, spawns: () => spawns };
+}
+
+test('#491 T1: backup-only credential permits an additive release without deploying the worker', async () => {
+  const fx = fixture([addNotes]);
+  const { gh, state } = fakeGithub({ fx, comments: { 100: [pass(fx.prs[0].head)] } });
+  const { backups, deployWorker, spawns } = await backupOnlyCapability(fx);
+  const r1 = await runPublisher(migDeps(fx, gh, { backups, deployWorker }));
+  assert.equal(r1.status, 'AWAIT_MIGRATIONS', JSON.stringify(r1));
+  const release_head = state.pulls[0].head.sha;
+  const r2 = await runPublisher(migDeps(fx, gh, { backups, deployWorker,
+    migrationOutcome: { release_head, status: 'applied', applied: [MIG] },
+  }));
+  assert.equal(r2.status, 'RELEASED', JSON.stringify(r2));
+  assert.equal(spawns(), 0);
+});
+
+test('#491 T1: unknown post-merge worker scope fails closed with backup-only capability', async () => {
+  const fx = fixture([{ 'app/regulamin/page.tsx': 'broken\n' }]);
+  const { gh, state } = fakeGithub({ fx, comments: { 100: [pass(fx.prs[0].head)] } });
+  const { backups, deployWorker, spawns } = await backupOnlyCapability(fx);
+  let unknown = 0;
+  const git = Object.assign((...args) => {
+    if (args[0] === 'diff' && args[1] === '--name-only' && state.merged[0] &&
+        args[2] === state.merged[0] + '^1' && args[3] === state.merged[0]) {
+      unknown++;
+      throw new Error('test: post-merge scope could not be read');
+    }
+    return fx.git(...args);
+  }, fx.git);
+  const r = await runPublisher(migDeps(fx, gh, { git, backups, deployWorker }));
+  assert.ok(unknown > 0, 'post-merge error injected');
+  assert.equal(r.status, 'ROLLED_BACK', JSON.stringify(r));
+  assert.ok(r.codes.includes('WORKER_DEPLOY_UNAVAILABLE'), JSON.stringify(r));
+  assert.equal(spawns(), 0);
+  assert.equal(released(state).length, 0);
+  assert.equal(state.issues.length, 1);
+});
+
+test('#491 T1: resumed worker rollback stays unconfirmed if deployment is disabled', async () => {
+  const fx = fixture([{ 'docs/x.md': 'x\n' }]);
+  const pending = new Set();
+  const ci = new Proxy({}, { get: (_, sha) => (pending.has(sha) ? green(sha).map(x => ({ ...x, status: 'in_progress' })) : green(sha)) });
+  const { gh, state } = fakeGithub({ fx, comments: { 100: [pass(fx.prs[0].head)] }, ci });
+  workerReleaseOnMain(fx, state);
+  const post = gh.post;
+  gh.post = async (p, b) => { const r = await post(p, b); if (p === '/pulls' && /revert/.test(b.head)) pending.add(r.head.sha); return r; };
+  const r1 = await runPublisher(deps(fx, gh, {
+    deployWorker: async ({ sha }) => ({ ok: true, sha }),
+    smoke: async () => ({ ok: false, failures: ['/:STATUS_500'] }),
+  }));
+  assert.equal(r1.status, 'ROLLBACK_FAILED', JSON.stringify(r1));
+  assert.equal(state.pulls.filter(p => p.state === 'open').length, 1);
+  pending.clear();
+  fx.git('fetch', 'origin', 'main');
+  const { backups, deployWorker, spawns } = await backupOnlyCapability(fx, { enabled: false, token: 'synthetic-worker-token' });
+  const workerOutcomes = [];
+  const r2 = await runPublisher(migDeps(fx, gh, { backups, deployWorker: async args => {
+    const result = await deployWorker(args);
+    workerOutcomes.push(result);
+    return result;
+  } }));
+  assert.equal(r2.status, 'ROLLBACK_FAILED', JSON.stringify(r2));
+  assert.deepEqual(workerOutcomes, [{ ok: false, unavailable: true, code: 'WORKER_DEPLOY_UNAVAILABLE' }]);
+  assert.equal(spawns(), 0);
+  assert.equal(released(state).length, 0);
+  assert.ok(state.issues.some(issue => issue.title.startsWith(FREEZE_TITLE)));
+});
 
 test('#491: without the executor secret the behaviour is exactly as before (MIGRATION_EXECUTOR_UNAVAILABLE, nothing opened)', async () => {
   for (const extra of [{}, { migrationExecutor: false }, { migrationExecutor: 'true' }]) {
