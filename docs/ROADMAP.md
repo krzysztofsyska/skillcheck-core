@@ -228,7 +228,7 @@ Tylko otwarte zadania, bez których gotowa funkcja nie może wejść na produkcj
 |---|---|---|
 | [#369](https://github.com/krzysztofsyska/skillcheck-core/issues/369) — polityka wydań i automatyczny publikator | W TOKU (publikator działa, issue otwarte) | `.github/workflows/auto-release.yml` |
 | [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461) — wdrożenie screening-worker razem z wydaniem; do końca obowiązuje bramka `WORKER_DEPLOY_REQUIRED` | W TOKU (etap 1 scalony) | PR #465 |
-| [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; reguła 1 w `AGENTS.md` uzgodniona z drogą B 05.12.2026; nieaktywne: brak sekretu `auto-migrate` i tokenu Supabase w `agent-control`; token dopiero po zadaniu T1, bo dziś włączyłby też wdrożenie workera) | PR #499; `docs/sc-ops-420-491-produkcja-i-droga-b.md` |
+| [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; reguła 1 w `AGENTS.md` uzgodniona z drogą B 05.12.2026; nieaktywne: brak sekretu `auto-migrate` i tokenu Supabase w `agent-control`; T1: kod i testy offline w szkicu PR #647; token odczytu kopii dopiero po przeglądzie i wejściu T1 na `main`, bo poprzedni workflow może uruchomić wdrożenie workera) | PR #499, #647; `docs/sc-ops-420-491-produkcja-i-droga-b.md` |
 
 ## Porządki przyspieszające pracę (17.11.2026)
 
