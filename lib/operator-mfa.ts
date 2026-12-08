@@ -26,3 +26,20 @@ export async function operatorMfaState(
     return 'unavailable';
   }
 }
+
+/** The partial implementation cannot activate on Vercel Production. */
+export function operatorMfaPreviewEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return env.OPERATOR_MFA_PREVIEW === 'true'
+    && (env.VERCEL_ENV === 'preview' || (!env.VERCEL_ENV && env.NODE_ENV === 'development'));
+}
+
+export function operatorTotpCode(value: unknown): string | null {
+  return typeof value === 'string' && /^[0-9]{6}$/.test(value.trim()) ? value.trim() : null;
+}
+
+type OperatorFactor = { id: string; factor_type: string; status: string };
+export function operatorTotpFactor(state: OperatorMfaState, factors: readonly OperatorFactor[], requested: unknown) {
+  if (state === 'challenge') return factors.find(f => f.factor_type === 'totp' && f.status === 'verified')?.id ?? null;
+  if (state !== 'enroll' || typeof requested !== 'string') return null;
+  return factors.find(f => f.id === requested && f.factor_type === 'totp' && f.status === 'unverified')?.id ?? null;
+}

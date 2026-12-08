@@ -37,3 +37,44 @@ test('unexpected provider throws fail closed without leaking error text', async 
   assert.equal(await operatorMfaState(fail, result(null)), 'unavailable');
   assert.equal(await operatorMfaState(result(true), fail), 'unavailable');
 });
+
+import { operatorMfaPreviewEnabled, operatorTotpCode, operatorTotpFactor } from '../lib/operator-mfa.ts';
+import { readFileSync } from 'node:fs';
+
+test('2FA draft can only be enabled in explicit Preview or local development', () => {
+  const cases = [
+    [{}, false], [{ VERCEL_ENV: 'preview' }, false],
+    [{ OPERATOR_MFA_PREVIEW: 'true', VERCEL_ENV: 'preview' }, true],
+    [{ OPERATOR_MFA_PREVIEW: 'true', NODE_ENV: 'development' }, true],
+    [{ OPERATOR_MFA_PREVIEW: 'true', VERCEL_ENV: 'production', NODE_ENV: 'development' }, false],
+    [{ OPERATOR_MFA_PREVIEW: 'true', NODE_ENV: 'production' }, false],
+  ];
+  for (const [env, expected] of cases) assert.equal(operatorMfaPreviewEnabled(env), expected);
+});
+
+test('accepts a six-digit TOTP as text, preserving leading zeros', () => {
+  assert.equal(operatorTotpCode(' 012345 '), '012345');
+  for (const code of [123456, '12345', '12-345', '1234567', '', null]) assert.equal(operatorTotpCode(code), null);
+});
+
+test('enrollment and sign-in use only eligible TOTP factors from the current user', () => {
+  const factors = [
+    { id: 'phone', factor_type: 'phone', status: 'verified' },
+    { id: 'pending', factor_type: 'totp', status: 'unverified' },
+    { id: 'active', factor_type: 'totp', status: 'verified' },
+  ];
+  assert.equal(operatorTotpFactor('challenge', factors, 'foreign'), 'active');
+  assert.equal(operatorTotpFactor('enroll', factors, 'pending'), 'pending');
+  for (const id of ['phone', 'foreign', 'active', null]) assert.equal(operatorTotpFactor('enroll', factors, id), null);
+  for (const state of ['verified', 'unavailable', 'not-operator']) assert.equal(operatorTotpFactor(state, factors, 'pending'), null);
+});
+
+test('existing operator entry points use a server guard, not only the UI', () => {
+  for (const path of ['sales/page.tsx','sales/[id]/page.tsx','leads/page.tsx','billing/page.tsx','fakturownia/page.tsx','ai-costs/page.tsx','pricing/access.ts',
+    'sales/actions.ts','leads/actions.ts','ai-costs/actions.ts','billing/actions.ts','billing/catalog-order-actions.ts']) {
+    assert.match(readFileSync(new URL('../app/operator/' + path, import.meta.url), 'utf8'), /await salesOperator\(\)/, path);
+  }
+  for (const path of ['page.tsx','actions.ts']) {
+    assert.match(readFileSync(new URL('../app/operator/weryfikacja/' + path, import.meta.url), 'utf8'), /await operatorMfaAccess\(\)/, path);
+  }
+});
