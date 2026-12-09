@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { operatorMfaState } from '../lib/operator-mfa.ts';
+import * as mfa from '../lib/operator-mfa.ts';
+import { createRequire, Module } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+const { operatorMfaState } = mfa;
 
 const result = data => async () => ({ error: null, data });
 const errorWithData = data => async () => ({ error: new Error('test provider error'), data });
@@ -57,16 +61,100 @@ test('accepts a six-digit TOTP as text, preserving leading zeros', () => {
   for (const code of [123456, '12345', '12-345', '1234567', '', null]) assert.equal(operatorTotpCode(code), null);
 });
 
-test('enrollment and sign-in use only eligible TOTP factors from the current user', () => {
-  const factors = [
-    { id: 'phone', factor_type: 'phone', status: 'verified' },
-    { id: 'pending', factor_type: 'totp', status: 'unverified' },
-    { id: 'active', factor_type: 'totp', status: 'verified' },
-  ];
-  assert.equal(operatorTotpFactor('challenge', factors, 'foreign'), 'active');
-  assert.equal(operatorTotpFactor('enroll', factors, 'pending'), 'pending');
-  for (const id of ['phone', 'foreign', 'active', null]) assert.equal(operatorTotpFactor('enroll', factors, id), null);
+const phone = { id: 'phone', factor_type: 'phone', status: 'verified', friendly_name: 'Prywatny telefon' };
+const pending = { id: 'pending', factor_type: 'totp', status: 'unverified' };
+const first = { id: 'first', factor_type: 'totp', status: 'verified', friendly_name: 'Praca' };
+const second = { id: 'second', factor_type: 'totp', status: 'verified', friendly_name: 'Zapasowa' };
+const factors = [phone, pending, first, second];
+
+test('the choice lists only verified TOTP without leaking unsupported factor labels', () => {
+  assert.deepEqual(mfa.operatorTotpChoices(factors), [
+    { id: 'first', label: 'Aplikacja 1: Praca' },
+    { id: 'second', label: 'Aplikacja 2: Zapasowa' },
+  ]);
+  assert.deepEqual(mfa.operatorTotpChoices([phone, pending]), []);
+  assert.deepEqual(mfa.operatorTotpChoices([{ ...first, friendly_name: '  ' }]), [
+    { id: 'first', label: 'Aplikacja 1' },
+  ]);
+});
+
+test('enrolment, verification and explicit factor selection reject stale or ineligible factors', () => {
+  for (const id of ['phone', 'foreign', 'pending', '', null]) {
+    assert.equal(operatorTotpFactor('challenge', factors, id), null);
+  }
+  assert.equal(operatorTotpFactor('challenge', factors, 'first'), 'first');
+  assert.equal(operatorTotpFactor('challenge', factors, 'second'), 'second');
+  assert.equal(operatorTotpFactor('enroll', [pending], 'pending'), 'pending');
+  assert.equal(operatorTotpFactor('enroll', factors, 'pending'), null, 'no late re-enrolment');
+  assert.equal(mfa.operatorCanEnroll([]), true);
+  assert.equal(mfa.operatorCanEnroll([pending]), true);
+  assert.equal(mfa.operatorCanEnroll([phone, pending]), false, 'a verified non-TOTP factor is still registered');
+  assert.equal(mfa.operatorCanEnroll([{ ...phone, status: 'unknown' }]), false);
   for (const state of ['verified', 'unavailable', 'not-operator']) assert.equal(operatorTotpFactor(state, factors, 'pending'), null);
+});
+
+function providerScenario(state, providers, error = null) {
+  const path = fileURLToPath(new URL('../app/operator/weryfikacja/actions.ts', import.meta.url));
+  const module = new Module(path);
+  const calls = [];
+  const mocks = {
+    'next/navigation': { redirect: target => { throw Object.assign(new Error('redirect'), { target }); } },
+    '../../../lib/operator-mfa': mfa,
+    './access': { operatorMfaAccess: async () => ({ state, client: { auth: { mfa: {
+      listFactors: async () => { calls.push('list'); return { data: { all: providers }, error }; },
+      enroll: async () => { calls.push('enroll'); return { data: null, error: 'synthetic refusal' }; },
+      challengeAndVerify: async args => { calls.push(args); return { data: { ok: true }, error: null }; },
+    } } } }) },
+  };
+  const require = createRequire(path);
+  module.require = id => Object.hasOwn(mocks, id) ? mocks[id] : require(id);
+  module._compile(ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  } }).outputText, path);
+  return { calls, ...module.exports };
+}
+
+const verifyForm = (...ids) => {
+  const form = new FormData();
+  form.set('code', '012345');
+  for (const id of ids) form.append('factor', id);
+  return form;
+};
+
+test('challenge action targets the explicitly selected second device on the fresh provider list', async () => {
+  const s = providerScenario('challenge', factors);
+  await assert.rejects(s.verifyCode(null, verifyForm('second')), { target: '/operator/sales' });
+  assert.deepEqual(s.calls, ['list', { factorId: 'second', code: '012345' }]);
+});
+
+test('challenge action never calls the provider with a missing, duplicate, foreign or freshly revoked selection', async () => {
+  const s = providerScenario('challenge', [first, pending, phone]);
+  for (const ids of [[], ['first', 'first'], ['foreign'], ['second'], ['phone'], ['pending']]) {
+    const response = await s.verifyCode(null, verifyForm(...ids));
+    assert.match(response.message, /Wybrana aplikacja nie jest dostępna/);
+  }
+  assert.deepEqual(s.calls, Array(6).fill('list'));
+});
+
+test('phone-only challenge and stale enrolment return recovery, not enrolment or challenge', async () => {
+  const phoneOnly = providerScenario('challenge', [phone, pending]);
+  assert.equal((await phoneOnly.verifyCode(null, verifyForm('phone'))).message, mfa.operatorTotpRecovery);
+  assert.deepEqual(phoneOnly.calls, ['list']);
+
+  const stale = providerScenario('enroll', [phone, pending]);
+  assert.equal((await stale.startEnrolment()).message, mfa.operatorTotpRecovery);
+  assert.equal((await stale.verifyCode(null, verifyForm('pending'))).message, mfa.operatorTotpRecovery);
+  assert.deepEqual(stale.calls, ['list', 'list']);
+});
+
+test('provider failure does not expose errors and first setup can still verify its own pending TOTP', async () => {
+  const failed = providerScenario('challenge', [first], { message: 'provider detail' });
+  assert.doesNotMatch((await failed.verifyCode(null, verifyForm('first'))).message, /provider detail/);
+  assert.deepEqual(failed.calls, ['list']);
+
+  const enrolled = providerScenario('enroll', [pending]);
+  await assert.rejects(enrolled.verifyCode(null, verifyForm('pending')), { target: '/operator/sales' });
+  assert.deepEqual(enrolled.calls, ['list', { factorId: 'pending', code: '012345' }]);
 });
 
 test('existing operator entry points use a server guard, not only the UI', () => {

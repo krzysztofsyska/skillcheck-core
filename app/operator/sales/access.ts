@@ -15,7 +15,11 @@ export async function activeOperator() {
 
 export async function operatorAssurance({ client, role }: Awaited<ReturnType<typeof activeOperator>>) {
   return operatorMfaState(async () => role, async () => {
-    const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: { session }, error } = await client.auth.getSession();
+    if (error || !session?.access_token) return { data: null, error };
+    // Supplying the current token makes the SDK check assurance against the
+    // provider's current user/factors, rather than the cached session user.
+    const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token);
     return { data: assurance.data, error: assurance.error };
   });
 }

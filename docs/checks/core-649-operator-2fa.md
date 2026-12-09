@@ -127,3 +127,21 @@ owner's separate check remains.
    activation migration with coordinated verification, a safe recovery path,
    and production approval. The migration staged here defaults off on every
    database. This PR must not be described as fully rolled out.
+
+### TOTP device choice and unsupported methods
+
+- Obtain assurance using the current session token and the provider's current
+  factor list, not the cached user factor list in a browser session.
+- At challenge, show one usable TOTP directly or require the operator to choose
+  an app when several are verified. No default to the first of several. The
+  action checks exactly one submitted factor ID against a fresh provider list.
+  A missing, foreign, unverified or removed selection never starts a challenge.
+- If the provider reports another verified method only (for example phone),
+  display recovery instructions and no TOTP challenge or QR enrolment option.
+  A verified factor reported during a stale enrolment also blocks new setup
+  and verification of a pending replacement. Provider errors do not fall back
+  to a lower assurance level; show only a generic retry message.
+- The provider's existing fully verified session semantics remain unchanged.
+  Preview acceptance still needs two synthetic verified operators, explicit
+  factor/device choice, refusal after revocation, and assisted recovery. Do
+  not add a fallback or allow sending setup QR or codes to anyone.

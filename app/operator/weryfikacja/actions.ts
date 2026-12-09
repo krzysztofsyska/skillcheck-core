@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { operatorTotpCode, operatorTotpFactor } from '../../../lib/operator-mfa';
+import { operatorCanEnroll, operatorTotpChoices, operatorTotpCode, operatorTotpFactor, operatorTotpRecovery } from '../../../lib/operator-mfa';
 import { operatorMfaAccess } from './access';
 
 export type Enrolment = { id: string; qr: string } | { message: string } | null;
@@ -12,6 +12,9 @@ const unavailable = { message: 'Nie udało się odczytać aplikacji uwierzytelni
 export async function startEnrolment(): Promise<Enrolment> {
   const { client, state } = await operatorMfaAccess();
   if (state !== 'enroll') return unavailable;
+  const factors = await client.auth.mfa.listFactors();
+  if (factors.error || !Array.isArray(factors.data?.all)) return unavailable;
+  if (!operatorCanEnroll(factors.data.all)) return { message: operatorTotpRecovery };
   const { data, error } = await client.auth.mfa.enroll({
     factorType: 'totp', issuer: 'SkillCheck Core',
   });
@@ -29,9 +32,12 @@ export async function verifyCode(_previous: Verification, form: FormData): Promi
   const code = operatorTotpCode(form.get('code'));
   if (!code) return { message: 'Wpisz sześć cyfr z aplikacji uwierzytelniającej.' };
   const { data, error } = await client.auth.mfa.listFactors();
-  if (error || !data) return unavailable;
-  const factorId = operatorTotpFactor(state, data.all, form.get('factor'));
-  if (!factorId) return unavailable;
+  if (error || !Array.isArray(data?.all)) return unavailable;
+  if ((state === 'challenge' && operatorTotpChoices(data.all).length === 0)
+    || (state === 'enroll' && !operatorCanEnroll(data.all))) return { message: operatorTotpRecovery };
+  const requested = form.getAll('factor');
+  const factorId = requested.length === 1 ? operatorTotpFactor(state, data.all, requested[0]) : null;
+  if (!factorId) return { message: 'Wybrana aplikacja nie jest dostępna. Odśwież stronę i wybierz ją ponownie.' };
   const result = await client.auth.mfa.challengeAndVerify({ factorId, code });
   if (result.error || !result.data) return { message: 'Nie udało się potwierdzić kodu. Spróbuj z nowym kodem z aplikacji.' };
   // The provider updates the session cookie here. The next request verifies role and AAL again.
