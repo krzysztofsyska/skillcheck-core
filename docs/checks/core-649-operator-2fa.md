@@ -44,10 +44,10 @@ UI, database, environment, sessions or access settings.
 The next commit adds the TOTP screen, setup and challenge, plus the same server
 guard for operator pages and mutations. Explicit `OPERATOR_MFA_PREVIEW=true`
 allows local development or Vercel Preview only. Nothing writes that setting.
-A standalone UI gate does not protect direct Data API callers: do not activate
-outside an isolated fictional Preview acceptance exercise or merge this
-partial PR. Incomplete TOTP setup and lost-device recovery require a tested
-operator procedure before rollout. The pricing owner's separate check remains.
+A standalone UI gate does not protect direct Data API callers. Phase 3 prepares
+the database guard but leaves it off. A real isolated fictional Preview
+acceptance exercise and an independent review are still required. The pricing
+owner's separate check remains.
 
 ## Database handoff for independent review
 
@@ -67,4 +67,63 @@ operator procedure before rollout. The pricing owner's separate check remains.
   verified operator allowed, revoked operator blocked regardless of MFA,
   direct RPC checks, no grants widened, and ordinary client/candidate/webhook
   paths unchanged. Establish an authorized recovery procedure before assigning
-  any production enforcement flag. No migration or database action in stage 2.
+  any production enforcement flag. No migration or database action took place in stage 2.
+
+## Stage 3: staged database boundary, default off
+
+- The forward migration `20261209095327_core_operator_mfa_database_gate.sql`
+  only defines and wires the checks. It does not activate either application
+  or database enforcement. The role-only `platform_operator_status()` reads
+  active membership for the current operator, independent of MFA, and does
+  not return business data.
+- The six existing DB families continue to use their existing authorization:
+  sales lead submission is unaffected; the operator reads, sales inbox,
+  pipeline, billing, AI costs/budgets and voice operations use the existing
+  shared gate. Billing/AI wrappers and trusted voice resolution entry points
+  retain their previous permissions. Account grant/revoke also check
+  assurance under the same advisory and membership row locks as before, and
+  preserve the last-operator rule. Ordinary role and tenant checks remain.
+- The operational DB gate requires a recognized, same-actor signed
+  top-level `aal2` when enabled. Unsupported, missing or malformed assurance
+  is not authority. There is no request setting, API key, app-visible row
+  or metadata property that can activate, disable or satisfy the gate.
+  The three private helpers check unchanged owner assumptions and remove any
+  inherited default EXECUTE grants. No new table, candidate data or secret.
+- This replaces existing authorization functions. It must not be handled by
+  the automatic additive publisher; any production migration requires the
+  reviewed exact-release procedure (path A). The bundled rollback restores
+  original bodies and privileges; it is for isolated Preview or a separately
+  approved correction, not a recovery shortcut on a live protected system.
+
+### Acceptance and recovery before activation
+
+1. On a disposable test DB the integration test turns on the gate by changing
+   the private SQL function as DB owner, for test only. Test findings do not
+   prove that Vercel Preview is configured, or that a live provider issued or
+   challenged a TOTP factor.
+2. Before any hosted exercise, prove the Vercel Preview and database are
+   isolated to fictional data, app and DB point to the same test project, and
+   the normal client/candidate/webhook routes do not need an operator session.
+   In particular the restricted raw SQL voice resolution path needs proven
+   trusted JWT assurance on its connection before activating MFA for it; do
+   not pass a client-supplied value or give the server adapter an exemption.
+   A test installation with the flag still off does not count as a DB gate
+   acceptance test.
+3. Confirm two authorized synthetic operators can finish enrollment and
+   challenge with separate test devices, check direct and application data
+   denial before challenge, approval after challenge, and denial immediately
+   after role revocation. Check the existing pricing owner restriction too.
+   Record only results; do not capture QR codes, secret strings, or codes.
+4. For a simulated lost factor, use the other verified operator and the
+   authorized Supabase Auth administrator procedure. Verify identity,
+   remove access for any compromised sessions, suspend the matching operator
+   role when there is another verified operator, reset only the affected
+   factor, then re-enroll/challenge and restore the role explicitly. Recheck
+   that the old session no longer authorizes an operator action. If there is
+   no surviving verified operator, use the documented authorized account
+   recovery escalation, not a self-service bypass or an MFA-off switch.
+5. Production enforcement is intentionally unavailable in this PR. It needs
+   tested production-target application support, an explicit reviewed
+   activation migration with coordinated verification, a safe recovery path,
+   and production approval. The migration staged here defaults off on every
+   database. This PR must not be described as fully rolled out.

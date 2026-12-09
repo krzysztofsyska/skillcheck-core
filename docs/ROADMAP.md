@@ -229,7 +229,7 @@ Tylko otwarte zadania, bez których gotowa funkcja nie może wejść na produkcj
 | [#369](https://github.com/krzysztofsyska/skillcheck-core/issues/369) — polityka wydań i automatyczny publikator | W TOKU (publikator działa, issue otwarte) | `.github/workflows/auto-release.yml` |
 | [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461) — wdrożenie screening-worker razem z wydaniem; do końca obowiązuje bramka `WORKER_DEPLOY_REQUIRED` | W TOKU (etap 1 scalony) | PR #465 |
 | [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; reguła 1 w `AGENTS.md` uzgodniona z drogą B 05.12.2026; nieaktywne: brak sekretu `auto-migrate` i tokenu Supabase w `agent-control`; token dopiero po zadaniu T1, bo dziś włączyłby też wdrożenie workera) | PR #499; `docs/sc-ops-420-491-produkcja-i-droga-b.md` |
-| [#649](https://github.com/krzysztofsyska/skillcheck-core/issues/649) — weryfikacja dwuetapowa panelu operatora | W TOKU (ekran TOTP i brama aplikacji; wyłączone domyślnie; pozostają brama bazy i pełna próba na Preview) | `docs/checks/core-649-operator-2fa.md` |
+| [#649](https://github.com/krzysztofsyska/skillcheck-core/issues/649) — weryfikacja dwuetapowa panelu operatora | W TOKU (ekran TOTP oraz bramy aplikacji i bazy przygotowane, domyślnie wyłączone; pozostają niezależna recenzja i pełna próba na Preview) | `docs/checks/core-649-operator-2fa.md` |
 
 ## Porządki przyspieszające pracę (17.11.2026)
 
