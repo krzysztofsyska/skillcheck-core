@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { createClient } from "../../../lib/supabase/server";
+import { notFound } from "next/navigation";
+import { salesOperator } from "../sales/access";
 import styles from "./leads.module.css";
 import { salesLeadReplyHref } from "../../../lib/sales-lead-reply";
 
@@ -16,13 +16,7 @@ const dates = new Intl.DateTimeFormat("pl-PL", {
 });
 
 export default async function OperatorLeadsPage() {
-  const client = await createClient();
-  const { data: { user }, error: authError } = await client.auth.getUser();
-  if (authError || !user) redirect("/login");
-
-  const { data: operator, error: statusError } = await client.rpc("platform_operator_status");
-  if (statusError) throw new Error("Nie udało się sprawdzić dostępu.");
-  if (operator !== true) notFound();
+  const client = await salesOperator();
 
   // The RPC checks the current operator role again, including revocation after the status check.
   const { data: leads, error } = await client.rpc("list_sales_leads_inbox", { result_limit: 50 });

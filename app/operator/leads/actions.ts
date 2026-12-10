@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "../../../lib/supabase/server";
+import { salesOperator } from '../sales/access';
 
 export type CloseLeadState = { message: string; done: boolean };
 export async function closeLead(_previous: CloseLeadState, form: FormData): Promise<CloseLeadState> {
@@ -9,10 +9,8 @@ export async function closeLead(_previous: CloseLeadState, form: FormData): Prom
   const id = form.get("lead_id");
   if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     || form.get("confirm") !== "yes") return failure;
+  const client = await salesOperator();
   try {
-    const client = await createClient();
-    const { data: { user }, error: authError } = await client.auth.getUser();
-    if (authError || !user) return failure;
     // The database authorizes against the current operator allowlist under its lock.
     const { data, error } = await client.rpc("close_sales_lead", { target_lead: id });
     if (error || data !== "ok") return failure;

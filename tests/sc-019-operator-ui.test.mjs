@@ -136,6 +136,15 @@ test('operator panel is gated by the operator check and never reads balances dir
   assert.match(page, /await salesOperator\(\)/);
   assert.match(page, /robots: \{ index: false, follow: false \}/);
   assert.doesNotMatch(page + actions, /service_role|SUPABASE_SERVICE|\.from\(/);
-  assert.match(actions, /auth\.getUser\(\)/);
+  const guard = await readFile(new URL('../app/operator/sales/access.ts', import.meta.url), 'utf8');
+  assert.match(actions, /import \{ salesOperator \} from '\.\.\/sales\/access';/);
+  assert.match(actions, /const client = await salesOperator\(\);\s*const \{ error \} = await client\.rpc\(name,/,
+    'every billing mutation must acquire a checked operator client before the RPC');
+  const roleGuard = guard.slice(guard.indexOf('export async function activeOperator'), guard.indexOf('export async function operatorAssurance'));
+  assert.match(roleGuard, /auth\.getUser\(\)[\s\S]*?rpc\('platform_operator_status'\)/);
+  assert.match(roleGuard, /if \(role\.data !== true\) notFound\(\)/);
+  const actionGuard = guard.slice(guard.indexOf('export async function salesOperator'), guard.indexOf('export function checkSalesError'));
+  assert.match(actionGuard, /await activeOperator\(\)[\s\S]*?operatorMfaPreviewEnabled\(\)[\s\S]*?await operatorAssurance\(access\)/);
+  assert.match(actionGuard, /if \(assurance !== 'verified'\) throw[\s\S]*?return access\.client;/);
   for (const name of ['savePolicy', 'approveTrial', 'grantPaid']) assert.match(actions, new RegExp(`export async function ${name}[\\s\\S]*?confirm'\\) !== 'yes'`));
 });
