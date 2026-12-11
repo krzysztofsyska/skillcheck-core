@@ -13,6 +13,14 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 11.12.2026
+
+**2FA panelu operatora (issue [#649](https://github.com/krzysztofsyska/skillcheck-core/issues/649), PR
+[#650](https://github.com/krzysztofsyska/skillcheck-core/pull/650)).** Czat pisany, godzina
+niezapisana. Pytanie czatu: „Czy 2FA panelu operatora (#649/#650) ma wejść do planu prac jako
+pozycja w „Utrzymanie wydań”? Rekomendacja: TAK, bramka jest domyślnie wyłączona i tylko Preview.”
+— właściciel: **„TAK, 2FA operatora wchodzi do planu jako pozycja w Utrzymanie wydań.”**
+
 ## 29.11.2026
 
 **Nocna próba odtworzenia kopii na maszynie GitHuba (issue
