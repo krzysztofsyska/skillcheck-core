@@ -16,10 +16,10 @@
 ## 11.12.2026
 
 **2FA panelu operatora (issue [#649](https://github.com/krzysztofsyska/skillcheck-core/issues/649), PR
-[#650](https://github.com/krzysztofsyska/skillcheck-core/pull/650)).** Czat pisany, okno 07:51 czasu polskiego.
-Na pytanie, czy wpisać 2FA panelu operatora do „Utrzymania wydań”, właściciel odpowiedział:
-**„Tak wpisze”** ([wiadomość właściciela](https://chatgpt.com/dots?id=923bb0a6-0148-4eb4-8d05-8006818ce614~6b10975a29908196a235b0dc6d984472&message_id=Sentinel_c6a141e62e708191a447d690055a6e9f)).
-Decyzja dotyczy wpisu do planu. Nie stanowi zgody na aktywację ani migrację na produkcji.
+[#650](https://github.com/krzysztofsyska/skillcheck-core/pull/650)).** Czat pisany, 07:50:57 CET.
+[Pytanie z 07:49:04 CET](https://chatgpt.com/dots?id=923bb0a6-0148-4eb4-8d05-8006818ce614~6b10975a29908196a235b0dc6d984472&message_id=Sentinel_91a3946e26dc8191ab0ad89f783d4b40):
+„Czy wpisać 2FA panelu operatora do „Utrzymania wydań”?”
+— właściciel: **„Tak wpisze”** ([wiadomość właściciela](https://chatgpt.com/dots?id=923bb0a6-0148-4eb4-8d05-8006818ce614~6b10975a29908196a235b0dc6d984472&message_id=Sentinel_c6a141e62e708191a447d690055a6e9f)).
 
 ## 29.11.2026
 
