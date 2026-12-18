@@ -163,7 +163,9 @@ export async function HomePage() {
           <div className={styles.wrap}>
             <p className={styles.kicker}>Wybierz zakres</p>
             <h2 id="pkg-title">Nie płać za większy zakres, niż potrzebujesz.</h2>
-            <p className={styles.intro}>Dziś kupisz FREE i PRESELEKCJĘ. FREE jest opcjonalnym pierwszym krokiem, a nie warunkiem zakupu PRESELEKCJI.</p>
+            <p className={styles.intro}>{isPublicFutureOffersEnabled() && livePaidPackagesOnSale()
+              ? "Kupisz FREE, PRESELEKCJĘ, a po zalogowaniu także WERYFIKACJĘ i ASSESSMENT CENTER. FREE jest opcjonalnym pierwszym krokiem, a nie warunkiem zakupu PRESELEKCJI."
+              : "Dziś kupisz FREE i PRESELEKCJĘ. FREE jest opcjonalnym pierwszym krokiem, a nie warunkiem zakupu PRESELEKCJI."}</p>
             <PackageComparison sizes={sizes} catalogEnabled={catalogEnabled} futureOffersEnabled={isPublicFutureOffersEnabled()} prices={prices} extendedOnSale={livePaidPackagesOnSale()} />
           </div>
         </section>

@@ -455,6 +455,95 @@ test('SC-016f: on production the comparison stops saying "cannot buy yet" only w
   assert.equal(/Kup WERYFIKACJ|Kup ASSESSMENT|Kup Assessment|\/billing\/checkout/.test(on), false);
 });
 
+test('SC-016g: calculator, payments page, home intro and previews follow the live-sales flag (production only)', async (t) => {
+  const { renderCalculatorHtml } = await import('../lib/public-future-offers.ts');
+  const source = readFileSync(new URL('../content/kalkulator-demo.html', import.meta.url), 'utf8');
+  const strip = html => html.replace(/<[^>]+>/g, ' ');
+  const botWords = /voicebot|\bbot\b|botem|bota\b|rozmow[ayę] (?:AI|telefoniczn|z bot)|rozmów (?:AI|telefoniczn|z bot)|połączeni[ae] telefoniczn/i;
+
+  // Pure renderer: default (flag off) keeps today's copy, no markers leak, on swaps only the marked copy.
+  const off = renderCalculatorHtml(source, true);
+  const offExplicit = renderCalculatorHtml(source, true, false);
+  assert.equal(offExplicit, off);
+  assert.match(off, /Dziś kupisz FREE albo PRESELEKCJĘ/);
+  assert.equal((off.match(/pakietu nie można dziś kupić/g) || []).length, 2);
+  assert.match(off, /Żadnego z nich nie można dziś kupić ani aktywować/);
+  assert.equal(/po zalogowaniu/.test(off), false);
+  const on = renderCalculatorHtml(source, true, true);
+  assert.equal(/nie można dziś kupić|ani aktywować|Dziś kupisz|Bez terminu uruchomienia/.test(on), false);
+  assert.equal((on.match(/kupisz po zalogowaniu, w panelu firmy/g) || []).length >= 3, true);
+  assert.ok(on.includes('615 zł brutto za 60 CV') && on.includes('1 499 zł brutto za 50 CV'));
+  for (const html of [off, on]) assert.equal(/future-offers:|extended-(?:on|off):/.test(html), false, 'markers never reach the browser');
+  assert.equal(botWords.test(strip(on)), false, 'no bot copy with live sales on');
+  assert.equal(/data-pack="(?:verify|ac)"|Kup WERYFIKACJ|Kup ASSESSMENT/.test(on), false, 'no new buy button');
+  // Kill switch wins over the live flag: nothing about the announced packages is shown.
+  const hidden = renderCalculatorHtml(source, false, true);
+  assert.equal(/WERYFIKACJA|ASSESSMENT CENTER|po zalogowaniu/.test(hidden), false);
+  assert.match(hidden, /Dziś kupisz FREE albo PRESELEKCJĘ/);
+  assert.equal(renderCalculatorHtml(source, false, false), renderCalculatorHtml(source, false, true));
+  assert.throws(() => renderCalculatorHtml('<!--extended-off:start--><p>x</p>', true, true), /unpaired/);
+
+  // HTTP: off (default), Preview with the flag on, and production with the flag on.
+  const fetchText = async (env, path) => (await fetch(`${(await startServer(t, { PUBLIC_FUTURE_OFFERS_ENABLED: '', ...env })).base}${path}`)).text();
+  const offEnvs = [
+    { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '' },
+    { VERCEL_ENV: 'preview', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' },
+    { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'false' },
+  ];
+  for (const env of offEnvs) {
+    const pay = await fetchText(env, '/platnosci-i-reklamacje');
+    assert.match(pay, /WERYFIKACJA i ASSESSMENT CENTER mają charakter informacyjny/);
+    const calc = await fetchText(env, '/kalkulator-demo.html');
+    assert.equal(calc, off, `calculator unchanged for ${JSON.stringify(env)}`);
+    const home = await fetchText(env, '/');
+    assert.match(home, /Dziś kupisz FREE i PRESELEKCJĘ\./);
+    assert.match(home, /Planowany pełny test: 8 zamkniętych i 4 otwarte\./);
+    assert.match(home, /Raport ma połączyć deklaracje z CV/);
+    assert.match(home, /SkillCheck ma przygotować propozycję testu/);
+    assert.match(home, /Oba pakiety są w przygotowaniu\./);
+  }
+  const liveEnv = { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+  const pay = await fetchText(liveEnv, '/platnosci-i-reklamacje');
+  assert.doesNotMatch(pay, /charakter informacyjny/);
+  assert.match(pay, /WERYFIKACJA i ASSESSMENT CENTER kupisz po zalogowaniu, w panelu firmy/);
+  assert.equal(botWords.test(strip(pay)), false);
+  const calc = await fetchText(liveEnv, '/kalkulator-demo.html');
+  assert.equal(calc, on);
+  const home = await fetchText(liveEnv, '/');
+  assert.match(home, /Kupisz FREE, PRESELEKCJĘ, a po zalogowaniu także WERYFIKACJĘ i ASSESSMENT CENTER/);
+  assert.doesNotMatch(home, /Dziś kupisz FREE i PRESELEKCJĘ|Planowany pełny test|Raport ma połączyć|SkillCheck ma przygotować|Oba pakiety są w przygotowaniu|planowanych pakietach|ma zaczynać/);
+  assert.match(home, /Raport łączy deklaracje z CV/);
+  assert.match(home, /SkillCheck przygotowuje propozycję testu/);
+  assert.match(home, /Oba pakiety kupisz po zalogowaniu, w panelu firmy\./);
+  assert.match(home, /615 zł brutto/); assert.match(home, /1 499 zł brutto/);
+  assert.equal(botWords.test(strip(home.slice(home.indexOf('id="pakiety"'), home.indexOf('id="agencja"')))), false, 'no bot copy in the packages section');
+  assert.equal(/Kup WERYFIKACJ|Kup ASSESSMENT|Kup Assessment|\/billing\/checkout/.test(home), false);
+  // Kill switch wins: the live flag does not bring the packages back.
+  const killHome = await fetchText({ ...liveEnv, PUBLIC_FUTURE_OFFERS_ENABLED: 'false' }, '/');
+  assert.match(killHome, /Dziś kupisz FREE i PRESELEKCJĘ\./);
+  assert.equal(/planowane-pakiety|po zalogowaniu także WERYFIKACJĘ/.test(killHome), false);
+  const killPay = await fetchText({ ...liveEnv, PUBLIC_FUTURE_OFFERS_ENABLED: 'false' }, '/platnosci-i-reklamacje');
+  assert.equal(/WERYFIKACJA i ASSESSMENT CENTER/.test(killPay), false);
+});
+
+test('SC-016g: CV pool slider copy follows the live-sales flag (source)', () => {
+  const slider = readFileSync(new URL('../app/components/pricing/cv-pool-slider.tsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../app/cennik/suwak-cv/page.tsx', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../app/kalkulator/demo-html/route.ts', import.meta.url), 'utf8');
+  assert.match(slider, /extendedOnSale = false/, 'default keeps today\'s copy');
+  assert.match(slider, /"Nie można jeszcze kupić\. Cena orientacyjna\."/, 'old copy kept verbatim');
+  assert.match(slider, /extendedOnSale && pkg\.code !== "PRESELEKCJA"/);
+  assert.match(page, /extendedOnSale=\{livePaidPackagesOnSale\(\)\}/, 'one rule, reused from paid-package-screens');
+  assert.match(route, /livePaidPackagesOnSale\(\)/);
+  assert.equal(/voicebot|\bbot\b/i.test(slider), false);
+  // Rule reuse: no second definition of the flag condition in the files touched by SC-016g.
+  for (const f of ['app/platnosci-i-reklamacje/page.tsx', 'app/components/marketing/home-page.tsx', 'app/cennik/suwak-cv/page.tsx', 'app/kalkulator/demo-html/route.ts', 'lib/public-future-offers.ts']) {
+    assert.equal(/SC19_LIVE_EXTENDED_PACKAGES_ENABLED/.test(readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')), false, `${f} reads the flag only through livePaidPackagesOnSale`);
+  }
+  const offers = readFileSync(new URL('../app/components/marketing/future-offers.ts', import.meta.url), 'utf8');
+  assert.equal(/voicebot|\bbot\b/i.test(offers), false);
+});
+
 test('copy of announced packages has no bot copy and exact prices (source)', () => {
   const offers = readFileSync(new URL('../app/components/marketing/future-offers.ts', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../content/kalkulator-demo.html', import.meta.url), 'utf8');

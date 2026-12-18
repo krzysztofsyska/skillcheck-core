@@ -156,5 +156,9 @@ test('warunki ASSESSMENT CENTER: z flagą kwota w tekście = cena z katalogu, be
   // ta sama kwota = tekst identyczny
   assert.equal(substituteQuotedPrice(result, staticPrice, 149900), result);
   const cmp = read('app/components/marketing/package-comparison.tsx');
-  assert.match(cmp, /if \(!prices \|\| stage\.name !== "ASSESSMENT CENTER"\) return stage\.result;/);
+  // SC-016g: the live-sales wording (resultLive) quotes the same static amount, so the catalog price replaces it too.
+  const resultLive = /name: "ASSESSMENT CENTER"[\s\S]*?resultLive: "([^"]+)"/.exec(future)[1];
+  assert.ok(resultLive.includes(staticPrice.replace(/ brutto$/, '')));
+  assert.ok(substituteQuotedPrice(resultLive, staticPrice, 159900).includes('nie jest wliczone w 1 599 zł'));
+  assert.match(cmp, /const text = extendedOnSale \? stage\.resultLive : stage\.result;\s+if \(!prices \|\| stage\.name !== "ASSESSMENT CENTER"\) return text;/);
 });
