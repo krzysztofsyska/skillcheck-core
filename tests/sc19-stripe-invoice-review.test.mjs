@@ -15,7 +15,7 @@ const at = ms => new Date(ms).toISOString();
  * `orders` = private.sc19_payment_orders rows, `grants` = { order_id: receipt time },
  * `buyers` = { order_id: nip } (what sc19_stripe.invoice_buyer would return),
  * `refunds` = sc19_stripe.refunds rows. */
-function fakeDb({ installed = true, dates = true, invoices = [], corrections = [], orders = [], grants = {}, buyers = {}, refunds = [] } = {}) {
+function fakeDb({ installed = true, dates = true, invoices = [], corrections = [], orders = [], grants = {}, buyers = {}, refunds = [], packages = [] } = {}) {
   const sqls = [];
   const query = async (sql, values) => {
     sqls.push(sql);
@@ -32,7 +32,9 @@ function fakeDb({ installed = true, dates = true, invoices = [], corrections = [
       'not exists (select 1 from sc19_stripe.invoice_buyer(o.id) b where b.nip = $3::text)',
       'coalesce((select g.created_at from private.sc19_payment_grants g where g.order_id=o.id), o.created_at) as changed_at',
       'where m.changed_at < $2::timestamptz',
-      "from sc19_stripe.refunds r join private.sc19_payment_orders o on o.id=r.order_id where o.provider='stripe' and o.account='ktig-consulting' and o.mode='live' and r.updated_at < $2::timestamptz",
+      "from sc19_stripe.refunds r join (select id, provider, account, mode from private.sc19_payment_orders union all select id, provider, account, mode from sc19_stripe.package_orders) o on o.id=r.order_id where o.provider='stripe' and o.account='ktig-consulting' and o.mode='live' and r.updated_at < $2::timestamptz",
+      // R7 SC-019c: LIVE WERYFIKACJA / ASSESSMENT CENTER orders without an invoice row are listed too.
+      "select p.id as order_id, p.payment_id, p.created_at as changed_at from sc19_stripe.package_orders p where p.provider='stripe' and p.account='ktig-consulting' and p.mode='live' and p.status='paid' and not exists (select 1 from sc19_stripe.invoices n where n.order_id=p.id) and not exists (select 1 from sc19_stripe.invoice_buyer(p.id) b where b.nip = $3::text)",
       "and exists (select 1 from sc19_stripe.invoices v where v.order_id=r.order_id and v.status<>'skipped')",
       "and not exists (select 1 from sc19_stripe.invoice_corrections y where y.order_id=r.order_id and y.refunded_total >= r.refunded_total and y.status in ('issued','pending','failed'))",
       'and not exists (select 1 from sc19_stripe.invoice_buyer(r.order_id) b where b.nip = $3::text)',
@@ -55,8 +57,14 @@ function fakeDb({ installed = true, dates = true, invoices = [], corrections = [
         .map(o => ({ kind: 'missing', order_id: o.id, payment_id: o.payment_id, refunded_total: null, status: 'missing', error_code: null,
           attempts: 0, changed_at: grants[o.id] ?? o.created_at, first_attempt_at: null, last_attempt_at: null }))
         .filter(r => Date.parse(r.changed_at) < cut),
+      // R7 SC-019c: sc19_stripe.package_orders rows; paid time = created_at.
+      ...packages.filter(o => o.provider === 'stripe' && o.account === 'ktig-consulting' && o.mode === 'live' && o.status === 'paid'
+        && !invoices.some(i => i.order_id === o.id) && buyers[o.id] !== sellerNip)
+        .map(o => ({ kind: 'missing', order_id: o.id, payment_id: o.payment_id, refunded_total: null, status: 'missing', error_code: null,
+          attempts: 0, changed_at: o.created_at, first_attempt_at: null, last_attempt_at: null }))
+        .filter(r => Date.parse(r.changed_at) < cut),
       ...refunds.filter(r => {
-        const o = orders.find(x => x.id === r.order_id);
+        const o = [...orders, ...packages].find(x => x.id === r.order_id);
         return o && o.provider === 'stripe' && o.account === 'ktig-consulting' && o.mode === 'live' && Date.parse(r.updated_at) < cut
           && invoices.some(i => i.order_id === r.order_id && i.status !== 'skipped')
           && !corrections.some(y => y.order_id === r.order_id && y.refunded_total >= r.refunded_total && ['issued', 'pending', 'failed'].includes(y.status))
@@ -132,6 +140,20 @@ test('a paid LIVE order with no invoice row is listed as missing; control purcha
   assert.deepEqual({ ...missing }, { kind: 'missing', orderId: id(11), paymentId: 'pi_fakeintent11', status: 'missing', refundedTotalMinor: null,
     errorCode: null, attempts: 0, changedAtMs: NOW - 2 * REVIEW_STALE_MS, firstAttemptMs: null, lastAttemptMs: null });
   assert.equal(needsReview({ status: 'missing', changedAtMs: NOW - 60_000 }, NOW), false);
+});
+
+test('R7 SC-019c: a paid LIVE WERYFIKACJA / AC order without an invoice and its uncorrected refund are listed; TEST and control are not', async () => {
+  const pkg = (n, mode, ageMs) => ({ id: id(n), payment_id: `pi_fakeintent${n}`, provider: 'stripe', account: 'ktig-consulting', mode,
+    status: 'paid', created_at: at(NOW - ageMs) });
+  const db = fakeDb({
+    packages: [pkg(41, 'live', 2 * REVIEW_STALE_MS), pkg(42, 'test', 2 * REVIEW_STALE_MS), pkg(43, 'live', 2 * REVIEW_STALE_MS),
+      pkg(44, 'live', 2 * REVIEW_STALE_MS)],
+    buyers: { [id(43)]: SELLER_NIP },
+    invoices: [invoice(44, 'issued', 2 * REVIEW_STALE_MS)],
+    refunds: [{ order_id: id(44), payment_id: 'pi_fakeintent44', refunded_total: 10000, updated_at: at(NOW - 2 * REVIEW_STALE_MS) }],
+  });
+  const review = await readInvoicesToReview(db.query, NOW);
+  assert.deepEqual(review.items.map(i => [i.kind, i.orderId]).sort(), [['missing', id(41)], ['refund', id(44)]]);
 });
 
 test('a failed correction covered by an issued correction of the same order is not listed; a larger one still is', async () => {
@@ -225,7 +247,8 @@ test('reads named columns only: no select *, no buyer data, no writes, no networ
   assert.doesNotMatch(runtime, /invoice_buyer|\bnip\b/i);
   const buyerUses = src.match(/[^\n]*(invoice_buyer|\bnip\b)[^\n]*/gi) ?? [];
   assert.deepEqual(buyerUses.map(l => l.trim()),
-    ['and not exists (select 1 from sc19_stripe.invoice_buyer(o.id) b where b.nip = $3::text)) m',
+    ['and not exists (select 1 from sc19_stripe.invoice_buyer(o.id) b where b.nip = $3::text)',
+      'and not exists (select 1 from sc19_stripe.invoice_buyer(p.id) b where b.nip = $3::text)) m',
       'and not exists (select 1 from sc19_stripe.invoice_buyer(r.order_id) b where b.nip = $3::text)']);
   const page = readFileSync(new URL('../app/operator/fakturownia/page.tsx', import.meta.url), 'utf8');
   // Operator gate before any read, and the required Polish messages.

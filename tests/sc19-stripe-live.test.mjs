@@ -10,7 +10,7 @@ import { createSc19Payments } from '../lib/sc19-payments.ts';
 import { createSc19PaymentHttp } from '../lib/sc19-payment-http.ts';
 import { createStripeProvider, STRIPE_CHECKOUT_ORIGIN } from '../lib/sc19-stripe-provider.ts';
 import { sc19StripeGate } from '../lib/sc19-stripe-config.ts';
-import { STRIPE_PACKAGE_OFFERS, stripeLivePackageExtension, stripePackageExtension } from '../lib/sc19-stripe-packages.ts';
+import { STRIPE_PACKAGE_OFFERS, liveExtendedPackagesEnabled, stripeLivePackageExtension, stripePackageExtension, stripeStoreExtension } from '../lib/sc19-stripe-packages.ts';
 import { createFakturowniaClient } from '../lib/fakturownia-client.ts';
 import { SELLER_NIP, afterStripePayment, fakturowniaPaymentType, handleRefund, invoiceItemName, issueOrderInvoice, paymentMethodLabel, stripeLiveApproved, stripeRefundEvent } from '../lib/sc19-stripe-invoices.ts';
 
@@ -206,8 +206,9 @@ test('invoice: a lost Fakturownia response is recovered by oid, never a second d
   assert.equal(busy.fakt.posts.length, 0);
 });
 
-test('invoice: only live, paid PRESELEKCJA Stripe payments; test payments, other packages and a missing Fakturownia get nothing', async () => {
-  for (const extra of [{ scope: { ...liveScope, mode: 'test' } }, { status: 'awaiting_payment' }, { packageCode: 'WERYFIKACJA', credits: 60, amountMinor: 61500 }]) {
+test('invoice: only live, paid Stripe payments; test payments and a missing Fakturownia get nothing', async () => {
+  for (const extra of [{ scope: { ...liveScope, mode: 'test' } }, { status: 'awaiting_payment' },
+    { packageCode: 'WERYFIKACJA', credits: 60, amountMinor: 61500, scope: { ...liveScope, mode: 'test' } }]) {
     const { order, fakt, deps } = setup({ order: extra });
     assert.equal(await issueOrderInvoice(order, deps), 'not_applicable', JSON.stringify(extra));
     assert.equal(fakt.posts.length, 0);
@@ -223,6 +224,31 @@ test('invoice: only live, paid PRESELEKCJA Stripe payments; test payments, other
   const wrong = setup({ amountReceived: 1 });
   assert.equal(await issueOrderInvoice(wrong.order, wrong.deps), 'retry');
   assert.equal(wrong.fakt.posts.length, 0);
+});
+
+test('R7 SC-019c: a paid LIVE WERYFIKACJA / ASSESSMENT CENTER payment gets one VAT invoice (one package, its own CV pool) and a correction', async () => {
+  for (const [code, credits, amountMinor, name, gross] of [['WERYFIKACJA', 60, 61500, 'SkillCheck WERYFIKACJA — pakiet 60 analiz CV', '615.00'],
+    ['ASSESSMENT_CENTER', 50, 149900, 'SkillCheck ASSESSMENT CENTER — pakiet 50 analiz CV', '1499.00']]) {
+    const { order, fakt, deps } = setup({ order: { packageCode: code, credits, amountMinor } });
+    assert.equal(await issueOrderInvoice(order, deps), 'issued', code);
+    assert.equal(await issueOrderInvoice(order, deps), 'already_issued', code);
+    assert.equal(fakt.posts.length, 1, code);
+    assert.deepEqual([fakt.posts[0].positions[0].name, fakt.posts[0].positions[0].quantity, fakt.posts[0].positions[0].total_price_gross], [name, 1, gross]);
+  }
+});
+
+test('R7 SC-019c: SC19_LIVE_EXTENDED_PACKAGES_ENABLED (exactly "true") is the only switch for LIVE WERYFIKACJA / ASSESSMENT CENTER', () => {
+  assert.equal(stripeStoreExtension('test', {}), stripePackageExtension, 'test mode unchanged');
+  assert.equal(stripeStoreExtension('test', { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'false' }), stripePackageExtension);
+  for (const v of [undefined, '', 'false', 'TRUE', 'True', '1', 'yes', ' true', 'true '])
+    assert.equal(stripeStoreExtension('live', { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: v }), stripeLivePackageExtension, String(v));
+  assert.equal(stripeStoreExtension('live', { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }), stripePackageExtension);
+  assert.equal(liveExtendedPackagesEnabled({}), false);
+  // The runtime takes the extension from this function only.
+  const runtime = readFileSync(new URL('../lib/sc19-stripe-runtime.ts', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.match(runtime, /storeExtension: stripeStoreExtension\(config\.mode, process\.env\)/);
+  assert.doesNotMatch(runtime, /stripeLivePackageExtension|SC19_LIVE_EXTENDED_PACKAGES_ENABLED/);
 });
 
 test('KTIG control purchase (seller NIP): package stays, no invoice and no correction', async () => {
