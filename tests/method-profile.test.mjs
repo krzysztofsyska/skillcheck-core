@@ -12,6 +12,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as method from '../lib/method-profile.ts';
 import * as binding from '../lib/method-binding.ts';
+import * as paidPackageScreens from '../lib/paid-package-screens.ts';
 
 const {
   METHOD_LIMITS, alignMatrix, assessmentMethods, methodProfileError, methodProfileProblems, parseMethodProfileContent,
@@ -586,7 +587,10 @@ test('AC session template binds the method version once, after the saved definit
       'next/cache': { revalidatePath: () => {} },
       [`${acLib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, company: { owner_id: 'u' }, user: { id: 'u' },
         position: { id: positionId, updated_at: stamp } }) },
-      [`${acLib}assessment-center-preview`]: { assessmentCenterPreviewEnabled: () => true },
+      [`${acLib}assessment-center-preview`]: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },
+      // SC-016f: Preview mode never reads the package (the database decides, PT402).
+      [`${acLib}assessment-center-package`]: { loadAcPackageState: async () => { throw new Error('package read outside live mode'); } },
+      [`${acLib}paid-package-screens`]: paidPackageScreens,
       [`${acLib}assessment-center-session`]: { acChangeAssessments: [], acStageTypes: [], parseAssessmentCenterSession: () => ({}), parseReconciliationForm: () => [] },
       [`${acLib}assessment-center-session-template`]: { hrbpCaseTemplate: { title: 'HRBP', plannedCompetencies: ['a'], stages } },
       [`${acLib}method-binding`]: binding,

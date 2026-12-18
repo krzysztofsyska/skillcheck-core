@@ -2,7 +2,9 @@ import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/beha
 import { behaviorRatings } from '../../../../../lib/behavior-assessment';
 import type { ExerciseDefinition } from '../../../../../lib/exercise-definition';
 import { parseAssessmentCenterPair } from '../../../../../lib/assessment-center-pair';
-import { assessmentCenterPreviewEnabled } from '../../../../../lib/assessment-center-preview';
+import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../lib/assessment-center-preview';
+import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../lib/assessment-center-package';
+import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../lib/paid-package-screens';
 import { acAssessorLabels, loadAcTeam } from '../../../../../lib/assessment-center-session-export';
 import { assignAssessmentCenterPair, submitAssessmentCenterSheet } from './paired-assessor-actions';
 import { PairedAssessorAssignmentForm, PairedAssessorForm } from './paired-assessor-form';
@@ -13,6 +15,9 @@ export async function PairedAssessorSheets({ route, definition }: {
   if (!assessmentCenterPreviewEnabled() || definition.kind !== 'assessment_center') return null;
   const { client, company, user, canEdit, application, recruitment, position } = await loadBehaviorContext(route);
   if (!canEdit) return null;
+  // SC-016f: production (live sales on) needs the paid package, checked after the access check.
+  const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(client, company.id));
+  if (!screen.allowed) return <p role="status">{paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT)}</p>;
   const processOpen = ['new', 'in_progress'].includes(application.status)
     && ['draft', 'open'].includes(recruitment.status) && position.status !== 'archived';
   const pair = await client.rpc('ac_find_pair', { application: route.applicationId, revision: route.definitionId });

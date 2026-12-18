@@ -15,7 +15,7 @@ import {
 import { prepareScreening } from '../lib/screening.ts';
 import { buildInterviewGaps } from '../lib/interview-gaps.ts';
 import {
-  loadCompetencyReportSection, competencyReportEnabled, competencyReviewerLabel,
+  loadCompetencyReportSection, competencyReportEnabled, competencyReportPackageRequired, competencyReviewerLabel,
   competencySectionMessages, COMPETENCY_REPORT_LIMIT, competencyEmptyMessage, competencyPackageState,
 } from '../lib/candidate-report-competency.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from '../lib/competency-package.ts';
@@ -948,6 +948,31 @@ test('SC-015b: pusta sekcja w firmie bez pakietu pokazuje tekst o pakiecie (ten 
   assert.equal(competencyPackageState(null), 'unknown');
   assert.equal(competencyEmptyMessage('missing'), COMPETENCY_PACKAGE_MISSING_TEXT);
   assert.equal(competencyEmptyMessage('unknown'), competencySectionMessages.empty);
+});
+
+test('SC-016f: na produkcji (sprzedaż na żywo) sekcja wymaga pakietu, zanim przeczyta próby', async () => {
+  const live = { VERCEL_ENV: 'production', NODE_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+  assert.equal(competencyReportEnabled(live), true);
+  assert.equal(competencyReportPackageRequired(live), true);
+  assert.equal(competencyReportEnabled({ ...live, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'false' }), false);
+  assert.equal(competencyReportPackageRequired({ COMPETENCY_CANDIDATE_PREVIEW: 'true', VERCEL_ENV: 'preview' }), false);
+  // Bez pakietu: tekst o pakiecie, bez odczytu prób.
+  const free = competencyClient({ entitlements: [{ code: 'package:PRESELEKCJA', available: 3, used: 0 }] });
+  assert.deepEqual(await loadCompetencyReportSection(free.client, cRoute, recruiter, true, true), { kind: 'empty', message: COMPETENCY_PACKAGE_MISSING_TEXT });
+  assert.deepEqual(free.calls.map(([name]) => name), ['sc19_catalog_entitlements']);
+  // Nieczytelny stan pakietu: neutralny błąd, bez odczytu prób (fail closed).
+  const unknown = competencyClient({});
+  assert.deepEqual(await loadCompetencyReportSection(unknown.client, cRoute, recruiter, true, true), { kind: 'error', message: competencySectionMessages.error });
+  assert.ok(!unknown.calls.some(([name]) => name === 'list_competency_test_attempts'));
+  // Z pakietem WERYFIKACJA albo AC: lista jak na Preview.
+  for (const code of ['package:WERYFIKACJA', 'package:ASSESSMENT_CENTER']) {
+    const paid = await loadCompetencyReportSection(competencyClient({ entitlements: [{ code, available: 1, used: 0 }] }).client, cRoute, recruiter, true, true);
+    assert.equal(paid.kind, 'list', code);
+  }
+  // Osoba bez roli rekrutera nie wywołuje odczytu pakietu.
+  const viewer = competencyClient({ entitlements: [] });
+  assert.equal((await loadCompetencyReportSection(viewer.client, cRoute, { ...recruiter, canEdit: false }, true, true)).kind, 'no_access');
+  assert.deepEqual(viewer.calls, []);
 });
 
 test('R2-B: brak testu, test w trakcie i odpowiedź bez oceny mają neutralne stany', async () => {

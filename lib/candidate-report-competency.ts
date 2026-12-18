@@ -21,6 +21,7 @@ import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
 import { catalogEntitlements, catalogRpc } from './sc19-catalog-orders.ts';
+import { paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
 
 type Route = { companyId: string; recruitmentId: string; applicationId: string };
 /** Kto czyta raport: potrzebne tylko do etykiety „kto ocenił" i do uprawnień. */
@@ -87,17 +88,40 @@ export function competencyEmptyMessage(state: 'active' | 'missing' | 'unknown'):
   return state === 'missing' ? COMPETENCY_PACKAGE_MISSING_TEXT : competencySectionMessages.empty;
 }
 
-async function loadCompetencyPackageState(client: SupabaseClient<Database>, companyId: string) {
+export async function loadCompetencyPackageState(client: SupabaseClient<Database>, companyId: string): Promise<'active' | 'missing' | 'unknown'> {
   try {
     const result = await catalogRpc(client, 'sc19_catalog_entitlements', { target_company: companyId });
     return result.error ? 'unknown' : competencyPackageState(result.data);
   } catch { return 'unknown' as const; }
 }
 
-/** Ten sam przełącznik co ekran zadań i akcje rekrutera (SC-014 tylko na Preview). */
+/**
+ * Ten sam przełącznik co ekran zadań i akcje rekrutera: Preview/dev z COMPETENCY_CANDIDATE_PREVIEW
+ * (jak dotąd) albo produkcja z włączoną sprzedażą pakietów rozszerzonych (SC-016f).
+ */
 export function competencyReportEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.COMPETENCY_CANDIDATE_PREVIEW === 'true'
-    && (env.VERCEL_ENV === 'preview' || env.NODE_ENV === 'development');
+  return paidPackageScreensEnabled('competency_test', env);
+}
+
+/** SC-016f: tryb ekranów testu kompetencji ('preview' | 'live' | null), wspólny dla akcji i widoku rekrutera. */
+export function competencyScreensMode(env: Record<string, string | undefined> = process.env): PaidPackageScreensMode {
+  return paidPackageScreensMode('competency_test', env);
+}
+
+/**
+ * SC-016f: czy ekran testu kompetencji wolno pokazać tej firmie. Wołać PO sprawdzeniu dostępu do firmy.
+ * Preview: bez odczytu pakietu (decyduje baza); produkcja: wymagany pakiet WERYFIKACJA lub AC.
+ */
+export async function competencyScreenAccess(
+  mode: PaidPackageScreensMode, client: SupabaseClient<Database>, companyId: string,
+): Promise<{ allowed: boolean; refusal: string | null }> {
+  const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, companyId));
+  return { allowed: screen.allowed, refusal: mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null };
+}
+
+/** SC-016f: na produkcji sekcja wymaga opłaconego pakietu WERYFIKACJA lub ASSESSMENT CENTER. */
+export function competencyReportPackageRequired(env: Record<string, string | undefined> = process.env): boolean {
+  return paidPackageScreensMode('competency_test', env) === 'live';
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -179,12 +203,19 @@ async function submittedTest(
 export async function loadCompetencyReportSection(
   client: SupabaseClient<Database>, route: Route, viewer: CompetencyReportViewer,
   enabled: boolean = competencyReportEnabled(),
+  packageRequired: boolean = competencyReportPackageRequired(),
 ): Promise<CompetencyReportSection> {
   if (!enabled) return { kind: 'hidden', message: competencySectionMessages.hidden };
   if (!viewer.canEdit) return { kind: 'no_access', message: competencySectionMessages.noAccess };
   try {
     if (![route.companyId, route.recruitmentId, route.applicationId].every(value => uuid.test(value))) {
       return { kind: 'error', message: competencySectionMessages.error };
+    }
+    if (packageRequired) {
+      // SC-016f: produkcja — bez potwierdzonego pakietu nie czytamy prób (po sprawdzeniu roli wyżej).
+      const state = await loadCompetencyPackageState(client, route.companyId);
+      if (state === 'missing') return { kind: 'empty', message: competencyEmptyMessage(state) };
+      if (state !== 'active') return { kind: 'error', message: competencySectionMessages.error };
     }
     const listed = await client.rpc('list_competency_test_attempts', { target: route.applicationId });
     if (listed.error) {

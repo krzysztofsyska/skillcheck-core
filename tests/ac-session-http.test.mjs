@@ -94,7 +94,7 @@ async function startNext(t, stubPort, env) {
   const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
-    env: { ...process.env, VERCEL_ENV: '', AC_PAIRED_SHEETS_PREVIEW: '', ...env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stubPort}`,
+    env: { ...process.env, VERCEL_ENV: '', AC_PAIRED_SHEETS_PREVIEW: '', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '', ...env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stubPort}`,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key', NEXT_PUBLIC_SITE_URL: base },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -254,5 +254,49 @@ test('SC-AC-SESSION HTTP: session page renders the evidence report, isolates con
     assert.deepEqual(off.seen.filter(request => request.name.startsWith('ac_session')), []);
     const production = await startNext(t, stubPort, { VERCEL_ENV: 'production', AC_PAIRED_SHEETS_PREVIEW: 'true' });
     assert.equal((await get(production, companyA, recA)).res.status, 404);
+    // SC-016f: production with the live-sales flag OFF stays closed, even with a paid package.
+    try {
+      entitlements.rows = [{ code: 'package:ASSESSMENT_CENTER', available: 1, used: 0 }];
+      assert.equal((await get(production, companyA, recA)).res.status, 404);
+      assert.equal((await fetch(`${production}/dashboard/${companyA}/recruitments/${recA}/assessment-center/export`, { redirect: 'manual', headers: { Cookie: cookie } })).status, 404);
+    } finally { entitlements.rows = undefined; }
+  });
+
+  await t.test('SC-016f: production with live sales ON opens the session only for a company with the paid package', async () => {
+    const live = await startNext(t, stubPort, { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' });
+    const exportOf = (company, recruitment) => fetch(`${live}/dashboard/${company}/recruitments/${recruitment}/assessment-center/export`, { redirect: 'manual', headers: { Cookie: cookie } });
+    try {
+      // Paid ASSESSMENT CENTER package: the full session page and the CSV export work.
+      entitlements.rows = [{ code: 'package:ASSESSMENT_CENTER', available: 1, used: 0 }]; entitlements.calls.length = 0;
+      const paid = await get(live, companyA, recA);
+      assert.equal(paid.res.status, 200);
+      assert.match(paid.html, /Plan pokrycia kompetencji/); assert.match(paid.html, /Anna Finalistka/);
+      assert.deepEqual(entitlements.calls, [{ target_company: companyA }]);
+      audit.calls.length = 0;
+      const csv = await exportOf(companyA, recA);
+      assert.equal(csv.status, 200); assert.match(await csv.text(), /ac-session-csv-v2/);
+      assert.equal(audit.calls.length, 1);
+      // No package (missing, another package, used up) or an unreadable answer: polite refusal, no session read, no file.
+      for (const rows of [[], [{ code: 'package:WERYFIKACJA', available: 1, used: 0 }], [{ code: 'package:ASSESSMENT_CENTER', available: 0, used: 1 }], { unexpected: true }]) {
+        entitlements.rows = rows;
+        const refused = await get(live, companyA, recA);
+        assert.equal(refused.res.status, 200, JSON.stringify(rows));
+        assert.match(refused.html, Array.isArray(rows) ? /Twoja firma nie ma jeszcze tego pakietu/ : /Nie udało się teraz sprawdzić pakietu firmy/, JSON.stringify(rows));
+        assert.doesNotMatch(refused.html, /Anna Finalistka|Plan pokrycia|Utwórz sesję/);
+        assert.ok(refused.seen.every(request => !request.name.startsWith('ac_session')), 'no session RPC without the package');
+        audit.calls.length = 0;
+        const file = await exportOf(companyA, recA);
+        assert.equal(file.status, Array.isArray(rows) ? 402 : 503);
+        assert.equal(file.headers.get('content-disposition'), null);
+        assert.doesNotMatch(await file.text(), /Anna Finalistka|ac-session-csv-v2/);
+        assert.deepEqual(audit.calls, []);
+      }
+      // Tenant isolation first: a foreign recruitment in the URL is 404 before any package read.
+      entitlements.rows = [{ code: 'package:ASSESSMENT_CENTER', available: 1, used: 0 }]; entitlements.calls.length = 0;
+      const crossed = await get(live, companyB, recA);
+      assert.equal(crossed.res.status, 404); assert.doesNotMatch(crossed.html, /Anna Finalistka|AsesorPierwszy/);
+      assert.equal((await exportOf(companyB, recA)).status, 404);
+      assert.deepEqual(entitlements.calls, []);
+    } finally { entitlements.rows = undefined; }
   });
 });

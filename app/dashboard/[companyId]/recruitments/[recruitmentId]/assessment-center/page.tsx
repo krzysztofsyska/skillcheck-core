@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exerciseContext } from '../../../../../../lib/exercise-context';
-import { assessmentCenterPreviewEnabled } from '../../../../../../lib/assessment-center-preview';
+import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../lib/assessment-center-preview';
+import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../lib/paid-package-screens';
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../../lib/assessment-center-package';
 import { parseExerciseDefinition } from '../../../../../../lib/exercise-definition';
 import {
@@ -38,6 +39,10 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     <p>Strona pokazuje dowody z obserwacji. Nie wylicza wyniku, nie tworzy rankingu i nie podejmuje decyzji o zatrudnieniu — decyzję podejmuje człowiek.</p>
     {body}
   </section></main>;
+  // SC-016f: on production (live sales on) the paid ASSESSMENT CENTER package is required,
+  // read only after the company access check above. The database still refuses with PT402.
+  const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(client, companyId));
+  if (!screen.allowed) return frame(<p role="status">{paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT)}</p>);
 
   const read = await readAcSession(client, recruitmentId);
   if (read.state === 'unavailable') return frame(<p role="status">Sesje Assessment Center nie są jeszcze dostępne w tym środowisku.</p>);
