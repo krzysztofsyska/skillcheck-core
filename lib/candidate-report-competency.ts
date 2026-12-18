@@ -19,6 +19,8 @@ import type { Database } from './supabase/database.types';
 import { competencyReport } from './competency-staff.ts';
 import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
+import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
+import { catalogEntitlements, catalogRpc } from './sc19-catalog-orders.ts';
 
 type Route = { companyId: string; recruitmentId: string; applicationId: string };
 /** Kto czyta raport: potrzebne tylko do etykiety „kto ocenił" i do uprawnień. */
@@ -69,6 +71,28 @@ export type CompetencyReportSection =
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const missingFunctionCodes = ['PGRST202', '42883'];
+/** Pakiety, które otwierają test kompetencji (SC-019b, ta sama lista co w bazie). */
+const competencyPackageEntitlements = ['package:WERYFIKACJA', 'package:ASSESSMENT_CENTER'];
+
+/** 'unknown' (odczyt się nie udał albo brak danych) zostawia dotychczasowy komunikat. */
+export function competencyPackageState(value: unknown): 'active' | 'missing' | 'unknown' {
+  try {
+    return catalogEntitlements(value).some(row => competencyPackageEntitlements.includes(row.code) && row.available > 0)
+      ? 'active' : 'missing';
+  } catch { return 'unknown'; }
+}
+
+/** Komunikat pustej sekcji: firma bez pakietu dostaje informację, jak uzyskać test. */
+export function competencyEmptyMessage(state: 'active' | 'missing' | 'unknown'): string {
+  return state === 'missing' ? COMPETENCY_PACKAGE_MISSING_TEXT : competencySectionMessages.empty;
+}
+
+async function loadCompetencyPackageState(client: SupabaseClient<Database>, companyId: string) {
+  try {
+    const result = await catalogRpc(client, 'sc19_catalog_entitlements', { target_company: companyId });
+    return result.error ? 'unknown' : competencyPackageState(result.data);
+  } catch { return 'unknown' as const; }
+}
 
 /** Ten sam przełącznik co ekran zadań i akcje rekrutera (SC-014 tylko na Preview). */
 export function competencyReportEnabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -169,7 +193,10 @@ export async function loadCompetencyReportSection(
         : { kind: 'error', message: competencySectionMessages.error };
     }
     const attempts = parseAttemptIndex(listed.data);
-    if (!attempts.length) return { kind: 'empty', message: competencySectionMessages.empty };
+    if (!attempts.length) {
+      const state = await loadCompetencyPackageState(client, route.companyId);
+      return { kind: 'empty', message: competencyEmptyMessage(state) };
+    }
     const tests: CompetencyReportTest[] = [];
     // Obie funkcje blokują to samo zgłoszenie: odczyty idą po kolei, nie równolegle.
     for (const attempt of attempts.slice(0, COMPETENCY_REPORT_LIMIT)) {
