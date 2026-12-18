@@ -12,8 +12,11 @@
  *    PRESELEKCJA, WERYFIKACJA and ASSESSMENT CENTER from the code catalog (prices =
  *    docs/cennik-2026-11-02.md, gross PLN, tax_behavior inclusive, lookup key
  *    `skillcheck-core:<CODE>`, metadata app=skillcheck-core + package_code); for
- *    real money WERYFIKACJA and ASSESSMENT CENTER are marked „wkrótce” (the
- *    application does not sell them live). The webhook endpoint
+ *    real money WERYFIKACJA and ASSESSMENT CENTER are marked „wkrótce” unless live
+ *    sales of them are on (R7 SC-019d: the single rule livePaidPackagesOnSale() of
+ *    lib/paid-package-screens.ts). The description and metadata.availability are
+ *    written ONLY when a product is created: an existing product is never changed
+ *    (status reports whether it matches). The webhook endpoint
  *    https://skillcheck.pl/api/billing/stripe/webhook with checkout.session.completed,
  *    checkout.session.expired and charge.refunded. Its signing secret is returned
  *    ONLY in the response that created it (Stripe shows it only then). An existing
@@ -24,6 +27,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { checkFakturowniaConnection, type FakturowniaFetch } from './fakturownia-client.ts';
+import { livePaidPackagesOnSale, type PaidPackageEnv } from './paid-package-screens.ts';
 import { sc19StripeGate } from './sc19-stripe-config.ts';
 import { STRIPE_API, STRIPE_API_VERSION, stripeForm, stripeModeOf } from './sc19-stripe-provider.ts';
 import { STRIPE_APP, STRIPE_CATALOG, stripeLookupKey, type StripePackageCode } from './stripe-catalog.ts';
@@ -72,9 +76,25 @@ function stripeClient(key: string, http: typeof fetch) {
 type Call = ReturnType<typeof stripeClient>;
 
 const productName = (code: StripePackageCode) => `SkillCheck ${STRIPE_CATALOG[code].name} — ${STRIPE_CATALOG[code].cvCredits} analiz CV`;
-/** Real money buys PRESELEKCJA only; the other two are „wkrótce” in live mode. */
-const availability = (code: StripePackageCode, live: boolean) =>
-  code === 'PRESELEKCJA' || !live ? (STRIPE_CATALOG[code].available ? 'available' : 'wkrotce') : 'wkrotce';
+/** Real money buys PRESELEKCJA, and WERYFIKACJA / ASSESSMENT CENTER only while live sales
+ * of them are on (`onSale` = livePaidPackagesOnSale(env), R7 SC-019d); otherwise those two
+ * are „wkrótce” in live mode. With `onSale` false the result is exactly the pre-SC-019d one. */
+export const stripeOpsAvailability = (code: StripePackageCode, live: boolean, onSale: boolean) =>
+  code === 'PRESELEKCJA' || !live || onSale ? (STRIPE_CATALOG[code].available ? 'available' : 'wkrotce') : 'wkrotce';
+/** Product description written on creation; the same two texts as before SC-019d. */
+export function stripeOpsDescription(code: StripePackageCode, live: boolean, onSale: boolean): string {
+  const pkg = STRIPE_CATALOG[code];
+  return stripeOpsAvailability(code, live, onSale) === 'wkrotce'
+    ? `${pkg.name} — wkrótce, nie można jeszcze kupić.` : `${pkg.name} — pakiet ${pkg.cvCredits} analiz CV.`;
+}
+/** Read only: does an existing product carry the description and availability the
+ * current flag expects? 'stale' is reported, never fixed (changing a live product is
+ * an external action that needs the owner's consent). */
+function productListing(product: Json | null, code: StripePackageCode, live: boolean, onSale: boolean) {
+  if (!product) return 'missing';
+  return product.description === stripeOpsDescription(code, live, onSale) &&
+    meta(product).availability === stripeOpsAvailability(code, live, onSale) ? 'ok' : 'stale';
+}
 
 async function findPrice(call: Call, code: StripePackageCode) {
   const list = await call('GET', '/v1/prices', { lookup_keys: [stripeLookupKey(code)], limit: 1 });
@@ -130,14 +150,17 @@ export async function stripeOpsStatus(env: Record<string, string | undefined>, h
   const call = stripeClient(gate.key, http);
   try {
     const live = gate.mode === 'live';
+    const onSale = livePaidPackagesOnSale(env);
     const prices: Json = {};
+    const products: Json = {};
     for (const code of CODES) {
       const price = await findPrice(call, code);
       prices[code] = !price ? 'missing' : priceMatches(price, code, live) ? 'ok' : 'mismatch';
+      products[code] = productListing(await findProduct(call, code), code, live, onSale);
     }
     const endpoints = await findEndpoints(call);
     const events = endpoints[0] && Array.isArray(endpoints[0].enabled_events) ? endpoints[0].enabled_events : [];
-    return { ...report, stripe: { ok: true, prices, webhook: endpoints.length === 0 ? 'missing' : endpoints.length > 1 ? 'duplicate'
+    return { ...report, stripe: { ok: true, extendedOnSale: onSale, prices, products, webhook: endpoints.length === 0 ? 'missing' : endpoints.length > 1 ? 'duplicate'
       : STRIPE_WEBHOOK_EVENTS.every(e => events.includes(e)) && endpoints[0].status === 'enabled' ? 'ok' : 'incomplete' } };
   } catch (e) {
     return { ...report, stripe: { ok: false, reason: 'stripe_api', status: e instanceof StripeOpsError ? e.status : 0,
@@ -145,14 +168,16 @@ export async function stripeOpsStatus(env: Record<string, string | undefined>, h
   }
 }
 
-/** Idempotent setup. Returns the webhook signing secret only when this call created the endpoint. */
-export async function stripeOpsSetup(key: string, mode: 'test' | 'live', http: typeof fetch = fetch) {
+/** Idempotent setup. Returns the webhook signing secret only when this call created the endpoint.
+ * An existing price or product is left as it is (description and availability included). */
+export async function stripeOpsSetup(key: string, mode: 'test' | 'live', http: typeof fetch = fetch, env: PaidPackageEnv = process.env) {
   const call = stripeClient(key, http);
   const live = mode === 'live';
+  const onSale = livePaidPackagesOnSale(env);
   const products: Json[] = [];
   for (const code of CODES) {
     const pkg = STRIPE_CATALOG[code];
-    const status = availability(code, live);
+    const status = stripeOpsAvailability(code, live, onSale);
     const existingPrice = await findPrice(call, code);
     if (existingPrice) {
       products.push({ code, product: 'exists', price: priceMatches(existingPrice, code, live) ? 'exists' : 'mismatch' });
@@ -163,7 +188,7 @@ export async function stripeOpsSetup(key: string, mode: 'test' | 'live', http: t
     if (!product) {
       product = await call('POST', '/v1/products', {
         name: productName(code),
-        description: status === 'wkrotce' ? `${pkg.name} — wkrótce, nie można jeszcze kupić.` : `${pkg.name} — pakiet ${pkg.cvCredits} analiz CV.`,
+        description: stripeOpsDescription(code, live, onSale),
         metadata: { app: STRIPE_APP, package_code: code, availability: status },
       }, `${STRIPE_APP}:product:${mode}:${code}`);
       productState = 'created';
