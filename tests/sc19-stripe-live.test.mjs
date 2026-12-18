@@ -14,7 +14,8 @@ import { STRIPE_PACKAGE_OFFERS, liveExtendedPackagesEnabled, stripeLivePackageEx
 import { createFakturowniaClient } from '../lib/fakturownia-client.ts';
 import { SELLER_NIP, afterStripePayment, fakturowniaPaymentType, handleRefund, invoiceItemName, issueOrderInvoice, paymentMethodLabel, stripeLiveApproved, stripeRefundEvent } from '../lib/sc19-stripe-invoices.ts';
 
-import { STRIPE_OPS_TOKEN_SHA256, STRIPE_WEBHOOK_URL, stripeOpsAuthorized, stripeOpsGate, stripeOpsSetup, stripeOpsStatus } from '../lib/billing-stripe-ops.ts';
+import { livePaidPackagesOnSale } from '../lib/paid-package-screens.ts';
+import { STRIPE_OPS_TOKEN_SHA256, STRIPE_WEBHOOK_URL, stripeOpsAuthorized, stripeOpsAvailability, stripeOpsDescription, stripeOpsGate, stripeOpsSetup, stripeOpsStatus } from '../lib/billing-stripe-ops.ts';
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const LIVE = 'sk_live_' + 'a'.repeat(24);
@@ -453,13 +454,14 @@ test('stripe-ops gate: setup only on the production deployment; status never ret
   assert.deepEqual(status.env, { STRIPE_SECRET_KEY: true, STRIPE_WEBHOOK_SECRET: true, FAKTUROWNIA_ACCOUNT: true, FAKTUROWNIA_API_TOKEN: true,
     SC19_P24_CHECKOUT_DATABASE_URL: false, SC19_PACKAGES_ENABLED: true });
   assert.equal(status.stripeMode, 'live'); assert.deepEqual(status.fakturownia, { ok: true, departments: 1 });
-  assert.deepEqual(status.stripe, { ok: true, prices: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' }, webhook: 'missing' });
+  assert.deepEqual(status.stripe, { ok: true, extendedOnSale: false, prices: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' },
+    products: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' }, webhook: 'missing' });
   assert.equal(s.calls.filter(c => c.method === 'POST').length, 0, 'status is read only');
 });
 
 test('stripe-ops setup: idempotent products, prices from the price list, webhook created once with the secret returned only then', async () => {
   const s = fakeStripeOps();
-  const first = await stripeOpsSetup(LIVE, 'live', s.fetch);
+  const first = await stripeOpsSetup(LIVE, 'live', s.fetch, {});
   assert.deepEqual(first.products.map(p => [p.code, p.product, p.price]),
     [['PRESELEKCJA', 'created', 'created'], ['WERYFIKACJA', 'created', 'created'], ['ASSESSMENT_CENTER', 'created', 'created']]);
   assert.deepEqual(s.prices.map(p => [p.lookup_key, p.unit_amount, p.tax_behavior, p.currency, p.metadata.app, p.metadata.package_code]), [
@@ -480,7 +482,7 @@ test('stripe-ops setup: idempotent products, prices from the price list, webhook
   assert.equal(ours.api_version, '2026-10-28.endive'); assert.equal(ours.metadata.app, 'skillcheck-core');
   // Second run: nothing new, and no secret.
   const posts = s.calls.filter(c => c.method === 'POST').length;
-  const second = await stripeOpsSetup(LIVE, 'live', s.fetch);
+  const second = await stripeOpsSetup(LIVE, 'live', s.fetch, {});
   assert.deepEqual(second.products.map(p => [p.product, p.price]), [['exists', 'exists'], ['exists', 'exists'], ['exists', 'exists']]);
   assert.deepEqual(second.webhook, { state: 'exists', id: ours.id });
   assert.equal(JSON.stringify(second).includes('whsec_'), false);
@@ -490,13 +492,84 @@ test('stripe-ops setup: idempotent products, prices from the price list, webhook
   assert.equal(s.calls.some(c => c.method === 'DELETE' || c.path.includes('we_other')), false);
   // An existing endpoint missing an event is updated in place, without a secret.
   ours.enabled_events = ['checkout.session.completed'];
-  const third = await stripeOpsSetup(LIVE, 'live', s.fetch);
+  const third = await stripeOpsSetup(LIVE, 'live', s.fetch, {});
   assert.deepEqual(third.webhook, { state: 'updated', id: ours.id });
   assert.deepEqual([...ours.enabled_events].sort(), ['charge.refunded', 'checkout.session.completed', 'checkout.session.expired']);
   // A price that differs from the catalog is reported, never changed.
   s.prices[0].unit_amount = 29900;
-  assert.equal((await stripeOpsSetup(LIVE, 'live', s.fetch)).products[0].price, 'mismatch');
+  assert.equal((await stripeOpsSetup(LIVE, 'live', s.fetch, {})).products[0].price, 'mismatch');
   assert.equal(s.prices.length, 3);
+});
+
+// ---------------------------------------------------------------- R7 SC-019d (issue #671)
+const OFF_DESC = {
+  PRESELEKCJA: 'PRESELEKCJA — pakiet 60 analiz CV.',
+  WERYFIKACJA: 'WERYFIKACJA — wkrótce, nie można jeszcze kupić.',
+  ASSESSMENT_CENTER: 'ASSESSMENT CENTER — wkrótce, nie można jeszcze kupić.',
+};
+const ON_DESC = { PRESELEKCJA: 'PRESELEKCJA — pakiet 60 analiz CV.', WERYFIKACJA: 'WERYFIKACJA — pakiet 60 analiz CV.',
+  ASSESSMENT_CENTER: 'ASSESSMENT CENTER — pakiet 50 analiz CV.' };
+const FLAG_ON = { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+const CODES3 = ['PRESELEKCJA', 'WERYFIKACJA', 'ASSESSMENT_CENTER'];
+
+test('SC-019d: product description and availability follow livePaidPackagesOnSale; flag off = byte-for-byte the old text', async () => {
+  const offEnvs = [{}, { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }, { VERCEL_ENV: 'preview', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' },
+    { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'TRUE' }, { VERCEL_ENV: 'production' }];
+  // Live mode, flag off (every form of "off"): exactly the pre-SC-019d texts and metadata.
+  for (const env of offEnvs) {
+    const s = fakeStripeOps();
+    await stripeOpsSetup(LIVE, 'live', s.fetch, env);
+    assert.deepEqual(s.products.map(p => p.description), CODES3.map(c => OFF_DESC[c]), JSON.stringify(env));
+    assert.deepEqual(s.products.map(p => p.metadata.availability), ['available', 'wkrotce', 'wkrotce']);
+  }
+  // Live mode, flag on: no „nie można jeszcze kupić”, all available.
+  const on = fakeStripeOps();
+  await stripeOpsSetup(LIVE, 'live', on.fetch, FLAG_ON);
+  assert.deepEqual(on.products.map(p => p.description), CODES3.map(c => ON_DESC[c]));
+  assert.deepEqual(on.products.map(p => p.metadata.availability), ['available', 'available', 'available']);
+  // Test mode: unchanged by the flag (it always sold all three as available).
+  for (const env of [{}, FLAG_ON]) for (const code of CODES3) {
+    assert.equal(stripeOpsDescription(code, false, livePaidPackagesOnSale(env)), ON_DESC[code]);
+    assert.equal(stripeOpsAvailability(code, false, livePaidPackagesOnSale(env)), 'available');
+  }
+  // Prices only from the price list; no voicebot word anywhere in the texts.
+  for (const text of [...Object.values(OFF_DESC), ...Object.values(ON_DESC)]) assert.doesNotMatch(text, /voice|bot|głos|telefon|zł|PLN/i);
+  assert.deepEqual(on.prices.map(p => p.unit_amount), [30000, 61500, 149900]);
+  // One rule only: the ops module uses livePaidPackagesOnSale and never reads the flag itself.
+  const ops = readFileSync(new URL('../lib/billing-stripe-ops.ts', import.meta.url), 'utf8');
+  assert.match(ops, /import \{ livePaidPackagesOnSale, type PaidPackageEnv \} from '\.\/paid-package-screens\.ts';/);
+  assert.doesNotMatch(ops, /SC19_LIVE_EXTENDED_PACKAGES_ENABLED/);
+  assert.doesNotMatch(ops, /voice|retell/i);
+});
+
+test('SC-019d: an existing product/price is never rewritten by setup; status reports whether it matches the flag (read only)', async () => {
+  const s = fakeStripeOps();
+  await stripeOpsSetup(LIVE, 'live', s.fetch, {}); // products created while the flag was off
+  const before = JSON.stringify(s.products);
+  // Flag switched on afterwards: setup finds the prices and changes nothing in Stripe.
+  const postsBefore = s.calls.filter(c => c.method === 'POST').length;
+  const again = await stripeOpsSetup(LIVE, 'live', s.fetch, FLAG_ON);
+  assert.deepEqual(again.products.map(p => [p.product, p.price]), [['exists', 'exists'], ['exists', 'exists'], ['exists', 'exists']]);
+  assert.equal(s.calls.filter(c => c.method === 'POST').length, postsBefore, 'no write to Stripe');
+  assert.equal(JSON.stringify(s.products), before);
+  assert.equal(s.calls.some(c => /^\/v1\/products\/prod_/.test(c.path)), false, 'no product update call');
+  // Status (read only) shows the gap instead of hiding it.
+  const prod = { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', NEXT_PUBLIC_SITE_URL: 'https://skillcheck.pl', STRIPE_SECRET_KEY: LIVE };
+  const fetchAll = async (url, init) => (String(url).includes('fakturownia.pl') ? json([]) : s.fetch(url, init));
+  const posts = s.calls.filter(c => c.method === 'POST').length;
+  const off = await stripeOpsStatus(prod, fetchAll);
+  assert.equal(off.stripe.extendedOnSale, false);
+  assert.deepEqual(off.stripe.products, { PRESELEKCJA: 'ok', WERYFIKACJA: 'ok', ASSESSMENT_CENTER: 'ok' });
+  const onStatus = await stripeOpsStatus({ ...prod, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }, fetchAll);
+  assert.equal(onStatus.stripe.extendedOnSale, true);
+  assert.deepEqual(onStatus.stripe.products, { PRESELEKCJA: 'ok', WERYFIKACJA: 'stale', ASSESSMENT_CENTER: 'stale' });
+  assert.deepEqual(onStatus.stripe.prices, { PRESELEKCJA: 'ok', WERYFIKACJA: 'ok', ASSESSMENT_CENTER: 'ok' }, 'prices unaffected');
+  // Metadata alone out of step is also 'stale'.
+  s.products[1].description = ON_DESC.WERYFIKACJA;
+  assert.equal((await stripeOpsStatus({ ...prod, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }, fetchAll)).stripe.products.WERYFIKACJA, 'stale');
+  s.products[1].metadata.availability = 'available';
+  assert.equal((await stripeOpsStatus({ ...prod, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }, fetchAll)).stripe.products.WERYFIKACJA, 'ok');
+  assert.equal(s.calls.filter(c => c.method === 'POST').length, posts, 'status is read only');
 });
 
 test('Codex P1 (#591): a correction whose response was lost is found by oid before a larger refund; the total is corrected once', async () => {
