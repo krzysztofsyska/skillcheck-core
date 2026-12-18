@@ -5,7 +5,7 @@
  *
  * READ ONLY. Named columns of sc19_stripe.invoices / invoice_corrections (migrations
  * 20261122090000 and 20261122110000) and of private.sc19_payment_orders /
- * sc19_payment_grants, never `select *`, never a buyer's name, NIP, address or e-mail
+ * sc19_payment_grants and sc19_stripe.package_orders, never `select *`, never a buyer's name, NIP, address or e-mail
  * in the result: order id, Stripe payment id, kind, status, error code, attempts and
  * times. No call to Stripe or Fakturownia, no write, no send.
  *
@@ -28,6 +28,9 @@
  * The paid time is the settlement receipt (private.sc19_payment_grants.created_at),
  * or the order's created_at when there is no receipt (the orders table has no paid
  * or updated time; created_at is never later than the payment).
+ * R7 SC-019c: LIVE WERYFIKACJA / ASSESSMENT CENTER orders (sc19_stripe.package_orders)
+ * count for 'missing' and 'refund' too; their paid time is the order's created_at
+ * (the adapter role cannot read sc19_stripe.package_grants).
  */
 import { SELLER_NIP } from './sc19-stripe-invoices.ts';
 
@@ -99,13 +102,20 @@ export async function readInvoicesToReview(query: Query, nowMs: number): Promise
         from private.sc19_payment_orders o
         where o.provider='stripe' and o.account='ktig-consulting' and o.mode='live' and o.status='paid'
           and not exists (select 1 from sc19_stripe.invoices n where n.order_id=o.id)
-          and not exists (select 1 from sc19_stripe.invoice_buyer(o.id) b where b.nip = $3::text)) m
+          and not exists (select 1 from sc19_stripe.invoice_buyer(o.id) b where b.nip = $3::text)
+        union all
+        select p.id as order_id, p.payment_id, p.created_at as changed_at
+        from sc19_stripe.package_orders p
+        where p.provider='stripe' and p.account='ktig-consulting' and p.mode='live' and p.status='paid'
+          and not exists (select 1 from sc19_stripe.invoices n where n.order_id=p.id)
+          and not exists (select 1 from sc19_stripe.invoice_buyer(p.id) b where b.nip = $3::text)) m
       where m.changed_at < $2::timestamptz
       union all
       select 'refund' as kind, r.order_id, r.payment_id, r.refunded_total, 'uncorrected' as status,
         null::text as error_code, 0 as attempts, r.updated_at as changed_at,
         null::timestamptz as first_attempt_at, null::timestamptz as last_attempt_at
-      from sc19_stripe.refunds r join private.sc19_payment_orders o on o.id=r.order_id
+      from sc19_stripe.refunds r join (select id, provider, account, mode from private.sc19_payment_orders
+        union all select id, provider, account, mode from sc19_stripe.package_orders) o on o.id=r.order_id
       where o.provider='stripe' and o.account='ktig-consulting' and o.mode='live' and r.updated_at < $2::timestamptz
         and exists (select 1 from sc19_stripe.invoices v where v.order_id=r.order_id and v.status<>'skipped')
         and not exists (select 1 from sc19_stripe.invoice_corrections y where y.order_id=r.order_id

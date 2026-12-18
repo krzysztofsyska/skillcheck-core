@@ -16,7 +16,9 @@
  * Stripe redelivers the same event (up to 3 days), which reaches this code again.
  * No new cron, no new workflow.
  *
- * Only LIVE orders get documents: a TEST payment is not a sale. A payment from the
+ * Only LIVE orders get documents: a TEST payment is not a sale. PRESELEKCJA orders live
+ * in private.sc19_payment_orders, WERYFIKACJA / ASSESSMENT CENTER orders (R7 SC-019c)
+ * in sc19_stripe.package_orders; the store reads both. A payment from the
  * seller's own NIP (KTIG Consulting control purchase) gets the package but no
  * invoice and no correction.
  *
@@ -26,6 +28,7 @@
 import type { PaymentMode, PaymentOrder } from './sc19-payments.ts';
 import { Sc19PaymentError, orderPackage } from './sc19-payments.ts';
 import { STRIPE_CATALOG } from './stripe-catalog.ts';
+import { packageRow } from './sc19-stripe-packages.ts';
 import { FakturowniaError, createFakturowniaClient, parseSignedMinor, readFakturowniaConfig, type FakturowniaClient, type FakturowniaFetch, type FakturowniaInvoice } from './fakturownia-client.ts';
 
 type RefundEvent = Readonly<{ paymentIntentId: string; orderId: string; refundedTotal: number }>;
@@ -140,8 +143,12 @@ async function findByOid(client: FakturowniaClient, oid: string, window: { fromM
   }
   throw new InvoiceWait('FAKTUROWNIA_LOOKUP_INCOMPLETE');
 }
+/** A paid LIVE Stripe order of any package. WERYFIKACJA and ASSESSMENT CENTER exist
+ * LIVE only after the owner switches SC19_LIVE_EXTENDED_PACKAGES_ENABLED on (R7
+ * SC-019c); a real payment that exists is always invoiced, also if the flag is
+ * switched off later. */
 const liveStripe = (o: PaymentOrder) => o.scope.provider === 'stripe' && o.scope.mode === 'live' && o.status === 'paid' &&
-  orderPackage(o) === 'PRESELEKCJA' && typeof o.paymentId === 'string' && /^pi_[A-Za-z0-9]{6,64}$/.test(o.paymentId);
+  typeof o.paymentId === 'string' && /^pi_[A-Za-z0-9]{6,64}$/.test(o.paymentId);
 
 function buyerOf(registration: { name: string; nip: string }, facts: StripePaymentFacts) {
   return { name: registration.name, nip: registration.nip, email: facts.email, ...facts.address };
@@ -340,6 +347,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * sc19_p24_preview), never a service key. `toOrder` maps an order row. */
 export function postgresInvoiceStore(query: Query, toOrder: (row: Record<string, unknown>) => PaymentOrder): InvoiceStore {
   let ready: Promise<boolean> | undefined;
+  let packageTable: Promise<boolean> | undefined;
+  const packagesInstalled = () => (packageTable ??= query("select to_regclass('sc19_stripe.package_orders') is not null as ok", [])
+    .then(r => r[0]?.ok === true));
   // Attempt-time columns (migration 20261122110000); without them nothing is recorded.
   let dates: Promise<boolean> | undefined;
   const hasDates = () => (dates ??= query(`select count(*)::int as n from information_schema.columns
@@ -406,13 +416,22 @@ export function postgresInvoiceStore(query: Query, toOrder: (row: Record<string,
     async orderByPayment(paymentIntentId) {
       const rows = await query(`select * from private.sc19_payment_orders where payment_id=$1 and provider='stripe'
         and account='ktig-consulting' and mode='live' and status='paid'`, [paymentIntentId]);
-      return rows.length === 1 ? toOrder(rows[0]) : null;
+      // R7 SC-019c: a LIVE WERYFIKACJA / ASSESSMENT CENTER order (one payment key is
+      // granted at most once across both tables, so at most one row in total).
+      const packages = await packagesInstalled() ? await query(`select * from sc19_stripe.package_orders where payment_id=$1
+        and provider='stripe' and account='ktig-consulting' and mode='live' and status='paid'`, [paymentIntentId]) : [];
+      if (rows.length + packages.length !== 1) return null;
+      return rows.length ? toOrder(rows[0]) : packageRow(packages[0]);
     },
     async awaitingSettlement(orderId) {
       const rows = await query(`select 1 from private.sc19_payment_orders where id=$1 and provider='stripe'
         and account='ktig-consulting' and mode='live' and status='awaiting_payment'
         and checkout_url is distinct from 'sc19:expired'`, [orderId]);
-      return rows.length === 1;
+      if (rows.length === 1) return true;
+      if (!(await packagesInstalled())) return false;
+      const packages = await query(`select 1 from sc19_stripe.package_orders where id=$1 and provider='stripe'
+        and account='ktig-consulting' and mode='live' and status='awaiting_payment'`, [orderId]);
+      return packages.length === 1;
     },
     async recordRefund(order, refundedTotal, nowMs) {
       const rows = await query(`insert into sc19_stripe.refunds(order_id, company_id, payment_id, refunded_total, updated_at)
