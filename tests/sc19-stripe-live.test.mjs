@@ -691,3 +691,72 @@ test('Codex P2 on #595: a row with untimed earlier attempts keeps an unknown fir
   assert.equal(fakt.docs.filter(d => d.oid === `core:${order.id}`).length, 1);
   assert.ok(fakt.listings.some(([from]) => from <= '2026-01-15'));
 });
+
+// ---------------------------------------------------------------- SC-019e (#590 audit)
+// docs/checks/sc019e-refund-correction-590-2026-12-18.md. Only what earlier tests do not
+// already prove: logs without buyer data, no order/package write on a Fakturownia error,
+// a TEST-mode refund never reaching Fakturownia, and the current refund-event contract.
+const ACCOUNTING = new Set(['installed', 'buyer', 'claim', 'skip', 'issued', 'failed', 'invoice', 'orderByPayment',
+  'awaitingSettlement', 'recordRefund', 'leaseCorrection', 'releaseCorrection', 'corrections', 'invoiceWindow',
+  'startCorrection', 'correctionIssued', 'correctionFailed']);
+function recordingStore(store, used) {
+  return new Proxy(store, { get(target, key) { used.add(String(key)); return target[key]; } });
+}
+
+test('SC-019e (#590): a failing Fakturownia logs fixed codes only (no buyer data) and touches only accounting rows, never the order or the package', async () => {
+  const { order, fakt, mem, deps } = setup();
+  const before = structuredClone(order);
+  const used = new Set();
+  const d = { ...deps, store: recordingStore(mem.store, used) };
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => { logged.push(args); };
+  try {
+    fakt.fail = 1;
+    assert.equal(await issueOrderInvoice(order, d), 'retry', 'invoice: Fakturownia 503');
+    assert.equal(await issueOrderInvoice(order, d), 'issued');
+    const refund = total => handleRefund({ paymentIntentId: order.paymentId, orderId: order.id, refundedTotal: total }, d);
+    fakt.fail = 1;
+    assert.equal(await refund(20000), 'retry', 'correction: Fakturownia 503');
+    fakt.loseResponse = true;
+    assert.equal(await refund(30000), 'retry', 'correction: lost response');
+    // Buyer data missing on a correction (registration without NIP).
+    const noNip = setup({ nip: null });
+    assert.equal(await issueOrderInvoice(noNip.order, noNip.deps), 'retry');
+  } finally { console.error = original; }
+  assert.ok(logged.length >= 3, 'every failure is logged');
+  const forbidden = [BUYER_NIP, 'Firma Kupująca', 'faktury@example.test', 'Testowa', 'Warszawa', '00-001', 'synthetic-token-123', 'whsec_', 'sk_live_'];
+  for (const args of logged) {
+    for (const a of args) {
+      assert.ok(typeof a === 'number' || (typeof a === 'string' && /^[A-Z0-9_]{1,64}$/.test(a)), `log value is a fixed code: ${JSON.stringify(a)}`);
+      for (const f of forbidden) assert.equal(String(a).includes(f), false, f);
+    }
+  }
+  // Only accounting rows were used: the store has no method that changes an order, a grant or a CV pool.
+  for (const m of used) assert.ok(ACCOUNTING.has(m), `store method ${m}`);
+  assert.deepEqual(order, before, 'the order object is unchanged');
+});
+
+test('SC-019e (#590): a refund of a TEST-mode Stripe order never reaches Fakturownia and records nothing', async () => {
+  const { order, fakt, mem, deps } = setup({ order: { scope: { ...liveScope, mode: 'test' } } });
+  assert.equal(await handleRefund({ paymentIntentId: order.paymentId, orderId: order.id, refundedTotal: 10000 }, deps), 'ignored');
+  assert.equal(fakt.posts.length, 0); assert.equal(fakt.listings.length, 0);
+  assert.equal(mem.refunds.size, 0); assert.equal(mem.invoices.size, 0); assert.equal(mem.corrections.size, 0);
+});
+
+test('SC-019e (#590): current contract — corrections follow charge.refunded only (cumulative amount_refunded from the API); refund.updated is neither subscribed nor handled', async () => {
+  const { STRIPE_WEBHOOK_EVENTS } = await import('../lib/billing-stripe-ops.ts');
+  assert.deepEqual([...STRIPE_WEBHOOK_EVENTS].sort(), ['charge.refunded', 'checkout.session.completed', 'checkout.session.expired']);
+  const { order, stripe, fakt, p } = setup();
+  stripe.refunded = 10000;
+  const ev = signed({ id: 'evt_fakerefund9', type: 'refund.updated', livemode: true,
+    data: { object: { id: 're_fake1', object: 'refund', status: 'succeeded', amount: 10000, payment_intent: order.paymentId, metadata: {} } } });
+  const before = stripe.calls.length;
+  assert.equal(await p.verifyRefund(ev.raw, ev.header), null, 'refund.updated → not a refund event here');
+  assert.equal(stripe.calls.length, before, 'no Stripe read'); assert.equal(fakt.posts.length, 0);
+});
+
+// Gap documented by the audit (owner question 1 in the check document): the refund's own
+// status (pending / succeeded / failed) is not read; a correction is issued for the
+// charge's amount_refunded at charge.refunded time.
+test.todo('SC-019e (#590): correction only after the refund status is succeeded (refund.updated) — waits for the owner decision');
