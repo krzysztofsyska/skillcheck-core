@@ -9,11 +9,18 @@ import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-defi
 import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-forms';
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
 import {CandidateIndividualQuestions} from '../../../candidate-individual-questions';
+import {loadCompetencyPackageState} from '../../../../../../../../lib/candidate-report-competency';
+import {COMPETENCY_PACKAGE_MISSING_TEXT} from '../../../../../../../../lib/competency-package';
+import {paidPackageRefusal,paidPackageScreensMode,resolvePaidPackageScreen} from '../../../../../../../../lib/paid-package-screens';
 export default async function ExerciseChoices({params,searchParams}:{params:Promise<BehaviorRoute>;searchParams:Promise<{after?:string; attempt?:string}>}){
   const route=await params,{after,attempt}=await searchParams;
   const {client,candidate,canEdit}=await loadBehaviorContext(route);
-  const staffPreview = canEdit && process.env.COMPETENCY_CANDIDATE_PREVIEW === 'true' &&
-    (process.env.VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development');
+  // SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before), or production with live sales on
+  // AND a paid WERYFIKACJA / ASSESSMENT CENTER package (read only after the access check above).
+  const mode = canEdit ? paidPackageScreensMode('competency_test') : null;
+  const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, route.companyId));
+  const staffPreview = canEdit && screen.allowed;
+  const packageRefusal = mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null;
   if (attempt && (!staffPreview || !exerciseUuid.test(attempt))) notFound();
   // Both RPCs lock the same application. Keep separate requests sequential.
   const attempts=staffPreview?await client.rpc('list_competency_test_attempts',{target:route.applicationId}):null;
@@ -70,6 +77,7 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
         <CompetencyReviewForm key={attempt+':'+(report.review?.version??0)} route={route} attemptId={attempt} version={report.review?.version??0} definition={reportDefinition}/>
       </>}
     </section>}
+    {packageRefusal && <p role="status">{packageRefusal}</p>}
     <p>Wybierz dokładną wersję zadania, które wykonano. Nowsza wersja kryteriów nie zmieni dawnych ocen. Brak danych nie oznacza niskiej oceny.</p>
     {staffPreview&&accessResult?.error&&<p role="status">Zarządzanie dostępem jest niedostępne w tym środowisku.</p>}
     {staffPreview&&access?.cancelled&&<p role="status">Dostęp do testów został wycofany. Odpowiedzi i działania są niedostępne.</p>}

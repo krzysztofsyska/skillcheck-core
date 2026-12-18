@@ -2,11 +2,20 @@
 import { revalidatePath } from 'next/cache';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/behavior-context';
 import { assessmentCenterPairAssignError, parseAssessmentCenterSheetForm } from '../../../../../lib/assessment-center-pair';
-import { assessmentCenterPreviewEnabled } from '../../../../../lib/assessment-center-preview';
+import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../lib/assessment-center-preview';
+import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../lib/assessment-center-package';
+import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../lib/paid-package-screens';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '../../../../../lib/supabase/database.types';
 
 type Route = BehaviorRoute & { definitionId: string };
 export type PairedAssessorActionState = { error?: string; saved?: boolean };
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** SC-016f: production (live sales on) needs the paid package; call after the access check. */
+async function packageRefusal(client: SupabaseClient<Database>, companyId: string): Promise<string | null> {
+  const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(client, companyId));
+  return screen.allowed ? null : paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT);
+}
 function path(route: Route) {
   return `/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}/exercises/${route.definitionId}`;
 }
@@ -19,6 +28,8 @@ export async function assignAssessmentCenterPair(route: Route, _previous: Paired
   if (typeof first !== 'string' || typeof second !== 'string' || !uuid.test(first) || !uuid.test(second) || first === second) {
     return { error: 'Wybierz dwie różne osoby z zespołu.' };
   }
+  const refusal = await packageRefusal(client, company.id);
+  if (refusal) return { error: refusal };
   const result = await client.rpc('ac_assign_pair', { application: route.applicationId, revision: route.definitionId, first_id: first, second_id: second });
   if (result.error) return { error: assessmentCenterPairAssignError(result.error.code) };
   revalidatePath(path(route));
@@ -29,6 +40,8 @@ export async function submitAssessmentCenterSheet(route: Route, pairId: string, 
   if (!assessmentCenterPreviewEnabled()) return { error: 'Arkusze są niedostępne.' };
   const { client, canEdit } = await loadBehaviorContext(route);
   if (!canEdit || !uuid.test(pairId) || !uuid.test(route.definitionId)) return { error: 'Brak dostępu do oceny.' };
+  const refusal = await packageRefusal(client, route.companyId);
+  if (refusal) return { error: refusal };
   const [revision, pair] = await Promise.all([
     client.from('exercise_definition_entries').select('definition').eq('company_id', route.companyId)
       .eq('recruitment_id', route.recruitmentId).eq('id', route.definitionId).maybeSingle(),

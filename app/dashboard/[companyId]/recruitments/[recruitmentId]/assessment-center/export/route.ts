@@ -1,5 +1,5 @@
 import { createClient } from '../../../../../../../lib/supabase/server';
-import { assessmentCenterPreviewEnabled } from '../../../../../../../lib/assessment-center-preview';
+import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../../lib/assessment-center-preview';
 import { exportAcSession } from '../../../../../../../lib/assessment-center-session-export';
 
 export const dynamic = 'force-dynamic';
@@ -11,5 +11,7 @@ export const runtime = 'nodejs';
 // (public.record_assessment_center_session_export); błąd zapisu = 503 bez pliku.
 export async function GET(_request: Request, context: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   const { companyId, recruitmentId } = await context.params;
-  return exportAcSession(await createClient(), { companyId, recruitmentId }, { enabled: assessmentCenterPreviewEnabled() });
+  return exportAcSession(await createClient(), { companyId, recruitmentId }, {
+    enabled: assessmentCenterPreviewEnabled(), packageRequired: assessmentCenterScreensMode() === 'live',
+  });
 }

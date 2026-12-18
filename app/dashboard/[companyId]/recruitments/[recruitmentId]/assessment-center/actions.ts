@@ -2,7 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { exerciseContext } from '../../../../../../lib/exercise-context';
-import { assessmentCenterPreviewEnabled } from '../../../../../../lib/assessment-center-preview';
+import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../lib/assessment-center-preview';
+import { loadAcPackageState } from '../../../../../../lib/assessment-center-package';
+import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../lib/paid-package-screens';
 import { AC_PACKAGE_MISSING_TEXT, acChangeAssessments, acStageTypes, parseAssessmentCenterSession, parseReconciliationForm } from '../../../../../../lib/assessment-center-session';
 import { hrbpCaseTemplate } from '../../../../../../lib/assessment-center-session-template';
 import { bindMethodToDefinitions } from '../../../../../../lib/method-binding';
@@ -43,6 +45,9 @@ async function context(route: AcSessionRoute, ownerOnly: boolean): Promise<Failu
   if (!assessmentCenterPreviewEnabled()) return { error: 'Sesje Assessment Center są niedostępne.' };
   const base = await exerciseContext(route.companyId, route.recruitmentId);
   if (!base.canEdit || (ownerOnly && base.company.owner_id !== base.user.id)) return { error: 'Brak dostępu do tej czynności.' };
+  // SC-016f: production (live sales on) needs the paid package, checked after the access check.
+  const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(base.client, route.companyId));
+  if (!screen.allowed) return { error: paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT) };
   return { base };
 }
 async function sessionOf(route: AcSessionRoute, ownerOnly: boolean): Promise<Failure | { base: Base; sessionId: string }> {

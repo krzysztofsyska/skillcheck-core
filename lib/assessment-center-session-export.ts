@@ -26,6 +26,8 @@ import {
   type AcCriterionAgreement, type AcEvidenceGap, type AssessmentCenterSession, type AssessmentCenterSessionReport,
 } from './assessment-center-session.ts';
 import { csvCell } from './screening-report.ts';
+import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from './assessment-center-package.ts';
+import { PAID_PACKAGE_CHECK_FAILED_TEXT } from './paid-package-screens.ts';
 
 // v2 (#338): dodana sekcja „Brak dowodu” na końcu pliku; wcześniejsze sekcje bez zmian.
 export const AC_SESSION_EXPORT_VERSION = 'ac-session-csv-v2';
@@ -231,11 +233,13 @@ export function acSessionCsv(data: AcSessionExport): string {
 }
 
 export type AcSessionExportErrorCode =
-  'invalid' | 'unauthenticated' | 'not_found' | 'unavailable' | 'changed' | 'too_large' | 'audit_failed' | 'failed';
+  'invalid' | 'unauthenticated' | 'not_found' | 'package_required' | 'package_unknown' | 'unavailable' | 'changed' | 'too_large' | 'audit_failed' | 'failed';
 const errors: Record<AcSessionExportErrorCode, [number, string]> = {
   invalid: [400, 'Nieprawidłowy adres sesji.'],
   unauthenticated: [401, 'Zaloguj się, aby pobrać podsumowanie sesji.'],
   not_found: [404, 'Nie znaleziono sesji Assessment Center lub nie masz do niej dostępu.'],
+  package_required: [402, AC_PACKAGE_MISSING_TEXT],
+  package_unknown: [503, PAID_PACKAGE_CHECK_FAILED_TEXT],
   unavailable: [503, 'Sesje Assessment Center nie są jeszcze dostępne w tym środowisku.'],
   changed: [409, 'Nie udało się zweryfikować danych sesji. Plik nie został przygotowany.'],
   too_large: [413, 'Podsumowanie przekracza dopuszczalny rozmiar pliku.'],
@@ -312,9 +316,10 @@ async function recordAcSessionExport(client: Client, companyId: string, recruitm
   if (!uuidResult(result.data)) throw new AcSessionExportError('audit_failed');
 }
 
-type ExportOptions = { enabled: boolean; now?: () => Date };
+/** `packageRequired`: production with live sales on (SC-016f) — the paid ASSESSMENT CENTER package is checked after the access check. */
+type ExportOptions = { enabled: boolean; packageRequired?: boolean; now?: () => Date };
 export async function exportAcSession(
-  client: Client, route: { companyId: string; recruitmentId: string }, { enabled, now = () => new Date() }: ExportOptions,
+  client: Client, route: { companyId: string; recruitmentId: string }, { enabled, packageRequired = false, now = () => new Date() }: ExportOptions,
 ): Promise<Response> {
   try {
     // Strona sesji istnieje tylko przy włączonym podglądzie; eksport tak samo.
@@ -322,6 +327,10 @@ export async function exportAcSession(
     if (!route || !exerciseUuid.test(route.companyId) || !exerciseUuid.test(route.recruitmentId)) throw new AcSessionExportError('invalid');
     const companyId = route.companyId.toLowerCase(), recruitmentId = route.recruitmentId.toLowerCase();
     const { user, ownerId, recruitment } = await accessContext(client, companyId, recruitmentId);
+    if (packageRequired) {
+      const state = await loadAcPackageState(client, companyId).catch(() => 'unknown' as const);
+      if (state !== 'active') throw new AcSessionExportError(state === 'missing' ? 'package_required' : 'package_unknown');
+    }
     const read = await readAcSession(client, recruitmentId);
     if (read.state === 'unavailable') throw new AcSessionExportError('unavailable');
     if (read.state === 'none') throw new AcSessionExportError('not_found');

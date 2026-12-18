@@ -5,16 +5,24 @@ import {exerciseUuid} from '../../../../../lib/exercise-context';
 import {competencyActionError,parseCompetencyAccess} from '../../../../../lib/competency-staff';
 import {evaluateCompetencyTest} from '../../../../../lib/competency-test';
 import {staffWorkSample} from '../../../../../lib/competency-staff-response';
+import {loadCompetencyPackageState} from '../../../../../lib/candidate-report-competency';
+import {COMPETENCY_PACKAGE_MISSING_TEXT} from '../../../../../lib/competency-package';
+import {paidPackageRefusal,paidPackageScreensMode,resolvePaidPackageScreen} from '../../../../../lib/paid-package-screens';
 export type CompetencyActionState={error?:string;message?:string;link?:string;confirmed?:true};
-function enabled(){return process.env.COMPETENCY_CANDIDATE_PREVIEW==='true'&&
- (process.env.VERCEL_ENV==='preview'||process.env.NODE_ENV==='development');}
+// SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before) or production with live sales on.
+function mode(){return paidPackageScreensMode('competency_test');}
 const path=(r:BehaviorRoute)=>`/dashboard/${r.companyId}/recruitments/${r.recruitmentId}/applications/${r.applicationId}/exercises`;
-async function access(r:BehaviorRoute) {
- if(!enabled())return null;
- const context=await loadBehaviorContext(r);return context.canEdit?context:null;
+type Access=Awaited<ReturnType<typeof loadBehaviorContext>>|{refusal:string}|null;
+async function access(r:BehaviorRoute):Promise<Access> {
+ const current=mode();if(!current)return null;
+ const context=await loadBehaviorContext(r);if(!context.canEdit)return null;
+ // Production (live sales on): paid WERYFIKACJA or ASSESSMENT CENTER package, read after the access check.
+ const screen=await resolvePaidPackageScreen(current,()=>loadCompetencyPackageState(context.client,r.companyId));
+ return screen.allowed?context:{refusal:paidPackageRefusal(screen.state,COMPETENCY_PACKAGE_MISSING_TEXT)};
 }
 async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',target:string,revision:number,form:FormData):Promise<CompetencyActionState> {
  const context=await access(route);if(!context)return {error:'Brak uprawnień do zarządzania testem.'};
+ if('refusal' in context)return {error:context.refusal};
  const {client}=context,requestKey=String(form.get('requestKey')??'');
  if(!exerciseUuid.test(target)||!exerciseUuid.test(requestKey))return {error:'Odśwież formularz dostępu.'};
  let origin:URL;
@@ -59,6 +67,7 @@ export async function rotateCompetencyGrant(route:BehaviorRoute,grantId:string,r
 export async function revokeCompetencyGrant(route:BehaviorRoute,grantId:string,_state:CompetencyActionState,form:FormData){return grantAction(route,'revoke',grantId,0,form);}
 export async function saveCompetencyReview(route:BehaviorRoute,attemptId:string,version:number,_state:CompetencyActionState,form:FormData):Promise<CompetencyActionState>{
  const context=await access(route);if(!context)return {error:'Brak uprawnień do oceny.'};
+ if('refusal' in context)return {error:context.refusal};
  if(!exerciseUuid.test(attemptId)||!Number.isSafeInteger(version)||version<0)return {error:'Odśwież wersję oceny.'};
  const {client}=context,response=await client.rpc('read_competency_test_response',{target:attemptId});
  if(response.error||!response.data||typeof response.data!=='object'||Array.isArray(response.data)||typeof response.data.definitionId!=='string')return {error:'Odpowiedź jest niedostępna.'};
