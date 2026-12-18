@@ -5,6 +5,7 @@ import { SiteFooter } from "../../components/marketing/site-footer";
 import { CvPoolSlider } from "../../components/pricing/cv-pool-slider";
 import styles from "../../marketing.module.css";
 import { createClient } from "../../../lib/supabase/server";
+import { livePaidPackagesOnSale } from "../../../lib/paid-package-screens";
 import { sliderPackagesFromRows } from "../../../lib/pricing/cv-pool-slider-model.ts";
 
 // Wyłączone domyślnie: bez PRICING_CV_SLIDER_ENABLED=true strona nie istnieje
@@ -29,7 +30,7 @@ export default async function CvPoolSliderPage() {
         <h1 id="cv-pool-title">Ile CV chcesz przeanalizować?</h1>
         <p className={styles.lede}>Pulę CV zmieniasz suwakiem albo wpisując liczbę. Cena zawsze pochodzi z aktualnego cennika, a wartość spoza zakresu poprawiamy do najbliższej dozwolonej.</p>
         {packages && packages.length > 0
-          ? packages.map(pkg => <CvPoolSlider key={pkg.code} pkg={pkg} />)
+          ? packages.map(pkg => <CvPoolSlider key={pkg.code} pkg={pkg} extendedOnSale={livePaidPackagesOnSale()} />)
           : <p role="alert">Cennik jest chwilowo niedostępny. Spróbuj ponownie później.</p>}
       </section>
     </div>

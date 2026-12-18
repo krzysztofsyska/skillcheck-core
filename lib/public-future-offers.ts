@@ -19,12 +19,24 @@ const FUTURE_OFFERS_BLOCK = /[ \t]*<!--future-offers:start-->[\s\S]*?<!--future-
 /**
  * Static calculator page: the announced-package blocks are wrapped in future-offers markers.
  * When the switch is off the blocks are removed from the HTML that leaves the server; when on, only the markers go.
+ *
+ * R3/R7 SC-016g: inside those blocks the copy that says the packages cannot be bought is wrapped in
+ * extended-off markers, and its live-sale replacement in extended-on markers. `extendedOnSale` must be
+ * livePaidPackagesOnSale() (lib/paid-package-screens.ts). Default false = the off blocks stay and the on blocks go,
+ * so the output is exactly what it was before SC-016g.
  */
-export function renderCalculatorHtml(html: string, futureOffersEnabled: boolean): string {
-  const result = futureOffersEnabled
+export function renderCalculatorHtml(html: string, futureOffersEnabled: boolean, extendedOnSale = false): string {
+  const withoutFuture = futureOffersEnabled
     ? html.replace(/[ \t]*<!--future-offers:(?:start|end)-->[ \t]*\r?\n?/g, "")
     : html.replace(FUTURE_OFFERS_BLOCK, "");
+  // The kill switch wins: with the announced packages hidden, nothing may say they can be bought.
+  const onSale = extendedOnSale && futureOffersEnabled;
+  const dropped = onSale ? "off" : "on";
+  const kept = onSale ? "on" : "off";
+  const result = withoutFuture
+    .replace(new RegExp(`[ \\t]*<!--extended-${dropped}:start-->[\\s\\S]*?<!--extended-${dropped}:end-->[ \\t]*\\r?\\n?`, "g"), "")
+    .replace(new RegExp(`[ \\t]*<!--extended-${kept}:(?:start|end)-->[ \\t]*\\r?\\n?`, "g"), "");
   // Fail closed: an unpaired marker would leave an announced-package block on the page.
-  if (result.includes("future-offers:")) throw new Error("future_offers_marker_unpaired");
+  if (result.includes("future-offers:") || result.includes("extended-on:") || result.includes("extended-off:")) throw new Error("future_offers_marker_unpaired");
   return result;
 }

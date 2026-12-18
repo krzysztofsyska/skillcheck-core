@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { isPublicFutureOffersEnabled, renderCalculatorHtml } from "../../../lib/public-future-offers";
+import { livePaidPackagesOnSale } from "../../../lib/paid-package-screens";
 
 // Serves content/kalkulator-demo.html (next.config.mjs rewrites /kalkulator-demo.html here) so the blocks about
 // the announced packages can be switched by PUBLIC_FUTURE_OFFERS_ENABLED at request time. The file lives
@@ -15,7 +16,7 @@ const fallback = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><me
 export async function GET() {
   try {
     const html = await readFile(path.join(process.cwd(), "content", "kalkulator-demo.html"), "utf8");
-    return new Response(renderCalculatorHtml(html, isPublicFutureOffersEnabled()), { headers });
+    return new Response(renderCalculatorHtml(html, isPublicFutureOffersEnabled(), livePaidPackagesOnSale()), { headers });
   } catch (error) {
     console.error("kalkulator_demo_html_failed", error instanceof Error ? error.message : "unknown");
     return new Response(fallback, { status: 503, headers: { ...headers, "Retry-After": "30" } });
