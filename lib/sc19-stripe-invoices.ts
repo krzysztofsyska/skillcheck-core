@@ -2,7 +2,8 @@
  * a refund (owner decision 20.11.2026, 18:29, point 5, docs/DECYZJE.md).
  *
  * Called from the single post-grant call site (lib/sc19-stripe-runtime.ts,
- * afterStripePayment) and from the charge.refunded webhook. Never grants, never
+ * afterStripePayment) and from the charge.refunded / refund.updated webhook (R7 SC-019f:
+ * the total of SUCCEEDED refunds only). Never grants, never
  * revokes and never changes a package or a CV pool: it only issues documents and
  * records them in sc19_stripe.invoices / invoice_corrections / refunds
  * (migration 20261122090000_r7_stripe_live_invoices.sql).
@@ -215,8 +216,9 @@ export async function issueOrderInvoice(order: PaymentOrder, deps: InvoiceDeps):
   }
 }
 
-/** A refund Stripe reported for a PAID LIVE order: record the cumulative total and
- * issue one correction for it. Never changes the package or the CV pool. */
+/** A refund Stripe reported for a PAID LIVE order: record the cumulative total of its
+ * SUCCEEDED refunds (R7 SC-019f; 0 = none succeeded yet → 'ignored', nothing recorded)
+ * and issue one correction for it. Never changes the package or the CV pool. */
 export async function handleRefund(refund: RefundEvent,
   deps: InvoiceDeps): Promise<InvoiceOutcome | 'ignored'> {
   const { paymentIntentId, orderId, refundedTotal } = refund;
@@ -328,7 +330,8 @@ export async function afterStripePayment(order: PaymentOrder, deps: InvoiceDeps)
   catch { console.error('SC19_STRIPE_INVOICE_FAILED', 'INVOICE_INTERNAL'); return 'retry'; }
 }
 
-/** charge.refunded: record the refund and issue the correction invoice. The package
+/** charge.refunded / refund.updated (R7 SC-019f): record the succeeded refunded total and
+ * issue the correction invoice. The package
  * and the CV pool are not changed here (the operator corrects a pool by hand). */
 export async function stripeRefundEvent(verify: () => Promise<RefundEvent | 'ignored' | null>, deps: InvoiceDeps) {
   const refund = await verify();

@@ -33,7 +33,27 @@ inaczej niż #590, zgodnie z przejrzanym kontraktem; **LUKA** — brak.
 | 11 | Czy po zwrocie zabierać pakiet — nie tutaj | SPEŁNIONE (poza zakresem) | zwrot nie zmienia pakietu ani puli CV; operator koryguje ręcznie (znany punkt z PR #591 i #664) | baza: „R7 live: …” i „R7 SC-019c: …” (CV nie zabrane) |
 | 12 | Bezpieczeństwo: tylko istniejące zmienne `FAKTUROWNIA_*`, podpis webhooka sprawdzany | SPEŁNIONE | `stripeInvoiceClient` (`:311-313`); podpis przed jakimkolwiek odczytem (`lib/sc19-stripe-provider.ts:424-425`) | „webhook charge.refunded: signed…” (zły podpis → nic nie czytane) |
 
-## Wniosek
+## Aktualizacja: luka zamknięta przez SC-019f (decyzja właściciela 18.12.2026)
+
+Właściciel odpowiedział „Tak” na oba pytania poniżej (czat, 18.12.2026, 19:38, `docs/DECYZJE.md`).
+
+- Warunek 4 — **luka zamknięta w SC-019f** (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
+  stos na PR #679). Korekta powstaje tylko na zwroty, które Stripe podaje jako `succeeded`. Kwota
+  korekty to suma udanych zwrotów płatności, odczytana z API Stripe (`GET /v1/refunds`, wszystkie
+  strony), nie z treści zdarzenia i nie z cennika. Zwroty oczekujące, nieudane i anulowane się nie
+  liczą. Zwrot, który z oczekującego stanie się udany, zostaje podjęty przez `refund.updated`
+  (i przez `charge.refunded`). Kod: `lib/sc19-stripe-provider.ts` (`verifyRefund`,
+  `succeededRefundTotal`); zdarzenie `refund.updated` dodane do konfiguracji webhooka
+  (`lib/billing-stripe-ops.ts`, `STRIPE_WEBHOOK_EVENTS`), a sprawdzenie stanu pokazuje brakujące
+  zdarzenia istniejącego endpointu (`webhookMissingEvents`). Testy: „SC-019f: …” w
+  `tests/sc19-stripe-live.test.mjs` (zastąpiły `test.todo`).
+- Warunek 7 — zostaje obecna zasada (najpierw faktura VAT, potem korekta), zgodnie z odpowiedzią na
+  pytanie 2.
+- Do zrobienia poza kodem: dopisanie `refund.updated` do istniejącego endpointu webhooka na żywo
+  w Stripe — działanie zewnętrzne, czeka na właściciela. Do tego czasu zwrot, który najpierw
+  czeka, a udaje się później, dostanie korektę dopiero przy kolejnym `charge.refunded` tej płatności.
+
+## Wniosek (stan audytu przed SC-019f)
 
 - Warunki 1, 2, 5, 6, 8, 9, 10, 11, 12 — spełnione; nowe testy domykają brak dowodu dla logów,
   braku zmian w zamówieniu i zwrotu w trybie testowym.
