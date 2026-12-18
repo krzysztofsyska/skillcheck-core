@@ -90,6 +90,11 @@ Przegląd 26.11.2026: to SC-015. Zostaje: po R1 jedna pełna próbna rekrutacja 
 i WERYFIKACJA (oceny, cytaty, historyczne wersje, uprawnienia, wydruk) wskazany w raporcie statusu
 do akceptacji właściciela.
 
+Stan 18.12.2026 (SC-015a): przykładowe raporty FREE i WERYFIKACJA z Preview (PDF A4, CSV, zrzuty, dane
+fikcyjne, bez nowej analizy AI) są gotowe do akceptacji właściciela — `docs/checks/r2-sample-reports-2026-12-18.md`,
+pliki w `docs/checks/sample-reports-r2-2026-12-18/` (PR #PRNUM). Uwaga do decyzji: raport FREE pokazuje pustą
+sekcję testu kompetencji zamiast informacji o pakiecie (U1 w tym pliku).
+
 | Krok | Status | Dowód |
 |---|---|---|
 | A — opis raportu (CV, test, ćwiczenia, etapy) | ZROBIONE | PR #269, #498 |
