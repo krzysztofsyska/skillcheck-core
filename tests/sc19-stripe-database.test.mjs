@@ -1029,3 +1029,163 @@ test('R7 live (Codex P2 on #594): attempt times are recorded through the adapter
   await db.query(windowRollback);
   assert.equal((await db.query(`select count(*)::int n from information_schema.columns where table_schema='sc19_stripe' and column_name='first_attempt_at'`)).rows[0].n, 0);
 });
+
+// R7 SC-019c (issue #656): WERYFIKACJA and ASSESSMENT CENTER for real money, behind
+// SC19_LIVE_EXTENDED_PACKAGES_ENABLED (default off). The REAL orchestration, store,
+// package extension, invoice store and all R7 migrations on the adapter role; Stripe
+// and Fakturownia are fakes (no network).
+const extendedMigration = readFileSync(new URL('../supabase/migrations/20261218090000_r7_live_extended_packages.sql', import.meta.url), 'utf8');
+const extendedRollback = readFileSync(new URL('../supabase/rollbacks/20261218090000_r7_live_extended_packages_down.sql', import.meta.url), 'utf8');
+test('R7 SC-019c: LIVE WERYFIKACJA / ASSESSMENT CENTER only with the flag and the migration; granted once, one VAT invoice, one correction per refund total; rollback',
+  { skip: !url && 'SC19_TEST_DATABASE_URL required' }, async t => {
+  const { createSc19Payments } = await import('../lib/sc19-payments.ts');
+  const { createPostgresPaymentStore, orderRow } = await import('../lib/sc19-payment-postgres.ts');
+  const { stripeStoreExtension, STRIPE_PACKAGE_OFFERS } = await import('../lib/sc19-stripe-packages.ts');
+  const { readStripeBuyerCompany } = await import('../lib/sc19-stripe-provider.ts');
+  const { issueOrderInvoice, handleRefund, postgresInvoiceStore } = await import('../lib/sc19-stripe-invoices.ts');
+  const { createFakturowniaClient } = await import('../lib/fakturownia-client.ts');
+  const u = new URL(url);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) throw Error('Disposable loopback database required');
+  const root = new pg.Client({ connectionString: u.href }); await root.connect();
+  const name = 'r7liveext_' + randomBytes(6).toString('hex');
+  await root.query(`create database "${name}"`); u.pathname = '/' + name;
+  const db = new pg.Client({ connectionString: u.href }); await db.connect();
+  const pool = new pg.Pool({ connectionString: u.href, max: 4 });
+  t.after(async () => { await pool.end(); await db.end(); await root.query(`drop database "${name}"`); await root.end(); });
+  await db.query(fullFixture);
+  await db.query(guardFn); await db.query(guardTrigger);
+  await db.query(gateFn);
+  for (const m of [migration, packagesMigration, expiredMigration, overageMigration, liveMigration, windowMigration]) await db.query(m);
+  // A buyer that is not the seller: documents are issued.
+  await db.query(`update private.sc19_trial_approvals set nip='5260250274'`);
+  const A = '00000000-0000-4000-8000-000000000001', OWNER = '00000000-0000-4000-8000-000000000002';
+  const rolePool = { async connect() { const c = await pool.connect(); await c.query('set role sc19_p24_checkout'); return c; } };
+  const roleQuery = async (sql, values) => { const c = await rolePool.connect(); try { return (await c.query(sql, values)).rows; } finally { await c.query('reset role'); c.release(); } };
+  const live = { provider: 'stripe', account: 'ktig-consulting', mode: 'live' };
+  const buyers = [];
+  const provider = {
+    async createCheckout(order) {
+      buyers.push(await readStripeBuyerCompany(roleQuery, order.companyId));
+      const sid = `cs_live_${order.id.replace(/-/g, '')}`;
+      return { orderId: order.id, sessionId: sid, url: `https://checkout.stripe.com/c/pay/${sid}`, scope: live,
+        amountMinor: order.amountMinor, currency: 'PLN', paymentKind: 'one_time' };
+    },
+    async lookupCheckout() { return null; },
+    async expiredSession() { return false; },
+    async verifyAndRetrieve(raw) {
+      const e = JSON.parse(new TextDecoder().decode(raw));
+      return { eventId: 'evt_liveext' + e.n, orderId: e.id, sessionId: e.sessionId, paymentId: e.status === 'expired' ? e.sessionId : e.paymentId,
+        scope: live, amountMinor: e.amountMinor, currency: 'PLN', status: e.status ?? 'paid' };
+    },
+  };
+  const make = env => {
+    const store = createPostgresPaymentStore(rolePool, stripeStoreExtension('live', env));
+    return { store, service: createSc19Payments({ store, provider, scope: live, checkoutOrigins: ['https://checkout.stripe.com'],
+      enabled: true, liveApproved: true, authenticate: async () => ({ userId: OWNER }) }) };
+  };
+  const ON = { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+  const wer = STRIPE_PACKAGE_OFFERS.find(o => o.plan === 'WERYFIKACJA');
+  const ac = STRIPE_PACKAGE_OFFERS.find(o => o.plan === 'ASSESSMENT_CENTER');
+  const req = n => `00000000-0000-4000-8000-0000000007${String(n).padStart(2, '0')}`;
+  const buy = (service, offer, n) => service.checkout({ companyId: A, offerId: offer.id, termsRevision: offer.termsRevision,
+    requestId: req(n), packageCode: offer.plan });
+  const liveRows = async () => (await db.query("select count(*)::int n from sc19_stripe.package_orders where mode='live'")).rows[0].n;
+  const flagOff = async () => {
+    for (const env of [{}, { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'TRUE' }, { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '1' }]) {
+      const { store, service } = make(env);
+      assert.deepEqual((await store.listOffers(A, OWNER)).map(o => o.plan), ['PRESELEKCJA'], 'flag off: packages „wkrótce”');
+      for (const [offer, n] of [[wer, 1], [ac, 2]])
+        await assert.rejects(buy(service, offer, n), e => e.code === 'SC19_PAYMENT_OFFER_UNAVAILABLE');
+    }
+  };
+
+  // Before the migration: flag off as today; flag on is refused by the TEST-only policy, nothing stored.
+  await flagOff();
+  await assert.rejects(buy(make(ON).service, wer, 3));
+  assert.equal(await liveRows(), 0);
+
+  const signature = (await db.query('select private.erasure_schema_signature() s')).rows[0].s;
+  await db.query(extendedMigration);
+  assert.equal((await db.query('select private.erasure_schema_signature() s')).rows[0].s, signature, 'erasure signature unchanged');
+  await assert.rejects(db.query(extendedMigration), /already_installed/);
+  await db.query('rollback');
+  // A clean rollback restores the TEST-only database; applying again works.
+  await db.query(extendedRollback);
+  await assert.rejects(buy(make(ON).service, wer, 4));
+  assert.equal(await liveRows(), 0);
+  await db.query(extendedMigration);
+
+  // After the migration, flag off: unchanged („wkrótce”).
+  await flagOff();
+  assert.equal(await liveRows(), 0);
+
+  // Flag on: prices from the price list, buyer data for the checkout form, granted once.
+  const { store, service } = make(ON);
+  assert.deepEqual((await store.listOffers(A, OWNER)).map(o => [o.plan, o.amountMinor]),
+    [['PRESELEKCJA', 30000], ['WERYFIKACJA', 61500], ['ASSESSMENT_CENTER', 149900]]);
+  const w = await buy(service, wer, 5);
+  assert.equal(w.amountMinor, 61500);
+  assert.deepEqual(buyers.at(-1), { companyName: 'Firma A', nip: '5260250274' });
+  const invoiceStore = postgresInvoiceStore(roleQuery, orderRow);
+  assert.equal(await invoiceStore.awaitingSettlement(w.orderId), true, 'a refund before settlement is redelivered, not lost');
+  const wPaid = { id: w.orderId, sessionId: w.sessionId, amountMinor: 61500, paymentId: 'pi_fakeliveW1' };
+  const deliver = (o, n, status) => service.notification(new TextEncoder().encode(JSON.stringify({ ...o, n, status })), 'sig');
+  assert.equal((await deliver(wPaid, 1)).state, 'applied');
+  assert.equal((await deliver(wPaid, 2)).state, 'already_applied');
+  assert.equal(await invoiceStore.awaitingSettlement(w.orderId), false);
+  assert.deepEqual((await db.query('select code, available from sc19_commerce.entitlements where company_id=$1', [A])).rows,
+    [{ code: 'package:WERYFIKACJA', available: 1 }]);
+  assert.equal((await db.query('select available from private.sc19_balances where company_id=$1', [A])).rows[0].available, 60);
+  // An expired LIVE package session closes without a grant; buying again works.
+  const a0 = await buy(service, ac, 6);
+  assert.equal((await deliver({ id: a0.orderId, sessionId: a0.sessionId, amountMinor: 149900 }, 3, 'expired')).state, 'closed');
+  const a = await buy(service, ac, 7);
+  assert.equal(a.amountMinor, 149900);
+  const aPaid = { id: a.orderId, sessionId: a.sessionId, amountMinor: 149900, paymentId: 'pi_fakeliveA1' };
+  // The WERYFIKACJA payment key reused for the AC order grants nothing.
+  await assert.rejects(deliver({ ...aPaid, paymentId: 'pi_fakeliveW1' }, 4), e => e.code === 'SC19_PAYMENT_REUSED');
+  assert.equal((await deliver(aPaid, 5)).state, 'applied');
+  assert.equal((await deliver(aPaid, 6)).state, 'already_applied');
+  assert.deepEqual((await db.query('select code, available from sc19_commerce.entitlements where company_id=$1 order by code', [A])).rows,
+    [{ code: 'package:ASSESSMENT_CENTER', available: 1 }, { code: 'package:WERYFIKACJA', available: 1 }]);
+  assert.equal((await db.query('select available from private.sc19_balances where company_id=$1', [A])).rows[0].available, 110);
+  await db.query('select private.ac_package_required($1)', [A]); // the R3 gate passes
+
+  // Invoices: the store finds the LIVE package order by its payment; buyer from registration.
+  assert.deepEqual(await roleQuery('select * from sc19_stripe.invoice_buyer($1)', [w.orderId]), [{ company_name: 'Firma A', nip: '5260250274' }]);
+  assert.deepEqual(await roleQuery('select * from sc19_stripe.invoice_buyer($1)', [a0.orderId]), [], 'no buyer data for an unpaid order');
+  const wOrder = await invoiceStore.orderByPayment('pi_fakeliveW1');
+  const aOrder = await invoiceStore.orderByPayment('pi_fakeliveA1');
+  assert.equal(wOrder.packageCode, 'WERYFIKACJA'); assert.equal(aOrder.packageCode, 'ASSESSMENT_CENTER');
+  assert.equal(await invoiceStore.orderByPayment('pi_fakeunknown1'), null);
+  const posts = [];
+  const fakturownia = createFakturowniaClient({ account: 'ktig', token: 'synthetic-token-123' }, async (_u, init) => {
+    const { invoice } = JSON.parse(init.body); posts.push(invoice);
+    return { ok: true, status: 201, json: async () => ({ id: 700 + posts.length, kind: invoice.kind, status: 'paid', number: `FV ${posts.length}`,
+      oid: invoice.oid, price_gross: invoice.positions[0].total_price_gross, paid: invoice.paid, currency: 'PLN' }) };
+  });
+  const facts = order => async () => ({ paymentIntentId: order.paymentId, amountMinor: order.amountMinor, paidAtMs: Date.now(), method: 'card',
+    email: 'kupujacy@example.com', address: { street: 'ul. Testowa 1', postCode: '00-001', city: 'Warszawa' } });
+  const depsW = { fakturownia, store: invoiceStore, paymentFacts: facts(wOrder) };
+  const depsA = { fakturownia, store: invoiceStore, paymentFacts: facts(aOrder) };
+  assert.equal(await issueOrderInvoice(wOrder, depsW), 'issued');
+  assert.equal(await issueOrderInvoice(wOrder, depsW), 'already_issued');
+  assert.equal(await issueOrderInvoice(aOrder, depsA), 'issued');
+  assert.deepEqual(posts.map(p => [p.kind, p.positions[0].name, p.positions[0].quantity, p.positions[0].total_price_gross]), [
+    ['vat', 'SkillCheck WERYFIKACJA — pakiet 60 analiz CV', 1, '615.00'],
+    ['vat', 'SkillCheck ASSESSMENT CENTER — pakiet 50 analiz CV', 1, '1499.00']]);
+  // Refunds of the AC payment: one correction per cumulative total; replay issues nothing.
+  assert.equal(await handleRefund({ paymentIntentId: 'pi_fakeliveA1', orderId: a.orderId, refundedTotal: 49900 }, depsA), 'issued');
+  assert.equal(await handleRefund({ paymentIntentId: 'pi_fakeliveA1', orderId: a.orderId, refundedTotal: 49900 }, depsA), 'already_issued');
+  assert.equal(await handleRefund({ paymentIntentId: 'pi_fakeliveA1', orderId: a.orderId, refundedTotal: 149900 }, depsA), 'issued');
+  // A refund event naming another order is ignored.
+  assert.equal(await handleRefund({ paymentIntentId: 'pi_fakeliveA1', orderId: w.orderId, refundedTotal: 100 }, depsA), 'ignored');
+  assert.deepEqual(posts.slice(2).map(p => [p.kind, p.positions[0].total_price_gross]), [['correction', '-499.00'], ['correction', '-1000.00']]);
+  assert.deepEqual((await db.query('select status, count(*)::int n from sc19_stripe.invoices group by status')).rows, [{ status: 'issued', n: 2 }]);
+  // The refund does not take CV analyses or the package back.
+  assert.equal((await db.query('select available from private.sc19_balances where company_id=$1', [A])).rows[0].available, 110);
+
+  // Rollback refused while LIVE package orders (accounting records) exist.
+  await assert.rejects(db.query(extendedRollback), /rollback_refused/);
+  await db.query('rollback');
+});

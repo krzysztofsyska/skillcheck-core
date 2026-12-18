@@ -60,7 +60,8 @@ async function installed(c: PaymentSqlClient): Promise<boolean> {
   const r = await c.query("select to_regclass('sc19_stripe.package_orders') is not null as ok");
   return r.rows[0]?.ok === true;
 }
-function packageRow(r: Record<string, unknown>): PaymentOrder {
+/** A sc19_stripe.package_orders row as an order (also read by the invoice store, R7 SC-019c). */
+export function packageRow(r: Record<string, unknown>): PaymentOrder {
   const code = r.package_code;
   if (code !== 'WERYFIKACJA' && code !== 'ASSESSMENT_CENTER') return fail('SC19_PAYMENT_RETRY');
   return {
@@ -182,8 +183,9 @@ export const stripePackageExtension: PaymentStoreExtension = Object.freeze({
 /** R7 LIVE: real money buys PRESELEKCJA only. WERYFIKACJA and ASSESSMENT CENTER stay
  * „wkrótce” (the checkout screen shows a package without an offer as „wkrótce”):
  * no package offer is listed and a package offer id is unknown, so no LIVE package
- * order can be created. The database agrees: sc19_stripe.package_orders and
- * grant_package stay TEST only (migration 20261122090000). Reads are unchanged. */
+ * order can be created. The database agreed until migration 20261218090000
+ * (sc19_stripe.package_orders and grant_package were TEST only); after it, this
+ * extension and the flag below are what keeps them „wkrótce”. Reads are unchanged. */
 export const stripeLivePackageExtension: PaymentStoreExtension = Object.freeze({
   tx(base: PaymentTransaction, c: PaymentSqlClient, lockCompany: (companyId: string) => Promise<void>): PaymentTransaction {
     const inner = stripePackageExtension.tx(base, c, lockCompany);
@@ -192,3 +194,16 @@ export const stripeLivePackageExtension: PaymentStoreExtension = Object.freeze({
   readOrder: stripePackageExtension.readOrder,
   async offers() { return []; },
 });
+
+/** R7 SC-019c: WERYFIKACJA and ASSESSMENT CENTER for real money only with
+ * SC19_LIVE_EXTENDED_PACKAGES_ENABLED exactly 'true' (default off; switching it on is
+ * the owner's decision). Off: a LIVE key keeps them „wkrótce”, exactly as before. */
+export const liveExtendedPackagesEnabled = (env: Readonly<Record<string, string | undefined>>) =>
+  env.SC19_LIVE_EXTENDED_PACKAGES_ENABLED === 'true';
+
+/** The package store extension for a Stripe mode: TEST always sells both packages;
+ * LIVE sells them only with the flag on (and migration 20261218090000 in the database,
+ * without which the TEST-only policy refuses a LIVE package order before any Stripe
+ * session is created). */
+export const stripeStoreExtension = (mode: 'test' | 'live', env: Readonly<Record<string, string | undefined>>) =>
+  mode === 'live' && !liveExtendedPackagesEnabled(env) ? stripeLivePackageExtension : stripePackageExtension;

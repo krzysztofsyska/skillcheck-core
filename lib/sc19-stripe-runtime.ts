@@ -16,6 +16,9 @@
  * FAKTUROWNIA_* configuration and migration 20261122090000 (without it the
  * database refuses a live order). Each live payment gets one Fakturownia VAT
  * invoice; a refund (charge.refunded) gets a correction invoice.
+ * R7 SC-019c: WERYFIKACJA and ASSESSMENT CENTER for real money too, only with
+ * SC19_LIVE_EXTENDED_PACKAGES_ENABLED=true (default off) and migration 20261218090000;
+ * the same invoice and correction path.
  */
 import { Pool } from 'pg';
 import { previewPoolTls } from './sc19-payment-preview-tls.ts';
@@ -25,7 +28,7 @@ import type { PaymentOrder, PaymentMode } from './sc19-payments.ts';
 import { Sc19PaymentError } from './sc19-payments.ts';
 import { createStripeProvider, readStripeBuyerCompany, STRIPE_CHECKOUT_ORIGIN, type StripeCustomerStore } from './sc19-stripe-provider.ts';
 import type { Sc19StripeConfig } from './sc19-stripe-config.ts';
-import { stripeLivePackageExtension, stripePackageExtension } from './sc19-stripe-packages.ts';
+import { stripeStoreExtension } from './sc19-stripe-packages.ts';
 import { orderRow } from './sc19-payment-postgres.ts';
 import { afterStripePayment, postgresInvoiceStore, stripeInvoiceClient, stripeLiveApproved, stripeRefundEvent, type InvoiceDeps } from './sc19-stripe-invoices.ts';
 
@@ -75,7 +78,6 @@ export async function stripeRuntime(config: Sc19StripeConfig) {
   };
   const scope = stripeScope(config.mode);
   const fakturownia = stripeInvoiceClient(process.env);
-  const live = config.mode === 'live';
   const provider = createStripeProvider({
     secretKey: config.secretKey, webhookSecret: config.webhookSecret, mode: config.mode,
     appOrigin: config.appOrigin, scope, customers,
@@ -94,8 +96,9 @@ export async function stripeRuntime(config: Sc19StripeConfig) {
   } }, provider, scope, appOrigin: config.appOrigin, signatureHeader: 'stripe-signature',
   checkoutOrigins: [STRIPE_CHECKOUT_ORIGIN],
   // R7: WERYFIKACJA and ASSESSMENT CENTER orders (sc19_stripe.package_orders), Stripe
-  // only, TEST mode; with a LIVE key they stay „wkrótce” (PRESELEKCJA only).
-  storeExtension: live ? stripeLivePackageExtension : stripePackageExtension,
+  // only; with a LIVE key they stay „wkrótce” (PRESELEKCJA only) unless
+  // SC19_LIVE_EXTENDED_PACKAGES_ENABLED=true (R7 SC-019c, default off).
+  storeExtension: stripeStoreExtension(config.mode, process.env),
   // R7 (owner decision 20.11.2026, 18:29, point 5): LIVE payments on the production
   // deployment only, and only with a working Fakturownia configuration.
   liveApproved: stripeLiveApproved(config, fakturownia !== null),
