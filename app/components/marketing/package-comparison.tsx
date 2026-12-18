@@ -7,7 +7,9 @@ import { futureOffers } from "./future-offers";
 import { BUY_PRESELEKCJA_LABEL, BUY_PRESELEKCJA_PATH } from "../../../lib/buy-preselekcja";
 import { freeLabel, grossLabel, substituteQuotedPrice, type PublicPrices } from "../../../lib/pricing/public-catalog";
 
-export function PackageComparison({ sizes, catalogEnabled = false, futureOffersEnabled = false, prices = null }: { sizes: Sc19PackageSizes | null; catalogEnabled?: boolean; futureOffersEnabled?: boolean; prices?: PublicPrices | null }) {
+export function PackageComparison({ sizes, catalogEnabled = false, futureOffersEnabled = false, prices = null, extendedOnSale = false }: { sizes: Sc19PackageSizes | null; catalogEnabled?: boolean; futureOffersEnabled?: boolean; prices?: PublicPrices | null; extendedOnSale?: boolean }) {
+  // R3/R7 SC-016f: `extendedOnSale` is true only on production with SC19_LIVE_EXTENDED_PACKAGES_ENABLED=true
+  // (lib/paid-package-screens.ts, livePaidPackagesOnSale). Then the copy no longer says the packages cannot be bought.
   // SC-PRICING-W4: `prices` is non-null only when PRICING_PUBLIC_CATALOG_ENABLED=true and the published
   // catalog passed the contract check; otherwise the current static figures are shown unchanged.
   const freePrice = prices ? freeLabel(prices.FREE) : staticFreePrice;
@@ -63,15 +65,17 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
   {futureOffersEnabled && <>
   <div id="planowane-pakiety" className={styles.futureIntro}>
     <h3>CV to początek. Zaplanuj kolejny krok.</h3>
-    <p>WERYFIKACJA i ASSESSMENT CENTER są w przygotowaniu. Poniżej przedstawiamy planowany zakres, nie dostępne dziś funkcje pakietów. Nie można ich jeszcze kupić; nie podajemy terminu uruchomienia. Ostateczne warunki będą dostępne przed zakupem.</p>
+    {extendedOnSale
+      ? <p>WERYFIKACJĘ i ASSESSMENT CENTER możesz kupić po zalogowaniu, w panelu firmy. Pakiet przyznajemy automatycznie po potwierdzeniu płatności. Warunki zobaczysz przed zakupem.</p>
+      : <p>WERYFIKACJA i ASSESSMENT CENTER są w przygotowaniu. Poniżej przedstawiamy planowany zakres, nie dostępne dziś funkcje pakietów. Nie można ich jeszcze kupić; nie podajemy terminu uruchomienia. Ostateczne warunki będą dostępne przed zakupem.</p>}
     <p>Zacznij od dostępnej PRESELEKCJI. Gdy potrzebujesz głębszej oceny, zobacz, co przygotowujemy dla Twojego zespołu.</p>
   </div>
   <FutureOfferPreview />
   <div className={styles.futureGrid}>{futureOffers.map(stage=><article key={stage.name} className={styles.futureCard}>
-    <p className={`${styles.status} ${styles.statusPlanned}`}>Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić</p>
+    <p className={`${styles.status} ${styles.statusPlanned}`}>{extendedOnSale ? "Cena zatwierdzona · do kupienia w panelu firmy" : "Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić"}</p>
     <h3>{stage.name}</h3><p className={styles.planTitle}>{stage.outcome}</p>
     <div className={styles.planPrice}><strong>{futurePrice(stage.name, stage.price)}</strong><p>{stage.scope}</p></div>
-    <h4>Co planujemy w tej cenie?</h4>
+    <h4>{extendedOnSale ? "Co obejmuje cena?" : "Co planujemy w tej cenie?"}</h4>
     <ul>{stage.features.map(feature=><li key={feature}>{feature}</li>)}</ul>
     <h4>Kto wykonuje pracę?</h4>
     <p><strong>SkillCheck: </strong>{stage.system}</p>
@@ -79,15 +83,15 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
     <p><strong>Czas uczestnika: </strong>{stage.effort}</p>
     {stage.exercises.length > 0 && <><h4>Ćwiczenia w pakiecie</h4><ol>{stage.exercises.map(exercise=><li key={exercise}>{exercise}</li>)}</ol></>}
     <details className={styles.packageDetails}>
-      <summary>Raport i warunki planowanego pakietu</summary>
+      <summary>{extendedOnSale ? "Raport i warunki pakietu" : "Raport i warunki planowanego pakietu"}</summary>
       <p>{futureResult(stage)}</p>
       <p>Jedno stanowisko, 3 miesiące od aktywacji. Jedno podejście do testu na osobę. Ponowienie z powodu potwierdzonego problemu technicznego nie zużywa kolejnego miejsca; poprawa wyniku nie jest wliczona.</p>
       <p>Cena obejmuje narzędzia i materiały. Nie obejmuje zewnętrznego asesora, pozyskania kandydatów ani organizacji sesji przez SkillCheck.</p>
     </details>
     <Link href="/rozmowa" className={styles.secondary}>{stage.name === "WERYFIKACJA" ? "Zapytaj o plan Weryfikacji" : "Zapytaj o plan Assessment Center"}</Link>
-    <p className={styles.note}>Zapytanie nie jest zakupem ani rezerwacją. Termin uruchomienia nie został ustalony.</p>
+    <p className={styles.note}>{extendedOnSale ? "Zapytanie nie jest zakupem. Pakiet kupisz po zalogowaniu, w panelu firmy." : "Zapytanie nie jest zakupem ani rezerwacją. Termin uruchomienia nie został ustalony."}</p>
   </article>)}</div>
-  <div className={styles.futureIntro}>
+  {!extendedOnSale && <div className={styles.futureIntro}>
     <h3>Co musi powstać przed uruchomieniem?</h3>
     <ol>
       <li><strong>Test i dostęp kandydata:</strong> przygotowanie i zatwierdzenie wspólnego zestawu, limity uczestników oraz obsługa podejść.</li>
@@ -95,7 +99,7 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
       <li><strong>Kompletne raporty:</strong> połączenie wyników, porównanie kandydatów oraz sprawdzenie całej ścieżki przed udostępnieniem sprzedaży.</li>
     </ol>
     <p>To plan rozwoju. Poszczególne elementy mogą być przygotowane wcześniej, ale cały pakiet udostępnimy dopiero po sprawdzeniu procesu od początku do końca.</p>
-  </div>
+  </div>}
   </>}
 </>;
 }

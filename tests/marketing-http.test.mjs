@@ -437,6 +437,24 @@ test('announced packages are visible by default and hidden only by PUBLIC_FUTURE
   assert.equal(/data-pack="(?:verify|ac)"/.test(calculator), false, 'calculator offers no announced-package purchase');
 });
 
+test('SC-016f: on production the comparison stops saying "cannot buy yet" only with live sales of the packages on', async (t) => {
+  const blockOf = home => home.slice(home.indexOf('id="planowane-pakiety"'));
+  const off = blockOf(await (await fetch(`${(await startServer(t, { PUBLIC_FUTURE_OFFERS_ENABLED: '', VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '' })).base}/`)).text());
+  assert.match(off, /Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić/);
+  assert.match(off, /Nie można ich jeszcze kupić/);
+  assert.match(off, /Co musi powstać przed uruchomieniem\?/);
+  // The flag alone on Preview does not change the public copy (live sales exist only on production).
+  const preview = blockOf(await (await fetch(`${(await startServer(t, { PUBLIC_FUTURE_OFFERS_ENABLED: '', VERCEL_ENV: 'preview', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' })).base}/`)).text());
+  assert.match(preview, /nie można jeszcze kupić/);
+  const on = blockOf(await (await fetch(`${(await startServer(t, { PUBLIC_FUTURE_OFFERS_ENABLED: '', VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' })).base}/`)).text());
+  assert.match(on, /Cena zatwierdzona · do kupienia w panelu firmy/);
+  assert.match(on, /możesz kupić po zalogowaniu, w panelu firmy/);
+  assert.doesNotMatch(on, /nie można jeszcze kupić|Nie można ich jeszcze kupić|Co musi powstać przed uruchomieniem|Termin uruchomienia nie został ustalony/i);
+  assert.match(on, /615 zł brutto/); assert.match(on, /1 499 zł brutto/);
+  // Still no buy button or checkout link on the public page: the purchase happens in the company panel.
+  assert.equal(/Kup WERYFIKACJ|Kup ASSESSMENT|Kup Assessment|\/billing\/checkout/.test(on), false);
+});
+
 test('copy of announced packages has no bot copy and exact prices (source)', () => {
   const offers = readFileSync(new URL('../app/components/marketing/future-offers.ts', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../content/kalkulator-demo.html', import.meta.url), 'utf8');

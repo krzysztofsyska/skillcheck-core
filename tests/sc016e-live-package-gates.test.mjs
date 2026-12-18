@@ -8,19 +8,25 @@
 // database. Where a gate is an inline condition in a Next.js page or server action that cannot be
 // imported without the Next runtime, the test pins the condition in the source text instead.
 //
-// When the follow-up fix (SC-016f, proposal) lands, the assertions marked GAP must be updated on
-// purpose: they are expected to fail then.
+// R3/R7 SC-016f (issue #669) closed the gap: the assertions that were marked GAP are flipped on
+// purpose below (marked SC-016f). With the live flag OFF the behaviour is pinned as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assessmentCenterPreviewEnabled } from '../lib/assessment-center-preview.ts';
 import { competencyReportEnabled, competencyPackageState } from '../lib/candidate-report-competency.ts';
-import { exerciseAiAutoAccessEnabled } from '../lib/exercise-ai-auto-access.ts';
+import { exerciseAiAutoAccessEnabled, exerciseAiAutoAccessPackageState } from '../lib/exercise-ai-auto-access.ts';
 import { acPackageState } from '../lib/assessment-center-package.ts';
 import { sc19StripeGate } from '../lib/sc19-stripe-config.ts';
 import { stripeLiveApproved } from '../lib/sc19-stripe-invoices.ts';
 import { STRIPE_PACKAGE_OFFERS, liveExtendedPackagesEnabled, stripeLivePackageExtension, stripePackageExtension, stripeStoreExtension } from '../lib/sc19-stripe-packages.ts';
 import { GET as candidateTestPage } from '../app/zadanie-kompetencyjne/route.ts';
+import {
+  livePaidPackagesOnSale, paidPackageRefusal, paidPackageScreenAllowed, paidPackageScreensEnabled, paidPackageScreensMode,
+  resolvePaidPackageScreen, PAID_PACKAGE_CHECK_FAILED_TEXT,
+} from '../lib/paid-package-screens.ts';
+import { AC_PACKAGE_MISSING_TEXT } from '../lib/assessment-center-session.ts';
+import { COMPETENCY_PACKAGE_MISSING_TEXT } from '../lib/competency-package.ts';
 
 const src = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const R = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/';
@@ -93,27 +99,49 @@ test('SC-016e: the paid package reaches the database entitlement the gates read 
   assert.equal(competencyPackageState([{ code: 'package:ASSESSMENT_CENTER', available: 1, used: 0 }]), 'active');
 });
 
-test('SC-016e GAP: on production every Assessment Center screen is closed, whatever the flags or the package', async () => {
-  for (const flags of [{}, ALL_FEATURE_FLAGS_ON]) {
+test('SC-016f: on production the Assessment Center screens follow the live flag; each checks the package after access', async () => {
+  const LIVE_ONLY = { SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+  // Flag OFF: closed on production as before SC-016f, whatever the Preview flags.
+  for (const flags of [{}, { ...ALL_FEATURE_FLAGS_ON, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'false' }]) {
     await withEnv({ ...PRODUCTION, ...flags }, () => assert.equal(assessmentCenterPreviewEnabled(), false));
   }
-  // Same flags on Preview: open (this is where SC-016d walked the whole session).
+  // Flag ON: open in 'live' mode (the Preview flag is not needed on production).
+  for (const flags of [LIVE_ONLY, ALL_FEATURE_FLAGS_ON]) {
+    await withEnv({ ...PRODUCTION, ...flags }, () => assert.equal(assessmentCenterPreviewEnabled(), true));
+    assert.equal(paidPackageScreensMode('assessment_center', { ...PRODUCTION, ...flags }), 'live');
+  }
+  // Preview: unchanged ('preview' mode, no app-side package pre-check).
   await withEnv({ ...PREVIEW, AC_PAIRED_SHEETS_PREVIEW: 'true' }, () => assert.equal(assessmentCenterPreviewEnabled(), true));
-  // Every AC entry point consults only this environment helper, before any package check.
+  assert.equal(paidPackageScreensMode('assessment_center', { ...PREVIEW, AC_PAIRED_SHEETS_PREVIEW: 'true', ...LIVE_ONLY }), 'preview');
+  // The live flag alone never opens Preview.
+  await withEnv({ ...PREVIEW, ...LIVE_ONLY }, () => assert.equal(assessmentCenterPreviewEnabled(), false));
+  // Every AC entry point keeps the environment gate first, and in 'live' mode checks the paid
+  // ASSESSMENT CENTER package AFTER its company access check.
   const ac = R + 'assessment-center/';
-  assert.match(src(ac + 'page.tsx'), /if \(!assessmentCenterPreviewEnabled\(\)\) notFound\(\);/);
-  assert.match(src(ac + 'actions.ts'), /if \(!assessmentCenterPreviewEnabled\(\)\) return \{ error: 'Sesje Assessment Center są niedostępne\.' \};/);
-  assert.match(src(ac + 'export/route.ts'), /\{ enabled: assessmentCenterPreviewEnabled\(\) \}/);
+  const page = src(ac + 'page.tsx');
+  assert.match(page, /if \(!assessmentCenterPreviewEnabled\(\)\) notFound\(\);/);
+  assert.ok(page.indexOf('if (!canEdit) notFound();') < page.indexOf('resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(client, companyId))'));
+  assert.ok(page.indexOf('resolvePaidPackageScreen(') < page.indexOf('await readAcSession('), 'package before the session read');
+  const actions = src(ac + 'actions.ts');
+  assert.match(actions, /if \(!assessmentCenterPreviewEnabled\(\)\) return \{ error: 'Sesje Assessment Center są niedostępne\.' \};/);
+  assert.ok(actions.indexOf("return { error: 'Brak dostępu do tej czynności.' }") < actions.indexOf('resolvePaidPackageScreen(assessmentCenterScreensMode()'));
+  assert.match(src(ac + 'export/route.ts'), /enabled: assessmentCenterPreviewEnabled\(\), packageRequired: assessmentCenterScreensMode\(\) === 'live'/);
+  const exporter = src('lib/assessment-center-session-export.ts');
+  assert.ok(exporter.indexOf('await accessContext(client, companyId, recruitmentId)') < exporter.indexOf('if (packageRequired)'), 'export: access before package');
   assert.match(src(R + 'page.tsx'), /canEdit&&assessmentCenterPreviewEnabled\(\)&&<p><Link href=\{`\/dashboard\/\$\{companyId\}\/recruitments\/\$\{recruitmentId\}\/assessment-center`\}>/);
-  assert.match(src(R + 'paired-assessor-sheets.tsx'), /if \(!assessmentCenterPreviewEnabled\(\) \|\| definition\.kind !== 'assessment_center'\) return null;/);
+  const sheets = src(R + 'paired-assessor-sheets.tsx');
+  assert.match(sheets, /if \(!assessmentCenterPreviewEnabled\(\) \|\| definition\.kind !== 'assessment_center'\) return null;/);
+  assert.ok(sheets.indexOf('if (!canEdit) return null;') < sheets.indexOf('resolvePaidPackageScreen('));
   const pair = src(R + 'paired-assessor-actions.ts');
   assert.equal((pair.match(/if \(!assessmentCenterPreviewEnabled\(\)\) return \{ error: 'Arkusze są niedostępne\.' \};/g) ?? []).length, 2);
-  // The helper has no package or live-sales input at all.
-  assert.doesNotMatch(src('lib/assessment-center-preview.ts'), /SC19_|package|entitlement/i);
+  assert.equal((pair.match(/const refusal = await packageRefusal\(client, /g) ?? []).length, 2);
+  assert.ok(pair.indexOf("'Brak dostępu do przypisania asesorów.'") < pair.indexOf('const refusal = await packageRefusal(client, company.id)'));
+  assert.ok(pair.indexOf("'Brak dostępu do oceny.'") < pair.indexOf('const refusal = await packageRefusal(client, route.companyId)'));
 });
 
-test('SC-016e GAP: on production the competency test (WERYFIKACJA layer) cannot be issued, opened or reported', async () => {
-  for (const flags of [{}, ALL_FEATURE_FLAGS_ON]) {
+test('SC-016f: on production the competency test (WERYFIKACJA layer) follows the live flag', async () => {
+  // Flag OFF: closed on production as before, whatever the other flags.
+  for (const flags of [{}, { ...ALL_FEATURE_FLAGS_ON, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'false' }]) {
     const env = { ...PRODUCTION, ...flags };
     assert.equal(competencyReportEnabled(env), false, 'competency section of the candidate report');
     assert.equal(exerciseAiAutoAccessEnabled(env), false, 'automatic access for the shortlist');
@@ -121,47 +149,130 @@ test('SC-016e GAP: on production the competency test (WERYFIKACJA layer) cannot 
     assert.equal(page.status, 404, 'candidate test page');
     assert.equal(await page.text(), 'Zadanie niedostępne.');
   }
-  // On Preview with the flags: open.
+  // Flag ON: report section and the recruiter screens open (package checked per company); the
+  // automatic issue still needs EXERCISE_AI_ENABLED; the candidate page needs the broker switch.
+  const live = { ...PRODUCTION, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' };
+  assert.equal(competencyReportEnabled(live), true);
+  assert.equal(exerciseAiAutoAccessEnabled(live), false, 'no AI proposals without EXERCISE_AI_ENABLED');
+  assert.equal(exerciseAiAutoAccessEnabled({ ...live, EXERCISE_AI_ENABLED: 'true' }), true);
+  assert.equal((await withEnv(live, () => candidateTestPage(new Request('https://skillcheck.pl/zadanie-kompetencyjne')))).status, 404, 'broker off');
+  const open = await withEnv({ ...live, COMPETENCY_BROKER_ENABLED: 'true' }, () => candidateTestPage(new Request('https://skillcheck.pl/zadanie-kompetencyjne')));
+  assert.equal(open.status, 200, 'candidate page with the broker on');
+  assert.equal(open.headers.get('cache-control'), 'private, no-store');
+  // A token never travels in the query string: the page refuses any query (the token is in the fragment).
+  const withQuery = await withEnv({ ...live, COMPETENCY_BROKER_ENABLED: 'true' }, () => candidateTestPage(new Request('https://skillcheck.pl/zadanie-kompetencyjne?grant=abc')));
+  assert.equal(withQuery.status, 404);
+  // Automatic issue: on production the package is read first (no database issue call without it); Preview reads nothing.
+  const calls = [];
+  const client = rows => ({ rpc: async (name, args) => { calls.push([name, args]); return { data: rows, error: null }; } });
+  const company = '11111111-1111-4111-8111-111111111111';
+  assert.equal(await exerciseAiAutoAccessPackageState(client([]), company, live), 'missing');
+  assert.equal(await exerciseAiAutoAccessPackageState(client([{ code: 'package:WERYFIKACJA', available: 1, used: 0 }]), company, live), 'active');
+  assert.deepEqual(calls.map(([name, args]) => [name, args.target_company]), [['sc19_catalog_entitlements', company], ['sc19_catalog_entitlements', company]]);
+  calls.length = 0;
+  assert.equal(await exerciseAiAutoAccessPackageState(client([]), company, { ...PREVIEW, COMPETENCY_CANDIDATE_PREVIEW: 'true' }), 'active');
+  assert.deepEqual(calls, []);
+  // On Preview with the flags: open, unchanged.
   const preview = { ...PREVIEW, COMPETENCY_CANDIDATE_PREVIEW: 'true', COMPETENCY_BROKER_ENABLED: 'true', EXERCISE_AI_ENABLED: 'true' };
   assert.equal(competencyReportEnabled(preview), true);
   assert.equal(exerciseAiAutoAccessEnabled(preview), true);
   assert.equal((await withEnv(preview, () => candidateTestPage(new Request('https://x.vercel.app/zadanie-kompetencyjne')))).status, 200);
-  // Manual issue by the recruiter and the staff view: the same Preview-only inline condition.
-  assert.match(src(R + 'competency-actions.ts'),
-    /function enabled\(\)\{return process\.env\.COMPETENCY_CANDIDATE_PREVIEW==='true'&&\s*\(process\.env\.VERCEL_ENV==='preview'\|\|process\.env\.NODE_ENV==='development'\);\}/);
-  assert.match(src(R + 'competency-actions.ts'), /if\(!enabled\(\)\)return null;/);
-  assert.match(src(R + 'applications/[applicationId]/exercises/page.tsx'),
-    /const staffPreview = canEdit && process\.env\.COMPETENCY_CANDIDATE_PREVIEW === 'true' &&\s*\(process\.env\.VERCEL_ENV === 'preview' \|\| process\.env\.NODE_ENV === 'development'\);/);
-  // The only two callers of the issuing RPCs are behind those conditions.
-  assert.match(src(R + 'exercise-ai-auto-release-section.tsx'), /if \(current === true && exerciseAiAutoAccessEnabled\(\)\) \{/);
+  // Manual issue by the recruiter and the staff view: the shared helper, package after the access check.
+  const actions = src(R + 'competency-actions.ts');
+  assert.match(actions, /function mode\(\)\{return competencyScreensMode\(process\.env\);\}/);
+  assert.match(actions, /const current=mode\(\);if\(!current\)return null;/);
+  assert.ok(actions.indexOf('if(!context.canEdit)return null;') < actions.indexOf('await competencyScreenAccess(current,context.client,r.companyId)'));
+  assert.equal((actions.match(/if\('refusal' in context\)return \{error:context\.refusal\};/g) ?? []).length, 2, 'issue/rotate/revoke and review');
+  const exercises = src(R + 'applications/[applicationId]/exercises/page.tsx');
+  assert.match(exercises, /const mode = canEdit \? competencyScreensMode\(\) : null;/);
+  assert.match(exercises, /const staffPreview = canEdit && screen\.allowed;/);
+  assert.ok(exercises.indexOf('await loadBehaviorContext(route)') < exercises.indexOf('await competencyScreenAccess(mode, client, route.companyId)'));
+  // The automatic issue checks the package before calling the database in 'live' mode.
+  const auto = src(R + 'exercise-ai-auto-release-section.tsx');
+  assert.match(auto, /if \(current === true && exerciseAiAutoAccessEnabled\(\)\) \{/);
+  assert.ok(auto.indexOf('await exerciseAiAutoAccessPackageState(client, companyId)') < auto.indexOf("client.rpc('issue_exercise_ai_auto_access'"));
 });
 
-test('SC-016e: the two conditions exclude each other — live sale needs production, the screens need Preview', async () => {
-  // Every combination of the relevant switches on a production deployment.
+test('SC-016f: matrix production × live flag × package — usable exactly when sold AND paid', async () => {
+  const packages = {
+    none: [], preselekcja: [{ code: 'package:PRESELEKCJA', available: 1, used: 0 }],
+    weryfikacja: [{ code: 'package:WERYFIKACJA', available: 1, used: 0 }], ac: [{ code: 'package:ASSESSMENT_CENTER', available: 1, used: 0 }],
+    used_up: [{ code: 'package:ASSESSMENT_CENTER', available: 0, used: 1 }, { code: 'package:WERYFIKACJA', available: 0, used: 1 }],
+  };
   const names = Object.keys(ALL_FEATURE_FLAGS_ON);
   for (let mask = 0; mask < 1 << names.length; mask++) {
     const env = { ...PRODUCTION };
     names.forEach((n, i) => { if (mask & (1 << i)) env[n] = 'true'; });
+    const flagOn = env.SC19_LIVE_EXTENDED_PACKAGES_ENABLED === 'true';
     const sellsExtended = sc19StripeGate(env, 'https://skillcheck.pl').ok && liveExtendedPackagesEnabled(env);
-    const acUsable = await withEnv(env, () => assessmentCenterPreviewEnabled());
-    const testUsable = competencyReportEnabled(env) || exerciseAiAutoAccessEnabled(env);
-    assert.equal(acUsable, false, `AC usable, mask ${mask}`);
-    assert.equal(testUsable, false, `competency test usable, mask ${mask}`);
-    if (sellsExtended) assert.ok(!acUsable && !testUsable, 'paid but unusable');
+    assert.equal(sellsExtended, flagOn, `sold live, mask ${mask}`);
+    assert.equal(livePaidPackagesOnSale(env), flagOn);
+    for (const feature of ['assessment_center', 'competency_test']) {
+      const mode = paidPackageScreensMode(feature, env);
+      assert.equal(mode, flagOn ? 'live' : null, `${feature}, mask ${mask}`);
+      for (const [name, rows] of Object.entries(packages)) {
+        const state = feature === 'assessment_center' ? acPackageState(rows) : competencyPackageState(rows);
+        const paid = feature === 'assessment_center' ? name === 'ac' : name === 'ac' || name === 'weryfikacja';
+        assert.equal(paidPackageScreenAllowed(mode, state), flagOn && paid, `${feature} × ${name}, mask ${mask}`);
+      }
+      // Unknown package state on production fails closed.
+      assert.equal(paidPackageScreenAllowed(mode, 'unknown'), false);
+    }
+    // The env helpers used by the screens agree with the mode.
+    assert.equal(await withEnv(env, () => assessmentCenterPreviewEnabled()), flagOn);
+    assert.equal(competencyReportEnabled(env), flagOn);
+    // Candidate page: environment only (company unknown before the token exchange) + the broker switch.
+    const page = await withEnv(env, () => candidateTestPage(new Request('https://skillcheck.pl/zadanie-kompetencyjne')));
+    assert.equal(page.status, flagOn && env.COMPETENCY_BROKER_ENABLED === 'true' ? 200 : 404, `candidate page, mask ${mask}`);
   }
-  // And a live key is refused on Preview, so the reverse (usable but sold live) cannot happen either.
+  // A live key is still refused on Preview.
   const preview = sc19StripeGate({ ...PREVIEW, VERCEL_GIT_COMMIT_REF: 'integration', STRIPE_SECRET_KEY: PRODUCTION.STRIPE_SECRET_KEY,
     STRIPE_WEBHOOK_SECRET: PRODUCTION.STRIPE_WEBHOOK_SECRET, NEXT_PUBLIC_SUPABASE_URL: 'https://orbyscrupgnupifzlqxp.supabase.co' });
   assert.deepEqual([preview.ok, preview.reason], [false, 'stripe_mode']);
 });
 
-test('SC-016e: other copy does not follow the live flag (observations, not the main gap)', () => {
-  // Public offer section: always „w przygotowaniu — nie można jeszcze kupić”, no reference to the live flag.
+test('SC-016f: preview/dev unchanged; other environments never open on the live flag', () => {
+  for (const feature of ['assessment_center', 'competency_test']) {
+    const flag = feature === 'assessment_center' ? 'AC_PAIRED_SHEETS_PREVIEW' : 'COMPETENCY_CANDIDATE_PREVIEW';
+    assert.equal(paidPackageScreensMode(feature, { VERCEL_ENV: 'preview', [flag]: 'true' }), 'preview');
+    assert.equal(paidPackageScreensMode(feature, { NODE_ENV: 'development', [flag]: 'true' }), 'preview');
+    assert.equal(paidPackageScreensMode(feature, { VERCEL_ENV: 'preview' }), null);
+    // The live flag opens only a real production deployment, never Preview, dev or an unknown environment.
+    for (const env of [{ VERCEL_ENV: 'preview' }, { NODE_ENV: 'development' }, {}, { VERCEL_ENV: 'Production' }, { NODE_ENV: 'production' }]) {
+      assert.equal(paidPackageScreensEnabled(feature, { ...env, SC19_LIVE_EXTENDED_PACKAGES_ENABLED: 'true' }), false, JSON.stringify(env));
+    }
+    for (const value of ['1', 'TRUE', 'yes', ' true', '']) {
+      assert.equal(paidPackageScreensEnabled(feature, { VERCEL_ENV: 'production', SC19_LIVE_EXTENDED_PACKAGES_ENABLED: value }), false, value);
+    }
+    // Preview: the app never pre-checks the package (the database decides, as before).
+    assert.equal(paidPackageScreenAllowed('preview', null), true);
+    assert.equal(paidPackageScreenAllowed(null, 'active'), false);
+  }
+});
+
+test('SC-016f: the package is read only in live mode, after access; refusals are polite Polish text', async () => {
+  let reads = 0;
+  const load = state => async () => { reads++; return state; };
+  assert.deepEqual(await resolvePaidPackageScreen(null, load('active')), { allowed: false, state: null });
+  assert.deepEqual(await resolvePaidPackageScreen('preview', load('missing')), { allowed: true, state: null });
+  assert.equal(reads, 0, 'no package read outside live mode');
+  assert.deepEqual(await resolvePaidPackageScreen('live', load('active')), { allowed: true, state: 'active' });
+  assert.deepEqual(await resolvePaidPackageScreen('live', load('missing')), { allowed: false, state: 'missing' });
+  assert.deepEqual(await resolvePaidPackageScreen('live', async () => { throw new Error('rpc down'); }), { allowed: false, state: 'unknown' });
+  assert.equal(paidPackageRefusal('missing', AC_PACKAGE_MISSING_TEXT), AC_PACKAGE_MISSING_TEXT);
+  assert.equal(paidPackageRefusal('missing', COMPETENCY_PACKAGE_MISSING_TEXT), COMPETENCY_PACKAGE_MISSING_TEXT);
+  assert.equal(paidPackageRefusal('unknown', AC_PACKAGE_MISSING_TEXT), PAID_PACKAGE_CHECK_FAILED_TEXT);
+  assert.match(PAID_PACKAGE_CHECK_FAILED_TEXT, /^Nie udało się teraz sprawdzić pakietu firmy\./);
+});
+
+test('SC-016f: public comparison copy follows the live flag; Stripe product description is still a known gap', () => {
+  // Public offer section: „nie można jeszcze kupić” only while live sales are off.
   const comparison = src('app/components/marketing/package-comparison.tsx');
   assert.match(comparison, /Nie można ich jeszcze kupić/);
-  assert.doesNotMatch(comparison, /SC19_LIVE_EXTENDED_PACKAGES_ENABLED/);
-  // One-off Stripe setup: in live mode it labels both products „wkrótce” regardless of the flag; the
-  // checkout reuses that Price (lookup key), so a product created this way keeps that description.
+  assert.match(comparison, /extendedOnSale \? "Cena zatwierdzona · do kupienia w panelu firmy" : "Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić"/);
+  assert.match(src('app/components/marketing/home-page.tsx'), /extendedOnSale=\{livePaidPackagesOnSale\(\)\}/);
+  // KNOWN ISSUE (not in SC-016f: billing core goes to production only through a promotion): the one-off
+  // Stripe setup still labels both products „wkrótce” in live mode regardless of the flag.
   const ops = src('lib/billing-stripe-ops.ts');
   assert.match(ops, /code === 'PRESELEKCJA' \|\| !live \? \(STRIPE_CATALOG\[code\]\.available \? 'available' : 'wkrotce'\) : 'wkrotce'/);
   assert.doesNotMatch(ops, /SC19_LIVE_EXTENDED_PACKAGES_ENABLED/);

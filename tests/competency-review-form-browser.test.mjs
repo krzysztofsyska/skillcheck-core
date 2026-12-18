@@ -9,6 +9,8 @@ import ts from 'typescript';
 import * as staff from '../lib/competency-staff.ts';
 import * as evaluation from '../lib/competency-test.ts';
 import * as response from '../lib/competency-staff-response.ts';
+// SC-016f: competency-actions.ts reads the screen mode/package gate from this module (real module; Preview mode reads no package).
+import * as reportCompetency from '../lib/candidate-report-competency.ts';
 
 const require=createRequire(import.meta.url);
 const directory='../app/dashboard/[companyId]/recruitments/[recruitmentId]/';
@@ -57,7 +59,8 @@ for(const scenario of ['invalid quote','version conflict'])test('review preserve
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
-  '../../../../../lib/competency-staff-response':response
+  '../../../../../lib/competency-staff-response':response,
+  '../../../../../lib/candidate-report-competency':reportCompetency
  };
  const exports={};
  runInNewContext(compile('competency-actions.ts'),{exports,Error,URL,process:{env:{NODE_ENV:'development',COMPETENCY_CANDIDATE_PREVIEW:'true'}},

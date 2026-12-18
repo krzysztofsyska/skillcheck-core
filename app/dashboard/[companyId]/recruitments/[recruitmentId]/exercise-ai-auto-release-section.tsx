@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../../../lib/supabase/database.types';
 import { ExerciseAiAutoReleaseSwitch } from './exercise-ai-auto-release';
-import { COMPETENCY_PACKAGE_MISSING_TEXT, exerciseAiAutoAccessEnabled, parseExerciseAiAutoAccess } from '../../../../../lib/exercise-ai-auto-access';
+import { COMPETENCY_PACKAGE_MISSING_TEXT, exerciseAiAutoAccessEnabled, exerciseAiAutoAccessPackageState, parseExerciseAiAutoAccess } from '../../../../../lib/exercise-ai-auto-access';
 import type { ExerciseAiAutoAccess as AutoAccess } from '../../../../../lib/exercise-ai-auto-access';
 
 type Props = { client: SupabaseClient<Database>; companyId: string; recruitmentId: string; canEdit: boolean; editable: boolean };
@@ -16,9 +16,15 @@ export async function ExerciseAiAutoReleaseSection({ client, companyId, recruitm
   // z krótkiej listy (bez kliknięcia, idempotentnie) i zwraca listę. Niczego nie wysyła kandydatom.
   let access: AutoAccess | 'package_required' | null | undefined;
   if (current === true && exerciseAiAutoAccessEnabled()) {
-    const result = await client.rpc('issue_exercise_ai_auto_access', { target_company: companyId, target_recruitment: recruitmentId });
-    // R7 SC-019b: bez pakietu WERYFIKACJA / ASSESSMENT CENTER baza nie wydaje nowego dostępu (PT402).
-    access = result.error?.code === 'PT402' ? 'package_required' : result.error ? null : parseExerciseAiAutoAccess(result.data);
+    // SC-016f: na produkcji (sprzedaż na żywo) bez potwierdzonego pakietu nie wołamy bazy (ona i tak odmawia PT402).
+    const state = await exerciseAiAutoAccessPackageState(client, companyId);
+    if (state === 'missing') access = 'package_required';
+    else if (state !== 'active') access = null;
+    else {
+      const result = await client.rpc('issue_exercise_ai_auto_access', { target_company: companyId, target_recruitment: recruitmentId });
+      // R7 SC-019b: bez pakietu WERYFIKACJA / ASSESSMENT CENTER baza nie wydaje nowego dostępu (PT402).
+      access = result.error?.code === 'PT402' ? 'package_required' : result.error ? null : parseExerciseAiAutoAccess(result.data);
+    }
   }
   return <>
     <ExerciseAiAutoReleaseSwitch companyId={companyId} recruitmentId={recruitmentId} current={current} editable={editable}/>

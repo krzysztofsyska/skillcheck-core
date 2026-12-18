@@ -3,6 +3,10 @@
 // sprawdzamy kształt odpowiedzi. Nic nie jest wysyłane kandydatom, sekret linku nie przychodzi.
 // R7 SC-019b: tekst pokazywany, gdy baza odmawia nowego dostępu bez pakietu (PT402).
 export { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from './supabase/database.types';
+import { paidPackageScreensEnabled, paidPackageScreensMode } from './paid-package-screens.ts';
+import { loadCompetencyPackageState } from './candidate-report-competency.ts';
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -13,10 +17,28 @@ export type ExerciseAiAutoAccessRow = {
 /** `access` to najwyżej 200 najnowszych; `total` to liczba wszystkich, `truncated` mówi, że lista jest ucięta. */
 export type ExerciseAiAutoAccess = { autoRelease: boolean; issued: number; access: ExerciseAiAutoAccessRow[]; total: number; truncated: boolean };
 
-/** Ten sam warunek co wydawanie i rotacja dostępu w competency-actions.ts: test kandydata działa tylko w Preview/dev. */
+/**
+ * Ten sam warunek co wydawanie i rotacja dostępu w competency-actions.ts: Preview/dev z
+ * COMPETENCY_CANDIDATE_PREVIEW albo produkcja z włączoną sprzedażą pakietów rozszerzonych (SC-016f;
+ * wtedy wywołujący sprawdza też pakiet). Propozycje AI nadal wymagają EXERCISE_AI_ENABLED.
+ */
 export function exerciseAiAutoAccessEnabled(env: Record<string, string | undefined> = process.env) {
-  return env.EXERCISE_AI_ENABLED === 'true' && env.COMPETENCY_CANDIDATE_PREVIEW === 'true' &&
-    (env.VERCEL_ENV === 'preview' || env.NODE_ENV === 'development');
+  return env.EXERCISE_AI_ENABLED === 'true' && paidPackageScreensEnabled('competency_test', env);
+}
+
+/** SC-016f: na produkcji automatyczne wydanie wymaga potwierdzonego pakietu przed wywołaniem bazy. */
+export function exerciseAiAutoAccessPackageRequired(env: Record<string, string | undefined> = process.env) {
+  return paidPackageScreensMode('competency_test', env) === 'live';
+}
+
+/**
+ * SC-016f: stan pakietu przed automatycznym wydaniem. Poza produkcją 'active' bez odczytu (jak dotąd
+ * decyduje baza, PT402); na produkcji odczyt pakietu firmy. Wołać po sprawdzeniu roli w firmie.
+ */
+export async function exerciseAiAutoAccessPackageState(
+  client: SupabaseClient<Database>, companyId: string, env: Record<string, string | undefined> = process.env,
+): Promise<'active' | 'missing' | 'unknown'> {
+  return exerciseAiAutoAccessPackageRequired(env) ? loadCompetencyPackageState(client, companyId) : 'active';
 }
 
 /** Zwraca null przy każdym nieoczekiwanym kształcie (fail closed: nic nie pokazujemy jako wydane). */
