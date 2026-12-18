@@ -16,8 +16,9 @@ import { prepareScreening } from '../lib/screening.ts';
 import { buildInterviewGaps } from '../lib/interview-gaps.ts';
 import {
   loadCompetencyReportSection, competencyReportEnabled, competencyReviewerLabel,
-  competencySectionMessages, COMPETENCY_REPORT_LIMIT,
+  competencySectionMessages, COMPETENCY_REPORT_LIMIT, competencyEmptyMessage, competencyPackageState,
 } from '../lib/candidate-report-competency.ts';
+import { COMPETENCY_PACKAGE_MISSING_TEXT } from '../lib/competency-package.ts';
 
 const position = {
   tasks: ['Dostarczanie przesyłek', 'Rozliczanie tras'],
@@ -840,7 +841,7 @@ const reviewRow = (overrides = {}) => ({
 });
 const responseBase = () => ({ attemptId, workSample, definitionId, companyId: cRoute.companyId,
   applicationId: cRoute.applicationId, recruitmentId: cRoute.recruitmentId });
-function competencyClient({ attempts, response, entry, listError = null, responseError = null } = {}) {
+function competencyClient({ attempts, response, entry, entitlements, listError = null, responseError = null } = {}) {
   const calls = [];
   const rpc = async (name, args) => {
     calls.push([name, args]);
@@ -848,6 +849,7 @@ function competencyClient({ attempts, response, entry, listError = null, respons
       : { data: attempts ?? [{ id: attemptId, state: 'submitted', version: 2 }], error: null };
     if (name === 'read_competency_test_response') return responseError ? { data: null, error: responseError }
       : { data: response ?? { ...responseBase(), reviews: [reviewRow()] }, error: null };
+    if (name === 'sc19_catalog_entitlements' && entitlements !== undefined) return { data: entitlements, error: null };
     throw new Error('unexpected rpc ' + name);
   };
   const from = table => {
@@ -921,6 +923,31 @@ test('R2-B: najnowsza wersja oceny wygrywa, etykieta roli bez danych osobowych',
   assert.equal(section.tests[0].review.reviewer, 'Właściciel konta firmy');
   assert.deepEqual(section.tests[0].review.criteria.map(c => c.ratingLabel), ['Powyżej wymagań', 'Poniżej wymagań']);
   assert.equal(competencyReviewerLabel(ownerId, { userId: ownerId, ownerId, canEdit: true }), 'Ty (właściciel konta firmy)');
+});
+
+test('SC-015b: pusta sekcja w firmie bez pakietu pokazuje tekst o pakiecie (ten sam co przy odmowie)', async () => {
+  const pkg = ent => [{ code: 'package:' + ent, available: 1, used: 0 }];
+  // Bez WERYFIKACJI i AC: zdanie o pakiecie zamiast „nie ma jeszcze testu".
+  const free = competencyClient({ attempts: [], entitlements: [{ code: 'package:PRESELEKCJA', available: 3, used: 0 }] });
+  const missing = await loadCompetencyReportSection(free.client, cRoute, recruiter, true);
+  assert.deepEqual(missing, { kind: 'empty', message: COMPETENCY_PACKAGE_MISSING_TEXT });
+  assert.equal(COMPETENCY_PACKAGE_MISSING_TEXT, 'Test kompetencji jest dostępny w pakiecie WERYFIKACJA lub ASSESSMENT CENTER.');
+  assert.deepEqual(free.calls.at(-1), ['sc19_catalog_entitlements', { target_company: cRoute.companyId }]);
+  // Z pakietem WERYFIKACJA albo AC (lub z wyczerpanym pakietem) — dotychczasowy tekst.
+  for (const rows of [pkg('WERYFIKACJA'), pkg('ASSESSMENT_CENTER'), [{ code: 'package:WERYFIKACJA', available: 0, used: 1 }]]) {
+    const has = await loadCompetencyReportSection(competencyClient({ attempts: [], entitlements: rows }).client, cRoute, recruiter, true);
+    assert.equal(has.message, rows[0].available > 0 ? competencySectionMessages.empty : COMPETENCY_PACKAGE_MISSING_TEXT);
+  }
+  // Nieczytelny stan pakietu albo błąd RPC: zostaje stary komunikat, raport nie pada.
+  const unknown = await loadCompetencyReportSection(competencyClient({ attempts: [] }).client, cRoute, recruiter, true);
+  assert.deepEqual(unknown, { kind: 'empty', message: competencySectionMessages.empty });
+  const badShape = await loadCompetencyReportSection(competencyClient({ attempts: [], entitlements: { x: 1 } }).client, cRoute, recruiter, true);
+  assert.deepEqual(badShape, { kind: 'empty', message: competencySectionMessages.empty });
+  assert.equal(competencyPackageState([{ code: 'package:WERYFIKACJA', available: 2, used: 0 }]), 'active');
+  assert.equal(competencyPackageState([{ code: 'skill_test', available: 2, used: 0 }]), 'missing');
+  assert.equal(competencyPackageState(null), 'unknown');
+  assert.equal(competencyEmptyMessage('missing'), COMPETENCY_PACKAGE_MISSING_TEXT);
+  assert.equal(competencyEmptyMessage('unknown'), competencySectionMessages.empty);
 });
 
 test('R2-B: brak testu, test w trakcie i odpowiedź bez oceny mają neutralne stany', async () => {
