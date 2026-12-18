@@ -265,15 +265,15 @@ test('SC-016f: the package is read only in live mode, after access; refusals are
   assert.match(PAID_PACKAGE_CHECK_FAILED_TEXT, /^Nie udało się teraz sprawdzić pakietu firmy\./);
 });
 
-test('SC-016f: public comparison copy follows the live flag; Stripe product description is still a known gap', () => {
+test('SC-016f: public comparison copy follows the live flag; SC-019d: Stripe product description uses the same rule', () => {
   // Public offer section: „nie można jeszcze kupić” only while live sales are off.
   const comparison = src('app/components/marketing/package-comparison.tsx');
   assert.match(comparison, /Nie można ich jeszcze kupić/);
   assert.match(comparison, /extendedOnSale \? "Cena zatwierdzona · do kupienia w panelu firmy" : "Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić"/);
   assert.match(src('app/components/marketing/home-page.tsx'), /extendedOnSale=\{livePaidPackagesOnSale\(\)\}/);
-  // KNOWN ISSUE (not in SC-016f: billing core goes to production only through a promotion): the one-off
-  // Stripe setup still labels both products „wkrótce” in live mode regardless of the flag.
+  // SC-019d (#671): the one-off Stripe setup labels both products by the same single rule
+  // (behaviour tested in tests/sc19-stripe-live.test.mjs); no second definition of the condition.
   const ops = src('lib/billing-stripe-ops.ts');
-  assert.match(ops, /code === 'PRESELEKCJA' \|\| !live \? \(STRIPE_CATALOG\[code\]\.available \? 'available' : 'wkrotce'\) : 'wkrotce'/);
+  assert.match(ops, /const onSale = livePaidPackagesOnSale\(env\);/);
   assert.doesNotMatch(ops, /SC19_LIVE_EXTENDED_PACKAGES_ENABLED/);
 });
