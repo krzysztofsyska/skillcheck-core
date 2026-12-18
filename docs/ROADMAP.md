@@ -94,6 +94,8 @@ Stan 18.12.2026 (SC-015a): przykładowe raporty FREE i WERYFIKACJA z Preview (PD
 fikcyjne, bez nowej analizy AI) są gotowe do akceptacji właściciela — `docs/checks/r2-sample-reports-2026-12-18.md`,
 pliki w `docs/checks/sample-reports-r2-2026-12-18/` (PR #658). Uwaga do decyzji: raport FREE pokazuje pustą
 sekcję testu kompetencji zamiast informacji o pakiecie (U1 w tym pliku).
+SC-015b naprawia U1: firma bez pakietu WERYFIKACJA lub ASSESSMENT CENTER widzi w sekcji testu kompetencji zdanie
+o pakiecie zamiast „Kandydat nie ma jeszcze testu kompetencji” (PR #TBD).
 
 | Krok | Status | Dowód |
 |---|---|---|
