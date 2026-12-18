@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '../../../lib/supabase/server';
+import { salesOperator } from '../sales/access';
 import { aiCostError, parseFxForm, parseOtherCostForm, type AiCostNotice } from '../../../lib/ai-cost-dashboard';
 
 const back = (form: FormData) => {
@@ -21,9 +21,7 @@ const done = (status: AiCostNotice, query: string): never => {
 // Each RPC re-checks the current operator allowlist (including revocation) and every value.
 async function rpc(name: 'sc021_operator_add_fx_rate' | 'sc021_operator_add_other_cost', args: Record<string, unknown>,
   success: AiCostNotice, query: string) {
-  const client = await createClient();
-  const { data: { user }, error: authError } = await client.auth.getUser();
-  if (authError || !user) redirect('/login');
+  const client = await salesOperator();
   const { error } = await client.rpc(name, args as never);
   if (error?.code === '42501') notFound();
   done(error ? aiCostError(error) : success, query);

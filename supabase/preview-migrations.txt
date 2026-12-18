@@ -150,3 +150,4 @@
 20261127160000_r3_ac_pair_package_gate.sql
 # R7 SC-019b (#638): a NEW competency test access (manual create_competency_test_grant and automatic issue_exercise_ai_auto_access, both through sc19_commerce.consume_skill_test) needs a paid WERYFIKACJA or ASSESSMENT CENTER package (PT402); existing grants and attempts unchanged, no test limit. Function body only, owner-only grants kept, erasure signature unchanged, no order, grant, price or payment change, nothing sent, test data only.
 20261127170000_r7_competency_test_package_gate.sql
+20261209095327_core_operator_mfa_database_gate.sql

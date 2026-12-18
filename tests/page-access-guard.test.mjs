@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 
 // Every protected page must call an access guard, either directly or through a
 // relative-imported helper whose exported function itself calls one.
-const guard = /\b(?:companyAccess|salesOperator|pricingOwner)\s*\(|\bauth\.getUser\s*\(/;
+const guard = /\b(?:companyAccess|salesOperator|pricingOwner|activeOperator)\s*\(|\bauth\.getUser\s*\(/;
 
 function pages(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
