@@ -13,6 +13,13 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 18.12.2026
+
+**Ćwiczenia praktyczne i obserwacje bez bramki pakietu (SC-016h, PR #678).** Czat, 17:24. Pytanie
+czatu: „czy ćwiczenia praktyczne i obserwacje mają działać tylko w płatnym pakiecie Assessment
+Center? Rekomenduję NIE na teraz, bo to, za co klient płaci (test kompetencji i sesja Assessment
+Center), już wymaga pakietu.” Odpowiedź właściciela: „Nie”.
+
 ## 29.11.2026
 
 **Nocna próba odtworzenia kopii na maszynie GitHuba (issue

@@ -107,6 +107,10 @@ jest (część PRESELEKCJI/FREE, tak mówi cennik w „Co działa dziś naprawd�
 sesja AC, czyli to, co klient kupuje, są już za pakietem. Zamknięcie tego wymagałoby migracji L3 i
 zmieniłoby zakres darmowego pakietu.
 
+**Odpowiedź właściciela (18.12.2026, 17:24): „Nie”** (cytat w `docs/DECYZJE.md`). Ćwiczenia i obserwacje
+zostają bez bramki pakietu; poprawka SC-016i nie jest wykonywana. Asercje OPEN-DECISION w teście opisują
+teraz zachowanie zgodne z decyzją.
+
 ## Nie sprawdzano (NOT RUN)
 
 - Testy bazy (`exercise-database`, `exercise-observation-database`) — NOT RUN lokalnie, brak PostgreSQL; CI.
