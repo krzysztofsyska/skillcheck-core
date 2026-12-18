@@ -33,11 +33,13 @@ inaczej niż #590, zgodnie z przejrzanym kontraktem; **LUKA** — brak.
 | 11 | Czy po zwrocie zabierać pakiet — nie tutaj | SPEŁNIONE (poza zakresem) | zwrot nie zmienia pakietu ani puli CV; operator koryguje ręcznie (znany punkt z PR #591 i #664) | baza: „R7 live: …” i „R7 SC-019c: …” (CV nie zabrane) |
 | 12 | Bezpieczeństwo: tylko istniejące zmienne `FAKTUROWNIA_*`, podpis webhooka sprawdzany | SPEŁNIONE | `stripeInvoiceClient` (`:311-313`); podpis przed jakimkolwiek odczytem (`lib/sc19-stripe-provider.ts:424-425`) | „webhook charge.refunded: signed…” (zły podpis → nic nie czytane) |
 
-## Aktualizacja: luka zamknięta przez SC-019f (decyzja właściciela 18.12.2026)
+## Aktualizacja: kod SC-019f zamykający lukę (czeka na decyzję właściciela)
 
-Właściciel odpowiedział „Tak” na oba pytania poniżej (czat, 18.12.2026, 19:38, `docs/DECYZJE.md`).
+Kod jest gotowy, ale decyzja właściciela w dwóch pytaniach z audytu (korekta dopiero po udanym
+zwrocie; przy zwrocie bez faktury najpierw faktura) nie ma jeszcze weryfikowalnego zapisu w
+`docs/DECYZJE.md`. PR #680 nie jest scalany, dopóki właściciel nie odpowie TAK na oba pytania.
 
-- Warunek 4 — **luka zamknięta w SC-019f** (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
+- Warunek 4 — **luka zamykana przez SC-019f** (po decyzji właściciela) (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
   stos na PR #679). Korekta powstaje tylko na zwroty, które Stripe podaje jako `succeeded`. Kwota
   korekty to suma udanych zwrotów płatności, odczytana z API Stripe (`GET /v1/refunds`, wszystkie
   strony), nie z treści zdarzenia i nie z cennika. Zwroty oczekujące, nieudane i anulowane się nie
@@ -47,8 +49,8 @@ Właściciel odpowiedział „Tak” na oba pytania poniżej (czat, 18.12.2026, 
   (`lib/billing-stripe-ops.ts`, `STRIPE_WEBHOOK_EVENTS`), a sprawdzenie stanu pokazuje brakujące
   zdarzenia istniejącego endpointu (`webhookMissingEvents`). Testy: „SC-019f: …” w
   `tests/sc19-stripe-live.test.mjs` (zastąpiły `test.todo`).
-- Warunek 7 — zostaje obecna zasada (najpierw faktura VAT, potem korekta), zgodnie z odpowiedzią na
-  pytanie 2.
+- Warunek 7 — kod zostawia obecną zasadę (najpierw faktura VAT, potem korekta); to pytanie 2 do
+  właściciela.
 - Do zrobienia poza kodem: dopisanie `refund.updated` do istniejącego endpointu webhooka na żywo
   w Stripe — działanie zewnętrzne, czeka na właściciela. Do tego czasu zwrot, który najpierw
   czeka, a udaje się później, dostanie korektę dopiero przy kolejnym `charge.refunded` tej płatności.

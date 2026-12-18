@@ -15,15 +15,6 @@
 
 ## 18.12.2026
 
-**Korekta dopiero po udanym zwrocie; przy zwrocie bez faktury najpierw faktura (R7 SC-019f, issue
-[#590](https://github.com/krzysztofsyska/skillcheck-core/issues/590)).** Czat, 19:38. Pytania czatu
-w jednej wiadomości:
-1. „Czy korekta ma powstawać dopiero po potwierdzeniu zwrotu przez Stripe? Polecam TAK, bo przy
-   nieudanym zwrocie korektę trzeba by cofać ręcznie. Ta zmiana to osobne zadanie.”
-2. „Czy przy zwrocie bez faktury zostaje obecna zasada: najpierw faktura, potem korekta? Polecam TAK.”
-
-Odpowiedź właściciela: „Tak”.
-
 **Ćwiczenia praktyczne i obserwacje bez bramki pakietu (SC-016h, PR #678).** Czat, 17:24. Pytanie
 czatu: „czy ćwiczenia praktyczne i obserwacje mają działać tylko w płatnym pakiecie Assessment
 Center? Rekomenduję NIE na teraz, bo to, za co klient płaci (test kompetencji i sesja Assessment
