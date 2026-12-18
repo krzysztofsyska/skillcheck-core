@@ -9,7 +9,7 @@ import styles from "./cv-pool-slider.module.css";
  * Granice, krok i ceny przychodzą z katalogu przez `pkg`; cena jest przeliczana
  * z katalogu przy każdej zmianie, a pole formularza nigdy jej nie ustala.
  */
-export function CvPoolSlider({ pkg }: { pkg: SliderPackage }) {
+export function CvPoolSlider({ pkg, extendedOnSale = false }: { pkg: SliderPackage; extendedOnSale?: boolean }) {
   const id = useId();
   const [value, setValue] = useState(pkg.min);
   const [draft, setDraft] = useState(String(pkg.min));
@@ -26,7 +26,9 @@ export function CvPoolSlider({ pkg }: { pkg: SliderPackage }) {
 
   return <div className={styles.box}>
     <h3>{pkg.name}</h3>
-    {!pkg.sellable && <p className={styles.unavailable}>Nie można jeszcze kupić. Cena orientacyjna.</p>}
+    {!pkg.sellable && <p className={styles.unavailable}>{extendedOnSale && pkg.code !== "PRESELEKCJA"
+      ? "Cena z aktualnego cennika. Zakres i dostępność pakietu zobaczysz przed zakupem, po zalogowaniu w panelu firmy."
+      : "Nie można jeszcze kupić. Cena orientacyjna."}</p>}
     {pkg.adjustable
       ? <>
         <label htmlFor={`${id}-range`}>Liczba CV: {view.value}</label>

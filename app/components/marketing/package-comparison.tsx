@@ -18,8 +18,9 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
     prices ? grossLabel(name === "WERYFIKACJA" ? prices.WERYFIKACJA : prices.ASSESSMENT_CENTER) : fallback;
   // The terms text quotes the static amount ("nie jest wliczone w 1 499 zł"); with the catalog on, quote the catalog amount.
   const futureResult = (stage: (typeof futureOffers)[number]) => {
-    if (!prices || stage.name !== "ASSESSMENT CENTER") return stage.result;
-    return substituteQuotedPrice(stage.result, stage.price, prices.ASSESSMENT_CENTER);
+    const text = extendedOnSale ? stage.resultLive : stage.result;
+    if (!prices || stage.name !== "ASSESSMENT CENTER") return text;
+    return substituteQuotedPrice(text, stage.price, prices.ASSESSMENT_CENTER);
   };
   // WERYFIKACJA and ASSESSMENT CENTER are visible on the public offer by default; hidden only by PUBLIC_FUTURE_OFFERS_ENABLED=false
   // (owner decisions 2026-11-10 and 2026-11-16, ROADMAP R4). Their copy stays in future-offers.ts and below.
@@ -70,7 +71,7 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
       : <p>WERYFIKACJA i ASSESSMENT CENTER są w przygotowaniu. Poniżej przedstawiamy planowany zakres, nie dostępne dziś funkcje pakietów. Nie można ich jeszcze kupić; nie podajemy terminu uruchomienia. Ostateczne warunki będą dostępne przed zakupem.</p>}
     <p>Zacznij od dostępnej PRESELEKCJI. Gdy potrzebujesz głębszej oceny, zobacz, co przygotowujemy dla Twojego zespołu.</p>
   </div>
-  <FutureOfferPreview />
+  <FutureOfferPreview extendedOnSale={extendedOnSale} />
   <div className={styles.futureGrid}>{futureOffers.map(stage=><article key={stage.name} className={styles.futureCard}>
     <p className={`${styles.status} ${styles.statusPlanned}`}>{extendedOnSale ? "Cena zatwierdzona · do kupienia w panelu firmy" : "Cena zatwierdzona · w przygotowaniu — nie można jeszcze kupić"}</p>
     <h3>{stage.name}</h3><p className={styles.planTitle}>{stage.outcome}</p>
@@ -78,7 +79,7 @@ export function PackageComparison({ sizes, catalogEnabled = false, futureOffersE
     <h4>{extendedOnSale ? "Co obejmuje cena?" : "Co planujemy w tej cenie?"}</h4>
     <ul>{stage.features.map(feature=><li key={feature}>{feature}</li>)}</ul>
     <h4>Kto wykonuje pracę?</h4>
-    <p><strong>SkillCheck: </strong>{stage.system}</p>
+    <p><strong>SkillCheck: </strong>{extendedOnSale ? stage.systemLive : stage.system}</p>
     <p><strong>Twój zespół: </strong>{stage.client}</p>
     <p><strong>Czas uczestnika: </strong>{stage.effort}</p>
     {stage.exercises.length > 0 && <><h4>Ćwiczenia w pakiecie</h4><ol>{stage.exercises.map(exercise=><li key={exercise}>{exercise}</li>)}</ol></>}
