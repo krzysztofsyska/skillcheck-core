@@ -21,7 +21,7 @@ import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
 import { catalogEntitlements, catalogRpc } from './sc19-catalog-orders.ts';
-import { paidPackageScreensEnabled, paidPackageScreensMode } from './paid-package-screens.ts';
+import { paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
 
 type Route = { companyId: string; recruitmentId: string; applicationId: string };
 /** Kto czyta raport: potrzebne tylko do etykiety „kto ocenił" i do uprawnień. */
@@ -101,6 +101,22 @@ export async function loadCompetencyPackageState(client: SupabaseClient<Database
  */
 export function competencyReportEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return paidPackageScreensEnabled('competency_test', env);
+}
+
+/** SC-016f: tryb ekranów testu kompetencji ('preview' | 'live' | null), wspólny dla akcji i widoku rekrutera. */
+export function competencyScreensMode(env: Record<string, string | undefined> = process.env): PaidPackageScreensMode {
+  return paidPackageScreensMode('competency_test', env);
+}
+
+/**
+ * SC-016f: czy ekran testu kompetencji wolno pokazać tej firmie. Wołać PO sprawdzeniu dostępu do firmy.
+ * Preview: bez odczytu pakietu (decyduje baza); produkcja: wymagany pakiet WERYFIKACJA lub AC.
+ */
+export async function competencyScreenAccess(
+  mode: PaidPackageScreensMode, client: SupabaseClient<Database>, companyId: string,
+): Promise<{ allowed: boolean; refusal: string | null }> {
+  const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, companyId));
+  return { allowed: screen.allowed, refusal: mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null };
 }
 
 /** SC-016f: na produkcji sekcja wymaga opłaconego pakietu WERYFIKACJA lub ASSESSMENT CENTER. */

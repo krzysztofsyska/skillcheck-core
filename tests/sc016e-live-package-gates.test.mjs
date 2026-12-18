@@ -179,14 +179,14 @@ test('SC-016f: on production the competency test (WERYFIKACJA layer) follows the
   assert.equal((await withEnv(preview, () => candidateTestPage(new Request('https://x.vercel.app/zadanie-kompetencyjne')))).status, 200);
   // Manual issue by the recruiter and the staff view: the shared helper, package after the access check.
   const actions = src(R + 'competency-actions.ts');
-  assert.match(actions, /function mode\(\)\{return paidPackageScreensMode\('competency_test'\);\}/);
+  assert.match(actions, /function mode\(\)\{return competencyScreensMode\(process\.env\);\}/);
   assert.match(actions, /const current=mode\(\);if\(!current\)return null;/);
-  assert.ok(actions.indexOf('if(!context.canEdit)return null;') < actions.indexOf('resolvePaidPackageScreen(current,()=>loadCompetencyPackageState(context.client,r.companyId))'));
+  assert.ok(actions.indexOf('if(!context.canEdit)return null;') < actions.indexOf('await competencyScreenAccess(current,context.client,r.companyId)'));
   assert.equal((actions.match(/if\('refusal' in context\)return \{error:context\.refusal\};/g) ?? []).length, 2, 'issue/rotate/revoke and review');
   const exercises = src(R + 'applications/[applicationId]/exercises/page.tsx');
-  assert.match(exercises, /const mode = canEdit \? paidPackageScreensMode\('competency_test'\) : null;/);
+  assert.match(exercises, /const mode = canEdit \? competencyScreensMode\(\) : null;/);
   assert.match(exercises, /const staffPreview = canEdit && screen\.allowed;/);
-  assert.ok(exercises.indexOf('await loadBehaviorContext(route)') < exercises.indexOf('resolvePaidPackageScreen('));
+  assert.ok(exercises.indexOf('await loadBehaviorContext(route)') < exercises.indexOf('await competencyScreenAccess(mode, client, route.companyId)'));
   // The automatic issue checks the package before calling the database in 'live' mode.
   const auto = src(R + 'exercise-ai-auto-release-section.tsx');
   assert.match(auto, /if \(current === true && exerciseAiAutoAccessEnabled\(\)\) \{/);

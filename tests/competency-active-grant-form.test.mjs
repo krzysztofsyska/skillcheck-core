@@ -11,6 +11,8 @@ import {activeBoot} from './helpers/competency-active-fixture.mjs';
 import * as staff from '../lib/competency-staff.ts';
 import * as evaluation from '../lib/competency-test.ts';
 import * as response from '../lib/competency-staff-response.ts';
+// SC-016f: competency-actions.ts reads the screen mode/package gate from this module (real module; Preview mode reads no package).
+import * as reportCompetency from '../lib/candidate-report-competency.ts';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const {act,create}=TestRenderer;
@@ -46,7 +48,8 @@ test('C3 mounted grant form rotates consecutively and retries an uncertain recei
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
-  '../../../../../lib/competency-staff-response':response
+  '../../../../../lib/competency-staff-response':response,
+  '../../../../../lib/candidate-report-competency':reportCompetency
  });
  let actionFinished;
  // Observe the actual reducer's promise while retaining React's real hook and

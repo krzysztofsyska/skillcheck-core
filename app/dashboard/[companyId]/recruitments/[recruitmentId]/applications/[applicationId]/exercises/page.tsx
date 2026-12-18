@@ -9,18 +9,16 @@ import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-defi
 import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-forms';
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
 import {CandidateIndividualQuestions} from '../../../candidate-individual-questions';
-import {loadCompetencyPackageState} from '../../../../../../../../lib/candidate-report-competency';
-import {COMPETENCY_PACKAGE_MISSING_TEXT} from '../../../../../../../../lib/competency-package';
-import {paidPackageRefusal,paidPackageScreensMode,resolvePaidPackageScreen} from '../../../../../../../../lib/paid-package-screens';
+import {competencyScreenAccess,competencyScreensMode} from '../../../../../../../../lib/candidate-report-competency';
 export default async function ExerciseChoices({params,searchParams}:{params:Promise<BehaviorRoute>;searchParams:Promise<{after?:string; attempt?:string}>}){
   const route=await params,{after,attempt}=await searchParams;
   const {client,candidate,canEdit}=await loadBehaviorContext(route);
   // SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before), or production with live sales on
   // AND a paid WERYFIKACJA / ASSESSMENT CENTER package (read only after the access check above).
-  const mode = canEdit ? paidPackageScreensMode('competency_test') : null;
-  const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, route.companyId));
+  const mode = canEdit ? competencyScreensMode() : null;
+  const screen = await competencyScreenAccess(mode, client, route.companyId);
   const staffPreview = canEdit && screen.allowed;
-  const packageRefusal = mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null;
+  const packageRefusal = screen.refusal;
   if (attempt && (!staffPreview || !exerciseUuid.test(attempt))) notFound();
   // Both RPCs lock the same application. Keep separate requests sequential.
   const attempts=staffPreview?await client.rpc('list_competency_test_attempts',{target:route.applicationId}):null;
