@@ -81,6 +81,12 @@ async function startStub(t) {
       if (name === 'ac_session_find') return res.end(JSON.stringify(ids.session));
       if (name === 'ac_session_read') return res.end(JSON.stringify(payload));
       if (name === 'ac_session_record_entry') { calls.push({ user: who.id, ...args }); return recordEntry(args, res); }
+      // R3 SC-016m (O1): the reconciliation writes, refused like the SQL does when the session is not open.
+      if (name === 'ac_record_reconciliation' || name === 'ac_confirm_reconciliation') {
+        calls.push({ user: who.id, rpc: name, ...args });
+        if (payload.session.status !== 'open') return reject(res, '42501', 'Session is not open');
+        return res.end(name === 'ac_record_reconciliation' ? JSON.stringify(uuid(96)) : 'null');
+      }
       res.statusCode = 404; return res.end(JSON.stringify({ code: 'PGRST202', message: 'unknown rpc' }));
     }
     let rows = [...(data[name] ?? [])];
@@ -123,6 +129,7 @@ const attr = (tag, name) => { const match = tag.match(new RegExp(`\\s${name}="([
 // A finalist-1 / stage-1 section, or the finalist-1 expert block, of the rendered page.
 const finalistOne = html => { const start = html.indexOf('Anna Finalistka</h3>'); assert.ok(start > 0, 'finalist 1 rendered'); return html.slice(start, html.indexOf('</article>', start)); };
 const stageOne = html => { const part = finalistOne(html); const start = part.indexOf(`<h5>${stageTitle}</h5>`, part.indexOf('Etapy: arkusze')); assert.ok(start > 0, 'stage 1 rendered'); return part.slice(start, part.indexOf('</section>', start)); };
+const stageThree = html => { const part = finalistOne(html); const title = `<h5>${hrbpCaseTemplate.stages[2].title}</h5>`; const start = part.indexOf(title, part.indexOf('Etapy: arkusze')); assert.ok(start > 0, 'stage 3 rendered'); return part.slice(start, part.indexOf('</section>', start)); };
 const expertBlock = html => { const part = finalistOne(html); return part.slice(part.indexOf('Konsultacja eksperta')); };
 const forms = part => [...part.matchAll(/<form[\s\S]*?<\/form>/g)].map(match => {
   const form = match[0];
@@ -267,5 +274,42 @@ test('R3 #276 HTTP: second attempt and expert note written through the real form
     assert.equal(calls.length, 2);
     assert.doesNotMatch((await get(ids.owner)).html, /PoZamknieciu/);
     assert.deepEqual(payload.finalists[0].expertNotes, []);
+  });
+
+  // R3 SC-016m (O1 from docs/checks/r3-preview-second-attempt-2026-12-19.md): the reconciliation
+  // and the answer to it follow the session status like every other write form.
+  await t.test('O1: a closed session hides the reconciliation and answer forms, says why, and a replayed save is still refused', async () => {
+    reset();
+    payload.finalists[0].stages[0].pair.reconciliation = null; // stage 1: no reconciliation yet; stage 3: recorded by the owner, awaiting the recruiter
+    const CLOSED = 'Sesja jest zamknięta — zapis nie jest możliwy.';
+    const ownerOpen = await get(ids.owner), recruiterOpen = await get(ids.recruiter);
+    const reconcileForm = formWith(stageOne(ownerOpen.html), 'Uzgodnienie ocen');
+    formWith(stageOne(recruiterOpen.html), 'Uzgodnienie ocen');
+    const answerForm = formWith(stageThree(recruiterOpen.html), 'Odpowiedź na zapis uzgodnienia');
+    noForm(stageThree(ownerOpen.html), 'Odpowiedź na zapis uzgodnienia');
+    for (const html of [ownerOpen.html, recruiterOpen.html]) assert.doesNotMatch(finalistOne(html), new RegExp(CLOSED));
+
+    payload.session.status = 'closed'; payload.session.closedAt = '2026-11-12T10:00:00+00:00';
+    const ownerClosed = await get(ids.owner), recruiterClosed = await get(ids.recruiter), stranger = await get(strangerRecruiter);
+    for (const html of [ownerClosed.html, recruiterClosed.html]) {
+      noForm(stageOne(html), 'Uzgodnienie ocen');
+      noForm(stageThree(html), 'Odpowiedź na zapis uzgodnienia');
+      assert.match(stageOne(html), new RegExp(CLOSED), 'an assessor sees why there is no form');
+    }
+    assert.match(stageThree(recruiterClosed.html), new RegExp(CLOSED), 'the assessor who still had to answer sees why');
+    assert.doesNotMatch(stageThree(ownerClosed.html), new RegExp(CLOSED), 'the author of the record had nothing left to do there');
+    assert.doesNotMatch(stageOne(stranger.html), new RegExp(CLOSED), 'no notice for someone outside the pair');
+    // The recorded reconciliation of stage 3 stays readable in the report after closing.
+    assert.match(finalistOne(ownerClosed.html), /OpisRozbieznosci/);
+
+    // Replaying the forms captured while open: the action still asks the database, which refuses; nothing is stored.
+    calls.length = 0;
+    const replayed = await submit(ids.owner, reconcileForm, { outcome: 'agreed', rating: 'meets', note: 'PoZamknieciuUzgodnienie: zapis po zamknięciu sesji.' });
+    const answered = await submit(ids.recruiter, answerForm, { verdict: 'confirmed' });
+    assert.deepEqual(calls.map(call => call.rpc), ['ac_record_reconciliation', 'ac_confirm_reconciliation']);
+    for (const response of [replayed, answered]) assert.equal(response.res.status, 200);
+    assert.equal(payload.finalists[0].stages[0].pair.reconciliation, null);
+    assert.equal(payload.finalists[0].stages[2].pair.reconciliation.confirmation, null);
+    assert.doesNotMatch((await get(ids.owner)).html, /PoZamknieciuUzgodnienie/);
   });
 });
