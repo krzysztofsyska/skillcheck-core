@@ -13,6 +13,10 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 19.12.2026
+
+**Zasady faktur korygujących po zwrocie (R7 SC-019f, issue [#590](https://github.com/krzysztofsyska/skillcheck-core/issues/590), PR #680).** Czat sesji wykonawcy https://claude.ai/code/session_01TVLzgZXbMpLuvkcYnYaVCv, 19.12.2026, ok. 19:50. Pytanie czatu (powiadomienie z raportu sesji): „czy potwierdzasz obie zasady z 18.12? 1) korekta powstaje dopiero po potwierdzeniu zwrotu przez Stripe; 2) przy zwrocie bez faktury najpierw wystawiamy fakturę, potem korektę. Rekomendacja: TAK, bo chroni przed korektą do nieudanego zwrotu.” Odpowiedź właściciela: „Tak”. Ta odpowiedź nie obejmuje dopisania `refund.updated` do webhooka na żywo w Stripe — to osobna zgoda.
+
 ## 18.12.2026
 
 **Doprecyzowanie katalogu: ćwiczenia i obserwacje rekrutera bez pakietu, pełna sesja z dwoma
