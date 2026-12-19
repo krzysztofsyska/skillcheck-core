@@ -760,8 +760,8 @@ test('SC-019e (#590): a refund of a TEST-mode Stripe order never reaches Fakturo
 });
 
 // ---------------------------------------------------------------- SC-019f (#590 gap closed)
-// Owner decision 18.12.2026, 19:38 (docs/DECYZJE.md): a correction invoice only for refunds
-// Stripe reports as succeeded. The corrected amount = the sum of the charge's SUCCEEDED
+// Owner decision pending (YES/NO) — see PR #680 and docs/checks/sc019e-refund-correction-590-2026-12-18.md:
+// a correction invoice only for refunds Stripe reports as succeeded. The corrected amount = the sum of the charge's SUCCEEDED
 // refunds read from the Stripe API (never from the event body, never from prices);
 // refund.updated picks up a refund that turns succeeded later.
 const refundEvent = (order, type, extra = {}) => type === 'refund.updated'
