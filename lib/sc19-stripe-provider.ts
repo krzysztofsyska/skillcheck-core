@@ -424,7 +424,7 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
 
   /** R7 SC-019f: the sum of the refunds of this PaymentIntent that Stripe reports as
    * `succeeded`, read from the API (GET /v1/refunds, every page). Pending, requires_action,
-   * failed and canceled refunds count for nothing (owner decision 18.12.2026). */
+   * failed and canceled refunds count for nothing (owner decision 18.12.2026, 21:30, docs/DECYZJE.md). */
   async function succeededRefundTotal(intentId: string): Promise<number> {
     let total = 0;
     let after: string | null = null;

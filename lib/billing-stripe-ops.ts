@@ -38,8 +38,8 @@ export const STRIPE_OPS_TOKEN_SHA256 = '5badb0db026e3a6c16e8649a8a058418c8711226
 export const STRIPE_OPS_HEADER = 'x-skillcheck-ops';
 export const STRIPE_WEBHOOK_URL = 'https://skillcheck.pl/api/billing/stripe/webhook';
 /** checkout.session.expired is already handled (R7 PR #578), so the endpoint gets it too.
- * refund.updated (R7 SC-019f, owner decision 18.12.2026): a Fakturownia correction only for a
- * refund Stripe reports as succeeded, so a refund that turns succeeded later is picked up. */
+ * refund.updated (R7 SC-019f, owner decision 18.12.2026, 21:30, docs/DECYZJE.md): a Fakturownia
+ * correction only for a refund Stripe reports as succeeded, so a refund that turns succeeded later is picked up. */
 export const STRIPE_WEBHOOK_EVENTS = Object.freeze(['checkout.session.completed', 'checkout.session.expired', 'charge.refunded', 'refund.updated']);
 const CODES: readonly StripePackageCode[] = ['PRESELEKCJA', 'WERYFIKACJA', 'ASSESSMENT_CENTER'];
 
