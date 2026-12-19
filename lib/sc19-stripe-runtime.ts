@@ -15,7 +15,8 @@
  * https://skillcheck.pl only, with SC19_PACKAGES_ENABLED=true, a working
  * FAKTUROWNIA_* configuration and migration 20261122090000 (without it the
  * database refuses a live order). Each live payment gets one Fakturownia VAT
- * invoice; a refund (charge.refunded) gets a correction invoice.
+ * invoice; a refund Stripe reports as succeeded (charge.refunded / refund.updated,
+ * R7 SC-019f) gets a correction invoice.
  * R7 SC-019c: WERYFIKACJA and ASSESSMENT CENTER for real money too, only with
  * SC19_LIVE_EXTENDED_PACKAGES_ENABLED=true (default off) and migration 20261218090000;
  * the same invoice and correction path.
