@@ -33,14 +33,13 @@ inaczej niż #590, zgodnie z przejrzanym kontraktem; **LUKA** — brak.
 | 11 | Czy po zwrocie zabierać pakiet — nie tutaj | SPEŁNIONE (poza zakresem) | zwrot nie zmienia pakietu ani puli CV; operator koryguje ręcznie (znany punkt z PR #591 i #664) | baza: „R7 live: …” i „R7 SC-019c: …” (CV nie zabrane) |
 | 12 | Bezpieczeństwo: tylko istniejące zmienne `FAKTUROWNIA_*`, podpis webhooka sprawdzany | SPEŁNIONE | `stripeInvoiceClient` (`:311-313`); podpis przed jakimkolwiek odczytem (`lib/sc19-stripe-provider.ts:424-425`) | „webhook charge.refunded: signed…” (zły podpis → nic nie czytane) |
 
-## Aktualizacja: kod SC-019f zamykający lukę (decyzja właściciela 18.12.2026, 21:30)
+## Aktualizacja: kod SC-019f zamykający lukę (decyzja właściciela oczekująca)
 
-Właściciel odpowiedział „Zgoda” na oba pytania z audytu (korekta dopiero po udanym zwrocie; przy
-zwrocie bez faktury najpierw faktura) 18.12.2026 o 21:30 — zapis w
-[`docs/DECYZJE.md`](../DECYZJE.md) (sekcja 18.12.2026). Zgoda obejmuje implementację i testy;
-zmiana webhooka na żywo w Stripe dalej czeka na osobną zgodę właściciela.
+Dwie zasady z audytu (korekta dopiero po udanym zwrocie; przy zwrocie bez faktury najpierw faktura)
+czekają na decyzję właściciela (TAK/NIE). Kod SC-019f przygotowano pod tę zasadę, ale nie jest ona
+zapisana w `docs/DECYZJE.md`; zmiana webhooka na żywo w Stripe wymaga osobnej zgody właściciela.
 
-- Warunek 4 — **luka zamykana przez SC-019f** (decyzja właściciela 18.12.2026, 21:30) (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
+- Warunek 4 — **luka zamykana przez SC-019f** (decyzja właściciela oczekująca) (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
   stos na PR #679). Korekta powstaje tylko na zwroty, które Stripe podaje jako `succeeded`. Kwota
   korekty to suma udanych zwrotów płatności, odczytana z API Stripe (`GET /v1/refunds`, wszystkie
   strony), nie z treści zdarzenia i nie z cennika. Zwroty oczekujące, nieudane i anulowane się nie
@@ -50,8 +49,8 @@ zmiana webhooka na żywo w Stripe dalej czeka na osobną zgodę właściciela.
   (`lib/billing-stripe-ops.ts`, `STRIPE_WEBHOOK_EVENTS`), a sprawdzenie stanu pokazuje brakujące
   zdarzenia istniejącego endpointu (`webhookMissingEvents`). Testy: „SC-019f: …” w
   `tests/sc19-stripe-live.test.mjs` (zastąpiły `test.todo`).
-- Warunek 7 — kod zostawia obecną zasadę (najpierw faktura VAT, potem korekta); zgodnie z odpowiedzią
-  właściciela „Zgoda” na pytanie 2 (18.12.2026, 21:30).
+- Warunek 7 — kod zostawia obecną zasadę (najpierw faktura VAT, potem korekta); zasada czeka na
+  decyzję właściciela (TAK/NIE).
 - Do zrobienia poza kodem: dopisanie `refund.updated` do istniejącego endpointu webhooka na żywo
   w Stripe — działanie zewnętrzne, czeka na właściciela. Do tego czasu zwrot, który najpierw
   czeka, a udaje się później, dostanie korektę dopiero przy kolejnym `charge.refunded` tej płatności.

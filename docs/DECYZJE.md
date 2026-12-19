@@ -15,29 +15,6 @@
 
 ## 18.12.2026
 
-**Korekta Fakturowni po zwrocie: dopiero po udanym zwrocie; przy zwrocie bez faktury najpierw
-faktura VAT (R7 SC-019f, PR #680, audyt #590).** Czat, 21:30 CET (przekazane przez koordynatora w
-[komentarzu 7852550392 w #680](https://github.com/krzysztofsyska/skillcheck-core/pull/680#issuecomment-7852550392)
-i w aktualizacji kolejki 7852752406 w
-[#367](https://github.com/krzysztofsyska/skillcheck-core/issues/367)). Pytania z audytu
-`docs/checks/sc019e-refund-correction-590-2026-12-18.md`, sekcja „Pytania do właściciela (TAK/NIE)”:
-
-1. „**Czy korekta ma powstawać dopiero, gdy Stripe potwierdzi, że zwrot się udał** (dodać
-   obsługę zdarzenia `refund.updated` i sprawdzać status zwrotu)? **Polecam TAK** — przy BLIK
-   i Przelewy24 zwrot może najpierw czekać, a korekta na zwrot, który się nie udał, trzeba by
-   potem odkręcać ręcznie. Wymaga osobnego zadania i zmiany zdarzeń webhooka na żywo w Stripe.”
-2. „**Czy zostawić obecną zasadę: przy zwrocie bez wystawionej faktury najpierw faktura VAT,
-   potem korekta** (zamiast „bez faktury — bez korekty”, jak w #590)? **Polecam TAK** — każda
-   prawdziwa sprzedaż ma swoją fakturę, a zwrot ma korektę do niej; tak działa przejrzany
-   PR #591, a operator widzi każdy brak w panelu „Fakturownia”.”
-
-Odpowiedź właściciela: „Zgoda”.
-
-Uwaga: dosłowne brzmienie pytań zadanych w czacie nie jest zapisane w repozytorium; powyżej jest
-brzmienie z audytu. Według przekazania koordynatora zgoda obejmuje implementację i testy — nie
-rzeczywiste transakcje, koszty, wdrożenie produkcyjne ani zmianę webhooka na żywo w Stripe
-(dopisanie `refund.updated` do istniejącego endpointu na żywo wymaga osobnej zgody właściciela).
-
 **Doprecyzowanie katalogu: ćwiczenia i obserwacje rekrutera bez pakietu, pełna sesja z dwoma
 asesorami w Assessment Center (R3/R4, `docs/cennik-2026-11-02.md`).** Czat, przed 19:39 (dokładna
 minuta niezapisana; przekazane przez koordynatora w
