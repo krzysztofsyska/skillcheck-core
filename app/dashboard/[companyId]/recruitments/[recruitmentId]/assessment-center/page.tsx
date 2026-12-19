@@ -22,6 +22,8 @@ import { AcSessionForm } from './forms';
 // SC-AC-SESSION (#276). Preview-only page behind AC_PAIRED_SHEETS_PREVIEW. It shows
 // evidence for a human decision: no total, no ranking, no hire/reject suggestion.
 export const dynamic = 'force-dynamic';
+// R3 SC-016m (O1): after closing, the database refuses every write; the page says so instead of a form.
+const AC_SESSION_CLOSED_TEXT = 'Sesja jest zamknięta — zapis nie jest możliwy.';
 const stageTypeLabel = (value: string) => acStageTypes.find(([key]) => key === value)?.[1] ?? value;
 const when = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}</time>;
 
@@ -181,7 +183,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
             {pair.state === 'pending' && <p>{pair.ownSubmitted === false
               ? <Link href={`${recruitmentPath}/applications/${finalist.applicationId}/exercises/${stage.definitionId}`}>Oddaj swój niezależny arkusz</Link>
               : 'Porównanie arkuszy będzie dostępne po oddaniu obu. Do tego czasu żaden asesor nie widzi arkusza drugiego.'}</p>}
-            {pair.state === 'ready' && !pair.reconciliation && (isAssessor && editable
+            {pair.state === 'ready' && !pair.reconciliation && (isAssessor && processOpen
               ? <AcSessionForm action={recordAcReconciliation.bind(null, route, pair.pairId)} legend="Uzgodnienie ocen" button="Zapisz uzgodnienie" saved="Zapisano uzgodnienie. Czeka na odpowiedź drugiego asesora.">
                 <p>Uzgodniona ocena musi być jedną z dwóch oddanych ocen. Jeśli pozostajecie przy różnych ocenach, zapisz rozbieżność — obie oceny zostaną w raporcie.</p>
                 {stage.definition.criteria.map((criterion, index) => {
@@ -195,11 +197,13 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
                 })}
               </AcSessionForm>
               : <p>Uzgodnienie: {AC_NO_DATA} — zapisuje je jeden z dwóch asesorów tego etapu.</p>)}
-            {pair.state === 'ready' && pair.reconciliation && pair.reconciliation.confirmation === null && isAssessor && pair.reconciliation.recordedBy !== user.id && editable
+            {pair.state === 'ready' && pair.reconciliation && pair.reconciliation.confirmation === null && isAssessor && pair.reconciliation.recordedBy !== user.id && processOpen
               && <AcSessionForm action={confirmAcReconciliation.bind(null, route, pair.pairId)} legend="Odpowiedź na zapis uzgodnienia" button="Zapisz odpowiedź" saved="Zapisano odpowiedź.">
                 <label>Odpowiedź<select name="verdict"><option value="confirmed">Potwierdzam zapis</option><option value="disputed">Nie zgadzam się z zapisem</option></select></label>
                 <label>Powód niezgody (wymagany przy niezgodzie)<textarea name="note" maxLength={2000} /></label>
               </AcSessionForm>}
+            {status === 'closed' && isAssessor && (!pair.reconciliation || (pair.reconciliation.confirmation === null && pair.reconciliation.recordedBy !== user.id))
+              && <p role="status">{AC_SESSION_CLOSED_TEXT}</p>}
 
             <dl>
               <dt>Pierwsza próba</dt><dd>{attempt.firstAttempt ? <><span className="cv-text">{attempt.firstAttempt.work}</span> ({who(attempt.firstAttempt.authorId)}, {when(attempt.firstAttempt.createdAt)})</> : AC_NO_DATA}</dd>

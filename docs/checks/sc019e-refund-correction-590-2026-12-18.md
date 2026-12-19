@@ -23,7 +23,7 @@ inaczej niż #590, zgodnie z przejrzanym kontraktem; **LUKA** — brak.
 | 1 | Jedna korekta na zwrot, bez dubli przy powtórkach webhooka | SPEŁNIONE | `lib/sc19-stripe-invoices.ts:244-305` (`issueCorrection`: oid `core-korekta:<zamówienie>:<suma>`, wyszukanie po oid przy utraconej odpowiedzi); baza: klucz `(order_id, refunded_total)` w `supabase/migrations/20261122090000_r7_stripe_live_invoices.sql:100` | `tests/sc19-stripe-live.test.mjs`: „refund: partial then full refund get one correction each; duplicates and an older event issue nothing”, „Codex P1 (#591): a correction whose response was lost is found by oid…”; `tests/sc19-stripe-database.test.mjs`: „R7 live: … refunds only grow, accounting rows immutable”, „R7 SC-019c: … one correction per refund total” |
 | 2 | Bez dubli przy równoczesnych dostawach | SPEŁNIONE | dzierżawa korekty na wierszu zwrotu: `lib/sc19-stripe-invoices.ts:249-250` i `leaseCorrection` (`:443-449`); dzierżawa faktury: `claim` | `tests/sc19-stripe-database.test.mjs` „R7 live: …” (dwie równoczesne próby: jedna wygrywa, druga `busy`); `tests/sc19-stripe-live.test.mjs` „invoice: a lost Fakturownia response…” (zajęta dzierżawa → `retry`, nic nie wysłane) |
 | 3 | „Jedna korekta na każdy zwrot” | INACZEJ, ALE PRZYJĘTE | korekta jest na **łączną** kwotę zwrotów (`amount_refunded` z API Stripe), od ostatniej wystawionej korekty do bieżącej sumy: `lib/sc19-stripe-invoices.ts:241-243, 263-276` | kontrakt PR #591 (pkt 3 opisu: „one correction … per cumulative total … a later larger refund supersedes one not corrected yet, so documents never overlap”); test „refund: a later, larger refund supersedes one not yet corrected”. Skutek: dwa zwroty, które przyjdą, zanim pierwsza korekta się uda, dają jedną korektę na ich sumę. Kwoty się zgadzają, dokumentów nie przybywa ponad zwroty. |
-| 4 | Korekta także po `refund.updated` ze statusem „succeeded” | LUKA | obsługiwane jest tylko `charge.refunded`: `lib/sc19-stripe-provider.ts:431`; webhook zapisuje tylko 3 zdarzenia: `lib/billing-stripe-ops.ts:40` | nowy test „SC-019e (#590): current contract — corrections follow charge.refunded only…” (utrwala stan dzisiejszy) i `test.todo` „correction only after the refund status is succeeded”. Kod nie czyta statusu samego zwrotu; jeśli zwrot w Stripe zostanie utworzony jako oczekujący i potem się nie uda, korekta może już być wystawiona (do potwierdzenia w dokumentacji Stripe dla BLIK / Przelewy24; przy kartach zwrot zwykle udaje się od razu). Zob. pytanie 1. |
+| 4 | Korekta także po `refund.updated` ze statusem „succeeded” | LUKA | obsługiwane jest tylko `charge.refunded`: `lib/sc19-stripe-provider.ts:431`; webhook zapisuje tylko 3 zdarzenia: `lib/billing-stripe-ops.ts:40` | nowy test „SC-019e (#590): current contract — corrections follow charge.refunded only…” (utrwala stan dzisiejszy) i `test.todo` „correction only after the refund status is succeeded” (ten `test.todo` został zastąpiony testami SC-019f, zob. sekcja „Aktualizacja” niżej). Kod nie czyta statusu samego zwrotu; jeśli zwrot w Stripe zostanie utworzony jako oczekujący i potem się nie uda, korekta może już być wystawiona (do potwierdzenia w dokumentacji Stripe dla BLIK / Przelewy24; przy kartach zwrot zwykle udaje się od razu). Zob. pytanie 1. |
 | 5 | Zwrot częściowy → korekta tylko na zwróconą kwotę | SPEŁNIONE | `lib/sc19-stripe-invoices.ts:276` (przed = kwota zamówienia − poprzednie korekty, po = kwota zamówienia − suma zwrotów) | „refund: partial then full refund…” (−200,00 zł, potem −400,00 zł z 600,00 zł); „Codex P1 (#591)…” (suma korekt = 300 zł przy zwrocie 300 zł); baza: „R7 SC-019c…” (−499,00 i −1 000,00 zł) |
 | 6 | Kwoty z zamówienia i ze Stripe, nigdy przeliczane z cennika | SPEŁNIONE | kwota zwrotu z API Stripe, nie z treści zdarzenia: `lib/sc19-stripe-provider.ts:437-445`; podstawa z `order.amountMinor` sprawdzona z Stripe (`checkFacts`, `:156-161`); zwrot większy niż zapłata → `ignored` (`:229`) | „webhook charge.refunded: signed, re-read from the API…” (treść mówi 99999, korekta na 15000 z API) |
 | 7 | Brak faktury VAT → brak korekty i status widoczny dla operatora | INACZEJ, ALE PRZYJĘTE | gdy faktury jeszcze nie ma, kod najpierw próbuje ją wystawić, a korektę dopiero po niej (`lib/sc19-stripe-invoices.ts:231-237`); jeśli się nie da — `retry` (Stripe powtarza do ok. 3 dni), korekty nie ma. Zakup kontrolny KTIG (NIP sprzedawcy) — ani faktury, ani korekty (`:248`). Operator widzi to w panelu „Fakturownia”: `lib/sc19-stripe-invoice-review.ts` (rodzaje `missing`, `failed`, `refund`) | kontrakt PR #591 („The original invoice first (it may still be waiting for a retry)”) i PR #597 (panel operatora); testy: „refund: partial then full…” (najpierw `vat`, potem `correction`), „KTIG control purchase…”, `tests/sc19-stripe-invoice-review.test.mjs` „a LIVE refund with no correction started is listed…”, „a paid LIVE order with no invoice row is listed as missing…”. Zob. pytanie 2. |
@@ -33,7 +33,29 @@ inaczej niż #590, zgodnie z przejrzanym kontraktem; **LUKA** — brak.
 | 11 | Czy po zwrocie zabierać pakiet — nie tutaj | SPEŁNIONE (poza zakresem) | zwrot nie zmienia pakietu ani puli CV; operator koryguje ręcznie (znany punkt z PR #591 i #664) | baza: „R7 live: …” i „R7 SC-019c: …” (CV nie zabrane) |
 | 12 | Bezpieczeństwo: tylko istniejące zmienne `FAKTUROWNIA_*`, podpis webhooka sprawdzany | SPEŁNIONE | `stripeInvoiceClient` (`:311-313`); podpis przed jakimkolwiek odczytem (`lib/sc19-stripe-provider.ts:424-425`) | „webhook charge.refunded: signed…” (zły podpis → nic nie czytane) |
 
-## Wniosek
+## Aktualizacja: kod SC-019f zamykający lukę (decyzja właściciela oczekująca)
+
+Dwie zasady z audytu (korekta dopiero po udanym zwrocie; przy zwrocie bez faktury najpierw faktura)
+czekają na decyzję właściciela (TAK/NIE). Kod SC-019f przygotowano pod tę zasadę, ale nie jest ona
+zapisana w `docs/DECYZJE.md`; zmiana webhooka na żywo w Stripe wymaga osobnej zgody właściciela.
+
+- Warunek 4 — **luka zamykana przez SC-019f** (decyzja właściciela oczekująca) (gałąź `claude/sweet-shannon-oculhg-sc019f-refund-succeeded`,
+  stos na PR #679). Korekta powstaje tylko na zwroty, które Stripe podaje jako `succeeded`. Kwota
+  korekty to suma udanych zwrotów płatności, odczytana z API Stripe (`GET /v1/refunds`, wszystkie
+  strony), nie z treści zdarzenia i nie z cennika. Zwroty oczekujące, nieudane i anulowane się nie
+  liczą. Zwrot, który z oczekującego stanie się udany, zostaje podjęty przez `refund.updated`
+  (i przez `charge.refunded`). Kod: `lib/sc19-stripe-provider.ts` (`verifyRefund`,
+  `succeededRefundTotal`); zdarzenie `refund.updated` dodane do konfiguracji webhooka
+  (`lib/billing-stripe-ops.ts`, `STRIPE_WEBHOOK_EVENTS`), a sprawdzenie stanu pokazuje brakujące
+  zdarzenia istniejącego endpointu (`webhookMissingEvents`). Testy: „SC-019f: …” w
+  `tests/sc19-stripe-live.test.mjs` (zastąpiły `test.todo`).
+- Warunek 7 — kod zostawia obecną zasadę (najpierw faktura VAT, potem korekta); zasada czeka na
+  decyzję właściciela (TAK/NIE).
+- Do zrobienia poza kodem: dopisanie `refund.updated` do istniejącego endpointu webhooka na żywo
+  w Stripe — działanie zewnętrzne, czeka na właściciela. Do tego czasu zwrot, który najpierw
+  czeka, a udaje się później, dostanie korektę dopiero przy kolejnym `charge.refunded` tej płatności.
+
+## Wniosek (stan audytu przed SC-019f)
 
 - Warunki 1, 2, 5, 6, 8, 9, 10, 11, 12 — spełnione; nowe testy domykają brak dowodu dla logów,
   braku zmian w zamówieniu i zwrotu w trybie testowym.

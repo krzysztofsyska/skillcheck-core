@@ -24,6 +24,9 @@ export async function PairedAssessorSheets({ route, definition }: {
   if (pair.error) return <p>Arkusze dwóch asesorów są niedostępne w tym środowisku.</p>;
   if (!pair.data) {
     if (company.owner_id !== user.id || !processOpen) return null;
+    // ROADMAP R3 SC-016o: bez pakietu ASSESSMENT CENTER nie pokazujemy formularza (baza i tak odrzuci PT402).
+    const acState = screen.state ?? await loadAcPackageState(client, company.id);
+    if (acState === 'missing') return <section><h2>Niezależne arkusze asesorów</h2><p role="status">{AC_PACKAGE_MISSING_TEXT}</p></section>;
     const team = await loadAcTeam(client, company.id);
     if (!team) return <p>Nie udało się wczytać asesorów.</p>;
     const who = acAssessorLabels(user.id, company.owner_id, team);

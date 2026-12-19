@@ -14,8 +14,9 @@
  *
  * No Stripe invoices: invoices are issued from Fakturownia through the single
  * post-grant hook PaymentDependencies.onPaid (lib/sc19-stripe-invoices.ts), which
- * reads the payment through paymentFacts(); charge.refunded is read through
- * verifyRefund() for the correction invoice.
+ * reads the payment through paymentFacts(); charge.refunded and refund.updated are
+ * read through verifyRefund() for the correction invoice (R7 SC-019f: only refunds
+ * Stripe reports as succeeded count).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { HostedCheckout, PaymentMode, PaymentOrder, PaymentProvider, PaymentScope, VerifiedPayment } from './sc19-payments.ts';
@@ -121,6 +122,11 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const sessionIdShape = /^cs_(test|live)_[A-Za-z0-9]{8,200}$/;
 const customerIdShape = /^cus_[A-Za-z0-9]{6,64}$/;
 const intentIdShape = /^pi_[A-Za-z0-9]{6,64}$/;
+const refundIdShape = /^(re|pyr)_[A-Za-z0-9]{6,64}$/;
+/** R7 SC-019f: the events that can change the succeeded refunded total of a charge. */
+const REFUND_EVENTS: ReadonlySet<string> = new Set(['charge.refunded', 'refund.updated']);
+/** Pages of 100 refunds read per event; more refunds on one payment than this is not ours to guess. */
+const REFUND_PAGES = 10;
 const obj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 const meta = (v: unknown): Json => obj(v) && obj(v.metadata) ? v.metadata : {};
 const fail = (code: string): never => { throw new Sc19PaymentError(code); };
@@ -416,10 +422,37 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
       method, email: text(customer.email, 200), address: { street, postCode: text(address.postal_code, 20), city: text(address.city, 100) } };
   }
 
-  /** R7: a signed `charge.refunded` event. null = another event type (settled by
-   * verifyAndRetrieve as before). 'ignored' = not this application's payment (the
-   * other application on the same account) or another mode. Otherwise the
-   * cumulative refunded amount, re-read from the API (never from the delivered body). */
+  /** R7 SC-019f: the sum of the refunds of this PaymentIntent that Stripe reports as
+   * `succeeded`, read from the API (GET /v1/refunds, every page). Pending, requires_action,
+   * failed and canceled refunds count for nothing (pending owner decision, see PR #680). */
+  async function succeededRefundTotal(intentId: string): Promise<number> {
+    let total = 0;
+    let after: string | null = null;
+    for (let page = 0; page < REFUND_PAGES; page++) {
+      const list = await call('GET', '/v1/refunds', after
+        ? { payment_intent: intentId, limit: 100, starting_after: after } : { payment_intent: intentId, limit: 100 });
+      if (!list || !Array.isArray(list.data)) return fail('SC19_PAYMENT_RETRY');
+      for (const r of list.data as unknown[]) {
+        if (!obj(r) || typeof r.id !== 'string' || !refundIdShape.test(r.id) || r.payment_intent !== intentId)
+          return fail('SC19_PAYMENT_NOTIFICATION_INVALID');
+        if (r.status !== 'succeeded') continue;
+        if (!Number.isSafeInteger(r.amount) || Number(r.amount) <= 0 || r.currency !== 'pln')
+          return fail('SC19_PAYMENT_NOTIFICATION_INVALID');
+        total += Number(r.amount);
+      }
+      const last = (list.data as Json[]).at(-1);
+      if (list.has_more !== true) return total;
+      if (!last || typeof last.id !== 'string') return fail('SC19_PAYMENT_RETRY');
+      after = last.id;
+    }
+    return fail('SC19_PAYMENT_RETRY');
+  }
+
+  /** R7: a signed `charge.refunded` or (SC-019f) `refund.updated` event. null = another
+   * event type (settled by verifyAndRetrieve as before). 'ignored' = not this
+   * application's payment (the other application on the same account) or another mode.
+   * Otherwise the cumulative total of the charge's SUCCEEDED refunds, re-read from the
+   * API (never from the delivered body); 0 while no refund has succeeded yet. */
   async function verifyRefund(raw: Uint8Array, signature: string): Promise<StripeRefund | 'ignored' | null> {
     if (!verifyStripeSignature(raw, signature, webhookSecret, Math.floor(now() / 1000)))
       return fail('SC19_PAYMENT_NOTIFICATION_INVALID');
@@ -428,21 +461,21 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
     catch { return fail('SC19_PAYMENT_NOTIFICATION_INVALID'); }
     if (!obj(event) || typeof event.id !== 'string' || typeof event.type !== 'string' || !obj(event.data) || !obj(event.data.object))
       return fail('SC19_PAYMENT_NOTIFICATION_INVALID');
-    if (event.type !== 'charge.refunded') return null;
-    const charge = event.data.object;
-    const app = meta(charge).app;
+    if (!REFUND_EVENTS.has(event.type)) return null;
+    // The charge (charge.refunded) or the refund (refund.updated): only its PaymentIntent
+    // id is taken from the body; amounts and statuses come from the API.
+    const subject = event.data.object;
+    const app = meta(subject).app;
     if ((typeof app === 'string' && app !== STRIPE_APP) || event.livemode !== live) return 'ignored';
-    const intentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : null;
+    const intentId = typeof subject.payment_intent === 'string' ? subject.payment_intent : null;
     if (!intentId || !intentIdShape.test(intentId)) return 'ignored';
-    const intent = await call('GET', `/v1/payment_intents/${encodeURIComponent(intentId)}`, { expand: ['latest_charge'] });
+    const intent = await call('GET', `/v1/payment_intents/${encodeURIComponent(intentId)}`);
     // The other application's payment (metadata on its PaymentIntent): 200, no action.
     if (!intent || meta(intent).app !== STRIPE_APP) return 'ignored';
     const orderId = meta(intent).order_id;
-    const latest = obj(intent.latest_charge) ? intent.latest_charge : null;
-    if (intent.id !== intentId || intent.livemode !== live || typeof orderId !== 'string' || !uuid.test(orderId) || !latest ||
-        !Number.isSafeInteger(latest.amount_refunded) || Number(latest.amount_refunded) < 0)
+    if (intent.id !== intentId || intent.livemode !== live || typeof orderId !== 'string' || !uuid.test(orderId))
       return fail('SC19_PAYMENT_NOTIFICATION_INVALID');
-    return { paymentIntentId: intentId, orderId, refundedTotal: Number(latest.amount_refunded) };
+    return { paymentIntentId: intentId, orderId, refundedTotal: await succeededRefundTotal(intentId) };
   }
 
   return Object.freeze({ createCheckout, lookupCheckout, expiredSession, expiredUnboundSession, verifyAndRetrieve,
