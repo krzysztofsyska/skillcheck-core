@@ -112,10 +112,11 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
     GET only, token `SUPABASE_ACCESS_TOKEN` of `agent-control`); no token or a failed read is
     `BACKUP_EVIDENCE_MISSING`.
     The nightly restore drill (below) is **not** part of this gate: its result neither blocks nor
-    unblocks the publisher. The same `SUPABASE_ACCESS_TOKEN` also enables the worker deploy step
-    (#461), which then runs on its own when the scope after the merge is unknown or a rollback is
-    resumed; placing the token is therefore held until that step has its own switch (task T1 in
-    `docs/sc-ops-420-491-produkcja-i-droga-b.md`).
+    unblocks the publisher. With T1 on `main`, the workflow maps that secret to
+    `AUTO_MIGRATE_BACKUP_TOKEN` and passes it only to the backup reader. This separates use,
+    not Supabase account permissions: the Management API token is still account-wide. Do not
+    set the secret until the reviewed T1 workflow reaches `main`; the previous workflow
+    can still use the same token to deploy the worker.
   - Path B covers only the single-PR releases the publisher prepares itself. Migrations that reach
     `main` through an `integration -> main` promotion always go through `db-migrate-production`
     with the owner's approval (the publisher skips commits already on `main`). The environments
@@ -188,18 +189,18 @@ repository publishes, so it blocks nothing on its own and is kept only as an ext
   counts as needing it. Success means exit code 0 **and** the CLI's confirmation line for that
   project and function. `afterDeploy` never returns DONE without it when it was needed:
   `WORKER_DEPLOY_FAILED` (failed, unconfirmed or for another SHA) and
-  `WORKER_DEPLOY_UNAVAILABLE` (no `SUPABASE_ACCESS_TOKEN` in the job, or no deploy step) both
+  `WORKER_DEPLOY_UNAVAILABLE` (worker deployment disabled, its own token missing, or no deploy step) both
   mean rollback + freeze, never a silent skip. On rollback the worker is deployed again from the
   reverted `main` when the release had attempted a worker deploy (even a failed one may have
   half landed); when it never ran, the worker is left alone. A redeploy that fails is
   `ROLLBACK_WORKER_DEPLOY_FAILED` and the rollback counts as failed.
   The owner's rules here (chat, 2026-11-16): no release step may need his click, and
   `WORKER_DEPLOY_REQUIRED` stays until the automatic worker deploy actually works. So the gate
-  still refuses every such release. **One-time step, BLOCKED on the owner (a secret):** a
-  Supabase access token as the environment secret `SUPABASE_ACCESS_TOKEN` of `agent-control`
-  (today it exists only in `production-approval`). Stage 2, a separate commit and review: after
-  the token is placed and one real automatic deploy has been verified, the gate turns from a
-  block into this step.
+  still refuses every such release. T1 requires both `vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED`
+  explicitly set to `true` and the separate environment secret `AUTO_RELEASE_WORKER_DEPLOY_TOKEN`
+  in `agent-control`. They remain unset or disabled until separate authorization for #461 stage 2.
+  The backup credential does not activate this step. The stage 2 gate change is separate and
+  requires its own review and verification of a real automatic deploy.
 - After deploy: `SMOKE_FAILED` / `DEPLOYMENT_NOT_CONFIRMED` / `WORKER_DEPLOY_FAILED` /
   `WORKER_DEPLOY_UNAVAILABLE` → rollback + freeze. If the release
   had touched data through a migration, the log and the freeze issue also carry
