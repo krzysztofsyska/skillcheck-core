@@ -15,6 +15,14 @@
 
 ## 18.12.2026
 
+**Doprecyzowanie katalogu: ćwiczenia i obserwacje rekrutera bez pakietu, pełna sesja z dwoma
+asesorami w Assessment Center (R3/R4, `docs/cennik-2026-11-02.md`).** Czat, przed 19:39 (dokładna
+minuta niezapisana; przekazane przez koordynatora w
+[#367](https://github.com/krzysztofsyska/skillcheck-core/issues/367), komentarz „Koordynacja
+18.12.2026, 19:39”). Pytanie czatu: „Czy zatwierdzasz doprecyzowanie katalogu, że ręczne ćwiczenia
+i obserwacje rekrutera pozostają dostępne bez płatnego pakietu, natomiast pełna sesja z dwoma
+asesorami należy do Assessment Center?” Odpowiedź właściciela: „tak”.
+
 **Ćwiczenia praktyczne i obserwacje bez bramki pakietu (SC-016h, PR #678).** Czat, 17:24. Pytanie
 czatu: „czy ćwiczenia praktyczne i obserwacje mają działać tylko w płatnym pakiecie Assessment
 Center? Rekomenduję NIE na teraz, bo to, za co klient płaci (test kompetencji i sesja Assessment
