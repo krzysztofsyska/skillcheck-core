@@ -43,10 +43,23 @@ function fakeStripe(order, opts = {}) {
         metadata: { app: 'skillcheck-core', order_id: order.id },
         customer_details: { email: 'faktury@example.test', address: { line1: 'ul. Testowa 1', line2: 'lok. 2', postal_code: '00-001', city: 'Warszawa' } } });
     if (u.pathname === `/v1/payment_intents/${order.paymentId}`) {
-      assert.equal(u.searchParams.get('expand[0]'), 'latest_charge');
+      const expand = u.searchParams.get('expand[0]');
+      assert.ok(expand === null || expand === 'latest_charge', String(expand));
       return json({ id: order.paymentId, livemode: true, status: 'succeeded', currency: 'pln', amount_received: opts.amountReceived ?? order.amountMinor,
         metadata: { app: s.app, order_id: order.id },
         latest_charge: { id: 'ch_fake1', created: opts.chargeCreated ?? 1_795_000_000, amount_refunded: s.refunded, payment_method_details: s.method } });
+    }
+    if (u.pathname === '/v1/refunds') {
+      // R7 SC-019f: the refunds of the PaymentIntent with their own status. Without an
+      // explicit list, `refunded` stands for one succeeded refund of that amount.
+      assert.equal(u.searchParams.get('payment_intent'), order.paymentId);
+      if (s.refundsDown) return json({ error: { code: 'api_error' } }, 500);
+      const all = s.refundList ?? (s.refunded > 0 ? [{ id: 're_fakeall', amount: s.refunded, status: 'succeeded' }] : []);
+      const rows = all.map(r => ({ object: 'refund', currency: 'pln', payment_intent: order.paymentId, charge: 'ch_fake1', ...r }));
+      const after = u.searchParams.get('starting_after');
+      const start = after ? rows.findIndex(r => r.id === after) + 1 : 0;
+      const size = s.refundPageSize ?? 100;
+      return json({ object: 'list', data: rows.slice(start, start + size), has_more: start + size < rows.length });
     }
     return json({ error: { code: 'resource_missing' } }, 404);
   };
@@ -455,7 +468,8 @@ test('stripe-ops gate: setup only on the production deployment; status never ret
     SC19_P24_CHECKOUT_DATABASE_URL: false, SC19_PACKAGES_ENABLED: true });
   assert.equal(status.stripeMode, 'live'); assert.deepEqual(status.fakturownia, { ok: true, departments: 1 });
   assert.deepEqual(status.stripe, { ok: true, extendedOnSale: false, prices: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' },
-    products: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' }, webhook: 'missing' });
+    products: { PRESELEKCJA: 'missing', WERYFIKACJA: 'missing', ASSESSMENT_CENTER: 'missing' }, webhook: 'missing',
+    webhookMissingEvents: ['checkout.session.completed', 'checkout.session.expired', 'charge.refunded', 'refund.updated'] });
   assert.equal(s.calls.filter(c => c.method === 'POST').length, 0, 'status is read only');
 });
 
@@ -478,7 +492,7 @@ test('stripe-ops setup: idempotent products, prices from the price list, webhook
   assert.equal(first.webhook.state, 'created'); assert.match(first.webhook.secret, /^whsec_/);
   const ours = s.endpoints.find(e => e.url === STRIPE_WEBHOOK_URL);
   assert.equal(STRIPE_WEBHOOK_URL, 'https://skillcheck.pl/api/billing/stripe/webhook');
-  assert.deepEqual(ours.enabled_events, ['checkout.session.completed', 'checkout.session.expired', 'charge.refunded']);
+  assert.deepEqual(ours.enabled_events, ['checkout.session.completed', 'checkout.session.expired', 'charge.refunded', 'refund.updated']);
   assert.equal(ours.api_version, '2026-10-28.endive'); assert.equal(ours.metadata.app, 'skillcheck-core');
   // Second run: nothing new, and no secret.
   const posts = s.calls.filter(c => c.method === 'POST').length;
@@ -494,7 +508,7 @@ test('stripe-ops setup: idempotent products, prices from the price list, webhook
   ours.enabled_events = ['checkout.session.completed'];
   const third = await stripeOpsSetup(LIVE, 'live', s.fetch, {});
   assert.deepEqual(third.webhook, { state: 'updated', id: ours.id });
-  assert.deepEqual([...ours.enabled_events].sort(), ['charge.refunded', 'checkout.session.completed', 'checkout.session.expired']);
+  assert.deepEqual([...ours.enabled_events].sort(), ['charge.refunded', 'checkout.session.completed', 'checkout.session.expired', 'refund.updated']);
   // A price that differs from the catalog is reported, never changed.
   s.prices[0].unit_amount = 29900;
   assert.equal((await stripeOpsSetup(LIVE, 'live', s.fetch, {})).products[0].price, 'mismatch');
@@ -695,7 +709,8 @@ test('Codex P2 on #595: a row with untimed earlier attempts keeps an unknown fir
 // ---------------------------------------------------------------- SC-019e (#590 audit)
 // docs/checks/sc019e-refund-correction-590-2026-12-18.md. Only what earlier tests do not
 // already prove: logs without buyer data, no order/package write on a Fakturownia error,
-// a TEST-mode refund never reaching Fakturownia, and the current refund-event contract.
+// and a TEST-mode refund never reaching Fakturownia. The refund-event gap it found is
+// closed by SC-019f below.
 const ACCOUNTING = new Set(['installed', 'buyer', 'claim', 'skip', 'issued', 'failed', 'invoice', 'orderByPayment',
   'awaitingSettlement', 'recordRefund', 'leaseCorrection', 'releaseCorrection', 'corrections', 'invoiceWindow',
   'startCorrection', 'correctionIssued', 'correctionFailed']);
@@ -744,19 +759,169 @@ test('SC-019e (#590): a refund of a TEST-mode Stripe order never reaches Fakturo
   assert.equal(mem.refunds.size, 0); assert.equal(mem.invoices.size, 0); assert.equal(mem.corrections.size, 0);
 });
 
-test('SC-019e (#590): current contract — corrections follow charge.refunded only (cumulative amount_refunded from the API); refund.updated is neither subscribed nor handled', async () => {
+// ---------------------------------------------------------------- SC-019f (#590 gap closed)
+// Owner decision pending (YES/NO) — see PR #680 and docs/checks/sc019e-refund-correction-590-2026-12-18.md:
+// a correction invoice only for refunds Stripe reports as succeeded. The corrected amount = the sum of the charge's SUCCEEDED
+// refunds read from the Stripe API (never from the event body, never from prices);
+// refund.updated picks up a refund that turns succeeded later.
+const refundEvent = (order, type, extra = {}) => type === 'refund.updated'
+  ? { id: `evt_fakeru${extra.n ?? 1}`, type, livemode: extra.livemode ?? true,
+    data: { object: { id: extra.refundId ?? 're_fakeone1', object: 'refund', status: extra.status ?? 'succeeded', amount: 99999,
+      payment_intent: order.paymentId, metadata: extra.metadata ?? {} } } }
+  : { id: `evt_fakecr${extra.n ?? 1}`, type, livemode: extra.livemode ?? true,
+    data: { object: { id: 'ch_fake1', payment_intent: order.paymentId, amount_refunded: 99999, metadata: extra.metadata ?? {} } } };
+const refundRunner = (t, deps = t.deps) => (type, extra) => {
+  const ev = signed(refundEvent(t.order, type, extra));
+  return stripeRefundEvent(() => t.p.verifyRefund(ev.raw, ev.header), deps);
+};
+const corrections = fakt => fakt.docs.filter(d => d.kind === 'correction');
+
+test('SC-019f: the webhook endpoint subscribes refund.updated; status lists the events an existing endpoint lacks (read only)', async () => {
   const { STRIPE_WEBHOOK_EVENTS } = await import('../lib/billing-stripe-ops.ts');
-  assert.deepEqual([...STRIPE_WEBHOOK_EVENTS].sort(), ['charge.refunded', 'checkout.session.completed', 'checkout.session.expired']);
-  const { order, stripe, fakt, p } = setup();
-  stripe.refunded = 10000;
-  const ev = signed({ id: 'evt_fakerefund9', type: 'refund.updated', livemode: true,
-    data: { object: { id: 're_fake1', object: 'refund', status: 'succeeded', amount: 10000, payment_intent: order.paymentId, metadata: {} } } });
-  const before = stripe.calls.length;
-  assert.equal(await p.verifyRefund(ev.raw, ev.header), null, 'refund.updated → not a refund event here');
-  assert.equal(stripe.calls.length, before, 'no Stripe read'); assert.equal(fakt.posts.length, 0);
+  assert.deepEqual([...STRIPE_WEBHOOK_EVENTS], ['checkout.session.completed', 'checkout.session.expired', 'charge.refunded', 'refund.updated']);
+  const s = fakeStripeOps();
+  // An endpoint created before SC-019f: the three earlier events only.
+  s.endpoints.push({ id: 'we_fakeold', url: STRIPE_WEBHOOK_URL, status: 'enabled', metadata: { app: 'skillcheck-core' },
+    enabled_events: ['checkout.session.completed', 'checkout.session.expired', 'charge.refunded'] });
+  const env = { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', NEXT_PUBLIC_SITE_URL: 'https://skillcheck.pl', STRIPE_SECRET_KEY: LIVE };
+  const fetchAll = async (url, init) => (String(url).includes('fakturownia.pl') ? json([]) : s.fetch(url, init));
+  const old = await stripeOpsStatus(env, fetchAll);
+  assert.equal(old.stripe.webhook, 'incomplete');
+  assert.deepEqual(old.stripe.webhookMissingEvents, ['refund.updated']);
+  assert.equal(s.calls.filter(c => c.method === 'POST').length, 0, 'status never changes the endpoint');
+  s.endpoints.at(-1).enabled_events.push('refund.updated');
+  const fixed = await stripeOpsStatus(env, fetchAll);
+  assert.equal(fixed.stripe.webhook, 'ok'); assert.deepEqual(fixed.stripe.webhookMissingEvents, []);
+  s.endpoints.push({ ...s.endpoints.at(-1), id: 'we_fakedup' });
+  const dup = await stripeOpsStatus(env, fetchAll);
+  assert.equal(dup.stripe.webhook, 'duplicate'); assert.equal(dup.stripe.webhookMissingEvents, null);
 });
 
-// Gap documented by the audit (owner question 1 in the check document): the refund's own
-// status (pending / succeeded / failed) is not read; a correction is issued for the
-// charge's amount_refunded at charge.refunded time.
-test.todo('SC-019e (#590): correction only after the refund status is succeeded (refund.updated) — waits for the owner decision');
+test('SC-019f: a pending refund issues no correction; pending→succeeded via refund.updated issues exactly one; redeliveries add nothing', async () => {
+  const t = setup();
+  const run = refundRunner(t);
+  assert.equal(await issueOrderInvoice(t.order, t.deps), 'issued');
+  // Stripe created the refund as pending (charge.refunded fires at creation; the body says 99999).
+  t.stripe.refundList = [{ id: 're_fakeone1', amount: 25000, status: 'pending' }];
+  assert.deepEqual(await run('charge.refunded'), { state: 'refund_ignored' });
+  assert.deepEqual(await run('refund.updated', { status: 'pending' }), { state: 'refund_ignored' });
+  assert.equal(corrections(t.fakt).length, 0); assert.equal(t.mem.refunds.size, 0, 'a pending refund is not recorded');
+  assert.ok(t.stripe.calls.includes('GET /v1/refunds'), 'the status came from the API');
+  // Stripe confirms it: refund.updated with status succeeded.
+  t.stripe.refundList[0].status = 'succeeded';
+  assert.deepEqual(await run('refund.updated', { n: 2 }), { state: 'refund_issued' });
+  const [doc] = corrections(t.fakt);
+  assert.equal(doc.oid, `core-korekta:${t.order.id}:25000`); assert.equal(doc.price_gross, '-250.00');
+  // Redeliveries of either event and a late charge.refunded: one correction only.
+  assert.deepEqual(await run('refund.updated', { n: 2 }), { state: 'refund_already_issued' });
+  assert.deepEqual(await run('charge.refunded', { n: 3 }), { state: 'refund_already_issued' });
+  assert.equal(corrections(t.fakt).length, 1); assert.equal(t.mem.refunds.get(t.order.id).total, 25000);
+  // A refund that succeeded before its charge.refunded was handled is picked up by charge.refunded too.
+  const c = setup();
+  c.stripe.refundList = [{ id: 're_fakeone2', amount: 10000, status: 'succeeded' }];
+  assert.deepEqual(await refundRunner(c)('charge.refunded'), { state: 'refund_issued' });
+  assert.deepEqual(c.fakt.posts.map(x => x.kind), ['vat', 'correction'], 'rule 2: the invoice first, then the correction');
+});
+
+test('SC-019f: pending→failed, canceled and requires_action refunds produce no correction and record nothing', async () => {
+  for (const status of ['failed', 'canceled', 'requires_action']) {
+    const t = setup();
+    const run = refundRunner(t);
+    t.stripe.refundList = [{ id: 're_fakeone1', amount: 60000, status: 'pending' }];
+    assert.deepEqual(await run('charge.refunded'), { state: 'refund_ignored' }, status);
+    t.stripe.refundList[0].status = status;
+    // The body claims succeeded; the API says otherwise.
+    assert.deepEqual(await run('refund.updated', { status: 'succeeded', n: 2 }), { state: 'refund_ignored' }, status);
+    assert.equal(t.fakt.posts.length, 0, status); assert.equal(t.fakt.listings.length, 0, status);
+    assert.equal(t.mem.refunds.size, 0, status); assert.equal(t.mem.corrections.size, 0, status);
+  }
+});
+
+test('SC-019f: mixed refunds — only the succeeded amount is corrected; failed and pending ones are ignored; every page is read', async () => {
+  const t = setup();
+  const run = refundRunner(t);
+  t.stripe.refundList = [{ id: 're_fakeok1', amount: 20000, status: 'succeeded' }, { id: 're_fakefail1', amount: 30000, status: 'failed' },
+    { id: 're_fakepend1', amount: 5000, status: 'pending' }, { id: 're_fakeok2', amount: 7500, status: 'succeeded' }];
+  t.stripe.refundPageSize = 2;
+  assert.deepEqual(await run('charge.refunded'), { state: 'refund_issued' });
+  assert.equal(t.stripe.calls.filter(c => c === 'GET /v1/refunds').length, 2, 'both pages read');
+  assert.deepEqual(corrections(t.fakt).map(d => [d.oid, d.price_gross]), [[`core-korekta:${t.order.id}:27500`, '-275.00']]);
+  const post = t.fakt.posts.at(-1);
+  assert.equal(post.positions[0].correction_before_attributes.total_price_gross, '600.00');
+  assert.equal(post.positions[0].correction_after_attributes.total_price_gross, '325.00');
+  assert.equal(post.correction_reason, 'Częściowy zwrot płatności');
+  // The pending one succeeds later: one more correction for the difference only.
+  t.stripe.refundList[2].status = 'succeeded';
+  assert.deepEqual(await run('refund.updated', { refundId: 're_fakepend1', n: 2 }), { state: 'refund_issued' });
+  assert.deepEqual(corrections(t.fakt).map(d => d.price_gross), ['-275.00', '-50.00']);
+  // A failed refund's update changes nothing.
+  assert.deepEqual(await run('refund.updated', { refundId: 're_fakefail1', status: 'failed', n: 3 }), { state: 'refund_already_issued' });
+  assert.equal(corrections(t.fakt).length, 2);
+  // A malformed or foreign refund row in the list is refused (400), nothing issued.
+  const bad = setup();
+  for (const row of [{ id: 're_fakex1', amount: -1, status: 'succeeded' }, { id: 're_fakex1', amount: 100, status: 'succeeded', currency: 'eur' },
+    { id: 're_fakex1', amount: 100, status: 'succeeded', payment_intent: 'pi_fakeother9' }, { id: 'nope', amount: 100, status: 'succeeded' }]) {
+    bad.stripe.refundList = [row];
+    await assert.rejects(refundRunner(bad)('charge.refunded'), e => e.code === 'SC19_PAYMENT_NOTIFICATION_INVALID', JSON.stringify(row));
+  }
+  assert.equal(bad.fakt.posts.length, 0);
+});
+
+test('SC-019f: retries and concurrent deliveries still give one correction; failures log fixed codes only; refunds never touch the package', async () => {
+  const t = setup();
+  const used = new Set();
+  const deps = { ...t.deps, store: recordingStore(t.mem.store, used) };
+  const run = refundRunner(t, deps);
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => { logged.push(args); };
+  try {
+    t.stripe.refundList = [{ id: 're_fakeone1', amount: 60000, status: 'succeeded' }];
+    // Stripe cannot list the refunds: 503 (redelivery), nothing recorded.
+    t.stripe.refundsDown = true;
+    await assert.rejects(run('refund.updated'), e => e.code === 'SC19_PAYMENT_RETRY');
+    assert.equal(t.mem.refunds.size, 0); assert.equal(t.fakt.posts.length, 0);
+    t.stripe.refundsDown = false;
+    // Fakturownia down for the correction: 503, then the redelivery issues it once.
+    assert.equal(await issueOrderInvoice(t.order, deps), 'issued');
+    t.fakt.fail = 1;
+    await assert.rejects(run('refund.updated'), e => e.code === 'SC19_PAYMENT_RETRY');
+    // Another delivery holds the correction lease: 503, nothing sent.
+    await t.mem.store.leaseCorrection(t.order.id, t.deps.now(), 60_000);
+    const posts = t.fakt.posts.length;
+    await assert.rejects(run('charge.refunded'), e => e.code === 'SC19_PAYMENT_RETRY');
+    assert.equal(t.fakt.posts.length, posts);
+    await t.mem.store.releaseCorrection(t.order.id);
+    // Lost response: found by oid on the next delivery, never a second document.
+    t.fakt.loseResponse = true;
+    await assert.rejects(run('charge.refunded', { n: 2 }), e => e.code === 'SC19_PAYMENT_RETRY');
+    assert.deepEqual(await run('refund.updated', { n: 3 }), { state: 'refund_already_issued' });
+    assert.deepEqual(await run('refund.updated', { n: 3 }), { state: 'refund_already_issued' });
+  } finally { console.error = original; }
+  assert.deepEqual(corrections(t.fakt).map(d => [d.oid, d.price_gross]), [[`core-korekta:${t.order.id}:60000`, '-600.00']]);
+  assert.equal(t.fakt.posts.at(-1).correction_reason, 'Zwrot całej płatności');
+  assert.ok(logged.length >= 3);
+  for (const args of logged) for (const a of args)
+    assert.ok(typeof a === 'number' || (typeof a === 'string' && /^[A-Za-z0-9_\-]{1,64}$/.test(a)), `fixed code: ${JSON.stringify(a)}`);
+  for (const args of logged) for (const f of [BUYER_NIP, 'Firma Kupująca', 'faktury@example.test', 'Testowa', 'synthetic-token-123', 'whsec_', 'sk_live_'])
+    assert.equal(args.some(a => String(a).includes(f)), false, f);
+  for (const m of used) assert.ok(ACCOUNTING.has(m), `store method ${m}`);
+  assert.equal(t.order.status, 'paid'); assert.equal(t.order.credits, 120, 'the package and the CV pool are unchanged');
+});
+
+test('SC-019f: TEST mode never reaches Fakturownia; other mode and the other application are ignored before any read', async () => {
+  const t = setup({ order: { scope: { ...liveScope, mode: 'test' } } });
+  t.stripe.refundList = [{ id: 're_fakeone1', amount: 10000, status: 'succeeded' }];
+  assert.deepEqual(await refundRunner(t)('refund.updated'), { state: 'refund_ignored' });
+  assert.equal(t.fakt.posts.length, 0); assert.equal(t.fakt.listings.length, 0);
+  assert.equal(t.mem.refunds.size, 0); assert.equal(t.mem.invoices.size, 0); assert.equal(t.mem.corrections.size, 0);
+  const l = setup();
+  const before = l.stripe.calls.length;
+  assert.deepEqual(await refundRunner(l)('refund.updated', { livemode: false }), { state: 'ignored' });
+  assert.deepEqual(await refundRunner(l)('refund.updated', { metadata: { app: 'skillcheck-preselekcja' } }), { state: 'ignored' });
+  assert.equal(l.stripe.calls.length, before, 'no Stripe read');
+  l.stripe.app = 'skillcheck-preselekcja';
+  assert.deepEqual(await refundRunner(l)('refund.updated'), { state: 'ignored' }, 'the other application by its PaymentIntent');
+  assert.equal(l.stripe.calls.includes('GET /v1/refunds'), false);
+  assert.equal(l.fakt.posts.length, 0);
+});

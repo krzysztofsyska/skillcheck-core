@@ -18,7 +18,8 @@
  *    written ONLY when a product is created: an existing product is never changed
  *    (status reports whether it matches). The webhook endpoint
  *    https://skillcheck.pl/api/billing/stripe/webhook with checkout.session.completed,
- *    checkout.session.expired and charge.refunded. Its signing secret is returned
+ *    checkout.session.expired, charge.refunded and refund.updated (R7 SC-019f). `status`
+ *    lists the events an existing endpoint lacks (webhookMissingEvents). Its signing secret is returned
  *    ONLY in the response that created it (Stripe shows it only then). An existing
  *    price that differs from the catalog is reported, never changed. Nothing is ever
  *    deleted, and endpoints of other URLs (skillcheck-preselekcja) are never touched.
@@ -36,8 +37,10 @@ import { STRIPE_APP, STRIPE_CATALOG, stripeLookupKey, type StripePackageCode } f
 export const STRIPE_OPS_TOKEN_SHA256 = '5badb0db026e3a6c16e8649a8a058418c8711226836d19550e6ddb7dd92f2c07';
 export const STRIPE_OPS_HEADER = 'x-skillcheck-ops';
 export const STRIPE_WEBHOOK_URL = 'https://skillcheck.pl/api/billing/stripe/webhook';
-/** checkout.session.expired is already handled (R7 PR #578), so the endpoint gets it too. */
-export const STRIPE_WEBHOOK_EVENTS = Object.freeze(['checkout.session.completed', 'checkout.session.expired', 'charge.refunded']);
+/** checkout.session.expired is already handled (R7 PR #578), so the endpoint gets it too.
+ * refund.updated (R7 SC-019f, pending owner decision, see PR #680): a Fakturownia
+ * correction only for a refund Stripe reports as succeeded, so a refund that turns succeeded later is picked up. */
+export const STRIPE_WEBHOOK_EVENTS = Object.freeze(['checkout.session.completed', 'checkout.session.expired', 'charge.refunded', 'refund.updated']);
 const CODES: readonly StripePackageCode[] = ['PRESELEKCJA', 'WERYFIKACJA', 'ASSESSMENT_CENTER'];
 
 /** Constant-time check of the header against the stored hash. */
@@ -160,8 +163,11 @@ export async function stripeOpsStatus(env: Record<string, string | undefined>, h
     }
     const endpoints = await findEndpoints(call);
     const events = endpoints[0] && Array.isArray(endpoints[0].enabled_events) ? endpoints[0].enabled_events : [];
+    // R7 SC-019f: which of our events the (single) endpoint lacks, e.g. refund.updated on an
+    // endpoint created before it was added. Event names only; null when there are several.
+    const webhookMissingEvents = endpoints.length > 1 ? null : STRIPE_WEBHOOK_EVENTS.filter(e => !events.includes(e));
     return { ...report, stripe: { ok: true, extendedOnSale: onSale, prices, products, webhook: endpoints.length === 0 ? 'missing' : endpoints.length > 1 ? 'duplicate'
-      : STRIPE_WEBHOOK_EVENTS.every(e => events.includes(e)) && endpoints[0].status === 'enabled' ? 'ok' : 'incomplete' } };
+      : webhookMissingEvents!.length === 0 && endpoints[0].status === 'enabled' ? 'ok' : 'incomplete', webhookMissingEvents } };
   } catch (e) {
     return { ...report, stripe: { ok: false, reason: 'stripe_api', status: e instanceof StripeOpsError ? e.status : 0,
       code: e instanceof StripeOpsError ? e.stripeCode : null } };
