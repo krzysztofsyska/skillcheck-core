@@ -18,7 +18,12 @@ import { ids, sessionPayload } from './helpers/ac-session-payload.mjs';
 const root = resolve(import.meta.dirname, '..');
 const STAFF_AREAS = ['app/dashboard/', 'app/operator/'];
 const FORBIDDEN_MODULE = /(^|\/)lib\/assessment-center-(session|pair|report|evaluation)/;
-const AC_TOKEN = /\bprivate\.ac_\w+|\bac_(session|sheet|submit|record|confirm|reconcil|competency|assessor|pair|assign)\w*|assessment[-_]center[-_](session|pair|report|evaluation)/;
+// Any `ac_*` table, RPC or column name (ac_read_pair, ac_find_pair, ac_assessor_display_names, ... included) and any
+// `private.ac_*` object. `\b` keeps unrelated identifiers such as `sc_ac_x` or `back_ac_` out. A name is exempt only
+// if it is listed here, with the reason; the list is empty because no candidate-facing code may name an AC object.
+const AC_EXCEPTIONS = new Set([]);
+const AC_TOKEN_RE = /\bprivate\.ac_\w+|\bac_\w+|assessment[-_]center[-_](session|pair|report|evaluation)/g;
+const AC_TOKEN = { test: text => [...text.matchAll(AC_TOKEN_RE)].some(match => !AC_EXCEPTIONS.has(match[0])) };
 // Generated DB types name every table but carry no data: ignored by the token scan only.
 const TYPES_ONLY = new Set(['lib/supabase/database.types.ts']);
 
@@ -84,6 +89,14 @@ test('SC-016t static guard: no route outside /dashboard and /operator reaches AC
       const hits = findViolations(injected);
       assert.deepEqual(hits.map(hit => hit.entry), ['app/zadanie-kompetencyjne/leak/route.ts'], kind);
     }
+    // Dynamic routes are scanned like static ones, and every existing ac_* RPC name is caught, not only the session ones.
+    for (const rpc of ['ac_read_pair', 'ac_find_pair', 'ac_assign_pair', 'ac_submit_sheet', 'ac_assessor_display_names', 'ac_package_required']) {
+      const probe = new Map(files);
+      probe.set('app/api/probe/[id]/route.ts', `import { createClient } from '../../../../lib/supabase/server';\nexport async function GET(_r: Request, { params }: { params: Promise<{ id: string }> }) { const s = await createClient(); return Response.json((await s.rpc('${rpc}', { id: (await params).id })).data); }\n`);
+      assert.deepEqual(findViolations(probe).map(hit => hit.entry), ['app/api/probe/[id]/route.ts'], rpc);
+    }
+    // The exceptions list is explicit and empty: nothing is silently exempt.
+    assert.equal(AC_EXCEPTIONS.size, 0);
     // The same routes inside the staff area are allowed: the guard is about the boundary.
     const staff = new Map(files);
     staff.set('app/dashboard/zz/route.ts', "import { parseAssessmentCenterSession } from '../../../lib/assessment-center-session.ts';\nexport const GET = () => new Response(String(parseAssessmentCenterSession));\n");
@@ -113,6 +126,7 @@ async function startStub(t, requests) {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     res.setHeader('Content-Type', 'application/json');
     if (url.pathname === '/auth/v1/user') return res.end(JSON.stringify({ id: userId, aud: 'authenticated', email: 'test@example.invalid' }));
+    if (url.pathname === '/auth/v1/settings') return res.end('{}'); // health probe: a working backend, so no route is 5xx for lack of one
     if (!url.pathname.startsWith('/rest/v1/')) { res.statusCode = 404; return res.end('{}'); }
     const name = url.pathname.split('/').at(-1);
     requests.push({ name, auth: req.headers.authorization ?? null, path: url.pathname });
@@ -136,7 +150,7 @@ async function startNext(t, stubPort) {
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
     env: { ...process.env, VERCEL_ENV: 'preview', AC_PAIRED_SHEETS_PREVIEW: 'true', COMPETENCY_CANDIDATE_PREVIEW: 'true', COMPETENCY_BROKER_ENABLED: 'true',
-      SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '', NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stubPort}`, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key', NEXT_PUBLIC_SITE_URL: base },
+      SC19_LIVE_EXTENDED_PACKAGES_ENABLED: '', SC19_PACKAGES_ENABLED: 'true', NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stubPort}`, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key', NEXT_PUBLIC_SITE_URL: base },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = ''; child.stdout.on('data', chunk => logs += chunk); child.stderr.on('data', chunk => logs += chunk);
@@ -185,20 +199,23 @@ test('SC-016t HTTP: candidate and no-session requests never get AC session data;
       }
     }
   });
-  await t.test('candidate competency routes answer without AC data, headers or ac_* backend calls', async () => {
-    const attempts = [
-      ['/zadanie-kompetencyjne', {}], ['/zadanie-kompetencyjne?session=' + ids.session, {}],
-      ['/api/competency/attempt', { method: 'GET' }], ['/api/competency/attempt', { method: 'HEAD' }],
-      ['/api/competency/attempt', { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ action: 'inspect', session: ids.session, recruitment: recA, application: ids.applicationA }) }],
-      ['/api/competency/attempt', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"ac_session_read","session":"' + ids.session + '"}' }],
-    ];
-    for (const [path, options] of attempts) {
-      const { res, text, seen } = await call(path, { cookie: candidateCookie, ...options });
-      assert.ok(res.status < 500 || res.status === 503, `${options.method ?? 'GET'} ${path} -> ${res.status}`);
+  await t.test('candidate competency routes answer without AC data, headers or ac_* backend calls (5xx, 503 included, fails)', async () => {
+    // The broker POST handler cannot run under `next start` (pinned HTTPS origin, non-loopback gateway DSN): its
+    // behaviour with a real candidate session is proved in tests/ac-candidate-boundary-broker.test.mjs. Here only
+    // answers that come from a handler that demonstrably ran are accepted: 405 from the real broker route, and the pages.
+    for (const method of ['GET', 'HEAD', 'PUT', 'DELETE']) {
+      const { res, text, seen } = await call('/api/competency/attempt', { cookie: candidateCookie, method });
+      assert.equal(res.status, 405, `${method} /api/competency/attempt -> ${res.status} (the route handler must have run)`);
+      if (method !== 'HEAD') assert.deepEqual(JSON.parse(text), { error: 'method_not_allowed' });
+      assert.doesNotMatch(text, AC_DATA); assert.doesNotMatch([...res.headers.entries()].join('\n'), AC_DATA);
+      assert.deepEqual(acCalls(seen), []);
+    }
+    for (const path of ['/zadanie-kompetencyjne', '/zadanie-kompetencyjne?session=' + ids.session, '/zadanie-kompetencyjne?ac_session_read=1']) {
+      const { res, text, seen } = await call(path, { cookie: candidateCookie });
+      assert.ok(res.status < 500, `${path} -> ${res.status}`);
       assert.doesNotMatch(text, AC_DATA, path);
       assert.doesNotMatch([...res.headers.entries()].join('\n'), AC_DATA, path);
       assert.deepEqual(acCalls(seen), [], path);
-      assert.ok(!seen.some(request => request.name === 'ac_session_read'), path);
     }
   });
   await t.test('every static candidate-facing page and route (found in the app tree) leaks nothing, with and without a candidate cookie', async () => {
@@ -207,7 +224,7 @@ test('SC-016t HTTP: candidate and no-session requests never get AC session data;
     for (const path of paths) {
       for (const cookie of [undefined, candidateCookie]) {
         const { res, text, seen } = await call(path, { cookie });
-        assert.ok(res.status < 500 || res.status === 503, `${path} -> ${res.status}`);
+        assert.ok(res.status < 500, `${path} -> ${res.status} (5xx, 503 included, fails)`);
         assert.doesNotMatch(text, AC_DATA, path);
         assert.deepEqual(acCalls(seen), [], path);
       }

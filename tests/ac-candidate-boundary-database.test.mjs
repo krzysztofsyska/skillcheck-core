@@ -11,7 +11,7 @@ const denied = error => ['42501', 'PT404'].includes(error.code);
 const rolesWithoutAc = ['anon', 'competency_test_gateway'];
 
 test('SC-016t: anon, competency gateway and a non-member cannot read AC session data or assessor sheets', async t => {
- const e = await sessionBoot(t), { db, h, call } = e;
+ const e = await sessionBoot(t, { throughMigration: null }), { db, h, call } = e;
  const f1 = await e.finalist(), f2 = await e.finalist();
  const { sessionId, stages } = await e.plan(f1);
  await h.asUser(f1.owner);
