@@ -5,7 +5,7 @@ import { exerciseContext } from '../../../../../../lib/exercise-context';
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../lib/assessment-center-preview';
 import { loadAcPackageState } from '../../../../../../lib/assessment-center-package';
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../lib/paid-package-screens';
-import { AC_PACKAGE_MISSING_TEXT, acChangeAssessments, acStageTypes, parseAssessmentCenterSession, parseReconciliationForm } from '../../../../../../lib/assessment-center-session';
+import { AC_NOT_SHORTLISTED_TEXT, AC_PACKAGE_MISSING_TEXT, acChangeAssessments, acNotShortlisted, acStageTypes, parseAssessmentCenterSession, parseReconciliationForm } from '../../../../../../lib/assessment-center-session';
 import { hrbpCaseTemplate } from '../../../../../../lib/assessment-center-session-template';
 import { bindMethodToDefinitions } from '../../../../../../lib/method-binding';
 
@@ -33,7 +33,7 @@ function failure(error: { code?: string; message?: string }): AcSessionActionSta
   if (message.includes('Stage revision already has assessments')) return { error: 'To ćwiczenie ma już przypisanych asesorów poza sesją. Zapisz nową wersję ćwiczenia i wybierz ją jako etap.' };
   if (error.code === 'PT409') return { error: 'Stan sesji zmienił się albo zapis już istnieje. Odśwież stronę i sprawdź, co zostało zapisane.' };
   if (error.code === '22023') return { error: 'Sprawdź wypełnione pola: brakuje wymaganej treści albo jest za krótka.' };
-  if (message.includes('Finalist must be shortlisted')) return { error: 'Finalistą może być tylko osoba z aktualnej krótkiej listy tej rekrutacji.' };
+  if (acNotShortlisted(message)) return { error: AC_NOT_SHORTLISTED_TEXT };
   if (message.includes('Session is not open')) return { error: 'Sesja nie jest otwarta. W szkicu i po zamknięciu nie można dodawać ocen, uzgodnień ani zapisów.' };
   if (message.includes('Assessor required')) return { error: 'Ten zapis może dodać tylko asesor przypisany do tego etapu.' };
   return { error: 'Nie zapisano. Sprawdź uprawnienia oraz stan rekrutacji i sesji.' };
@@ -120,7 +120,7 @@ export async function addAcSessionFinalist(route: AcSessionRoute, _previous: AcS
   const loaded = await sessionOf(route, true);
   if ('error' in loaded) return loaded;
   const application = field(form, 'application');
-  if (!uuid.test(application)) return { error: 'Wybierz osobę z krótkiej listy.' };
+  if (!uuid.test(application)) return { error: 'Wybierz osobę z shortlisty.' };
   const result = await loaded.base.client.rpc('ac_session_add_finalist', { session: loaded.sessionId, application });
   return result.error ? failure(result.error) : done(route);
 }

@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/behavior-context';
 import { assessmentCenterPairAssignError, parseAssessmentCenterSheetForm } from '../../../../../lib/assessment-center-pair';
+import { AC_NOT_SHORTLISTED_TEXT, acNotShortlisted } from '../../../../../lib/assessment-center-session';
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../lib/assessment-center-preview';
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../lib/assessment-center-package';
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../lib/paid-package-screens';
@@ -31,7 +32,7 @@ export async function assignAssessmentCenterPair(route: Route, _previous: Paired
   const refusal = await packageRefusal(client, company.id);
   if (refusal) return { error: refusal };
   const result = await client.rpc('ac_assign_pair', { application: route.applicationId, revision: route.definitionId, first_id: first, second_id: second });
-  if (result.error) return { error: assessmentCenterPairAssignError(result.error.code) };
+  if (result.error) return { error: assessmentCenterPairAssignError(result.error.code, result.error.message) };
   revalidatePath(path(route));
   return { saved: true };
 }
@@ -52,6 +53,7 @@ export async function submitAssessmentCenterSheet(route: Route, pairId: string, 
   try { sheet = parseAssessmentCenterSheetForm(revision.data.definition, form); }
   catch (error) { return { error: error instanceof Error ? error.message : 'Sprawdź oceny i uzasadnienia.' }; }
   const result = await client.rpc('ac_submit_sheet', { pair_id: pairId, sheet });
+  if (acNotShortlisted(result.error?.message)) return { error: AC_NOT_SHORTLISTED_TEXT };
   if (result.error) return { error: result.error.code === 'PT409'
     ? 'Nie zmieniono arkusza. Mógł zostać już oddany albo dostęp został wstrzymany. Odśwież stronę, aby sprawdzić zapis.'
     : 'Nie potwierdzono zapisu. Sprawdź dostęp i stan rekrutacji; wpisana treść pozostaje w formularzu.' };
