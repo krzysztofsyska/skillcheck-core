@@ -17,6 +17,34 @@ test('invented quote is removed and verdict becomes missing', () => {
   assert.equal(finding.verdict, 'missing');
   assert.deepEqual(finding.evidence, []);
 });
+test('a claim without any verified quote loses its explanation, other fields stay', () => {
+  for (const verdict of ['supported', 'partial', 'contradicted']) {
+    for (const evidence_quotes of [['SAP'], ['SAP', 'Oracle'], []]) {
+      const [finding] = parseEvidenceOutput({ criteria: [{ ...valid.criteria[0], verdict, evidence_quotes,
+        missing_info: 'Zakres', suggested_question: 'Jaki zakres?', explanation: 'Zna SAP' }] }, claim);
+      assert.deepEqual(finding, { criterion_id: 'task:1', verdict: 'missing', evidence: [],
+        missing_info: 'Zakres', suggested_question: 'Jaki zakres?', explanation: null }, `${verdict} ${evidence_quotes}`);
+    }
+  }
+});
+test('one real quote among invented ones keeps the verdict and the explanation', () => {
+  for (const verdict of ['supported', 'partial', 'contradicted']) {
+    const [finding] = parseEvidenceOutput({ criteria: [{ ...valid.criteria[0], verdict,
+      evidence_quotes: ['SAP', '"CRM" i wdrożeniami'] }] }, claim);
+    assert.equal(finding.verdict, verdict);
+    assert.deepEqual(finding.evidence.map(item => item.quote), ['„CRM”  i wdrożeniami']);
+    assert.equal(finding.explanation, 'Wskazane w CV');
+  }
+});
+test('a row the model itself marked missing keeps its explanation', () => {
+  for (const evidence_quotes of [[], ['SAP'], ['"CRM" i wdrożeniami']]) {
+    const [finding] = parseEvidenceOutput({ criteria: [{ ...valid.criteria[0], verdict: 'missing',
+      evidence_quotes, explanation: 'CV nie opisuje SAP' }] }, claim);
+    assert.equal(finding.verdict, 'missing');
+    assert.deepEqual(finding.evidence, []);
+    assert.equal(finding.explanation, 'CV nie opisuje SAP');
+  }
+});
 test('Zod rejects overall rating, score, hiring recommendations and nested fields', () => {
   for (const bad of [
     { ...valid, overall_score: 95 }, { ...valid, recommendation: 'hire' },
