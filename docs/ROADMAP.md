@@ -197,7 +197,7 @@ posiadane; inaczej pytanie do właściciela). Wycena — decyzja właściciela, 
 
 | Krok | Gotowe, gdy | Status | Dowód |
 |---|---|---|---|
-| Test na dwóch fikcyjnych firmach na Preview: koszt każdego zlecenia, limity budżetu, ostrzeżenie, rozdzielenie budżetów, wybór modelu | test końcowy przechodzi; policzone koszty różnią się od rachunku dostawcy AI o mniej niż 5% | DO ZROBIENIA (wymaga klucza dostawcy AI na Preview — zob. „Czeka na właściciela”) | — |
+| Test na dwóch fikcyjnych firmach na Preview: koszt każdego zlecenia, limity budżetu, ostrzeżenie, rozdzielenie budżetów, wybór modelu | test końcowy przechodzi; policzone koszty różnią się od rachunku dostawcy AI o mniej niż 5% | W TOKU (część bez klucza AI przetestowana na PostgreSQL 16 z atrapą dostawcy: koszt każdej próby, ostrzeżenie 80% i blokada 100%, rozdzielenie firm, wybór modelu, zgodność z rachunkiem syntetycznym; zostaje przejście na Preview z prawdziwym kluczem i porównanie z rachunkiem dostawcy — oba NOT RUN, zob. „Czeka na właściciela”) | PR #699: `tests/sc021a-ai-cost-two-companies-database.test.mjs` w `npm run test:ai-budget-db` (CI), `docs/checks/sc021a-ai-cost-two-companies-2026-12-21.md` |
 | Włączenie na produkcji przed pierwszą płatną sprzedażą | mechanizm włączony; zmiana ustawień produkcji tylko za zgodą właściciela | DO ZROBIENIA | — |
 
 ## Wstrzymane do pierwszej sprzedaży
