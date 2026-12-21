@@ -6,6 +6,7 @@ import { companyAccess } from '../../../../../../../../lib/company-access';
 import { loadScreeningContext, runScreeningCommand } from '../../../../../../../../lib/screening-flow';
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
 import { evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { shortlistError } from '../../../../../../../../lib/screening-shortlist';
 
 export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const { client, canEdit } = await companyAccess(route.companyId);
@@ -122,4 +123,45 @@ export async function reviewEvidenceRow(
   if (result.error) return { error: 'Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.' };
   revalidatePath(screeningPath(route));
   return { saved: true, message: 'Zapisano decyzję człowieka.' };
+}
+
+// Shortlista jest pokazywana także w raporcie, zadaniach, Assessment Center i scenariuszu rozmowy.
+const revalidateShortlist = (route: ScreeningRoute) => revalidatePath(`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}`, 'layout');
+
+/** SC-008a: a human selection based on exactly the analysis and review shown in the form. */
+export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+  const { client, canEdit } = await companyAccess(route.companyId);
+  if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
+  const analysisId = String(form.get('analysisId') ?? ''), reviewId = String(form.get('reviewId') ?? '');
+  const policyVersion = String(form.get('policyVersion') ?? '');
+  if (!isUuid(analysisId) || !isUuid(reviewId) || !/^screening-ranking-v\d{1,6}$/.test(policyVersion)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
+  try { await loadScreeningContext(client, route); }
+  catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  // The RPC accepts the last completed result even while a newer analysis is pending or failed.
+  const latest = await client.from('screening_analysis_versions').select('id')
+    .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
+    .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
+  if (latest.error || latest.data?.id !== analysisId) return { error: shortlistError('PT409', 'add') };
+  // Always 'manual': this screen shows no ranking or system suggestion the choice could come from.
+  // The RPC rechecks write access, freshness, the approved review and all expected IDs under lock.
+  const result = await client.rpc('add_recruitment_shortlist_entry', { target_application: route.applicationId, entry_source: 'manual', expected_analysis_id: analysisId, expected_review_id: reviewId, expected_policy_version: policyVersion });
+  if (result.error) return { error: shortlistError(result.error.code, 'add') };
+  revalidateShortlist(route);
+  return { saved: true, message: 'Dodano do shortlisty.' };
+}
+
+export async function removeFromShortlist(route: ScreeningRoute, entryId: string, _state: ScreeningFormState, _form: FormData): Promise<ScreeningFormState> {
+  const { client, canEdit } = await companyAccess(route.companyId);
+  if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
+  if (!isUuid(entryId)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
+  try { await loadScreeningContext(client, route); }
+  catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  // The RPC authorizes by the entry's company only; bind the entry to this application first.
+  const entry = await client.from('recruitment_shortlist_entries').select('id,removed_at')
+    .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', entryId).maybeSingle();
+  if (entry.error || !entry.data || entry.data.removed_at !== null) return { error: shortlistError('PT409', 'remove') };
+  const result = await client.rpc('remove_recruitment_shortlist_entry', { target_entry: entryId });
+  if (result.error) return { error: shortlistError(result.error.code, 'remove') };
+  revalidateShortlist(route);
+  return { saved: true, message: 'Usunięto z shortlisty.' };
 }
