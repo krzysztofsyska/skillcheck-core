@@ -15,6 +15,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { activeBoot, hash, users } from './helpers/competency-active-fixture.mjs';
 import { screeningEvidenceAiContract } from '../lib/screening-ai.ts';
+import { shortlistState } from '../lib/screening-shortlist.ts';
 
 class Redirect extends Error { constructor(to) { super(`redirect ${to}`); this.to = to; } }
 class NotFound extends Error { constructor() { super('not found'); } }
@@ -92,6 +93,29 @@ function dataApiClient(db, userId) {
 const form = fields => { const data = new FormData(); for (const [key, value] of Object.entries(fields)) data.append(key, value); return data; };
 const good = ['meets', 'meets', 'meets', 'meets', 'meets'];
 const changedText = /^Nic nie dodano: analiza, przegląd albo shortlista zmieniły się/;
+
+// Jednostkowo: stan shortlisty dla analizy, która jeszcze nie jest zakończona.
+const unitRanking = reason => ({ application_id: randomUUID(), analysis_id: null, review_id: null, rank: null, rankable: false,
+  eligibility_reason: reason, raw_score: null, coverage: null, total_criteria: 5, known_criteria: 0, below_count: 0, meets_count: 0,
+  above_count: 0, insufficient_data_count: 5, suggested_shortlist: false, ranking_policy_version: 'screening-ranking-v1',
+  shortlist_entry_id: null, shortlist_snapshot_current: null });
+const unitState = (status, { stale, row = unitRanking(status) } = {}) => shortlistState({ row,
+  analysis: { id: randomUUID(), execution_status: status }, historical: false, stale, materialProblem: '' });
+const staleText = 'Wynik jest nieaktualny. Uruchom nową analizę i zatwierdź jej wynik.';
+const waitingText = 'Poczekaj na zakończenie analizy, a potem zatwierdź jej wynik.';
+const retryText = 'Najpierw ponów analizę i zatwierdź jej wynik.';
+
+test('SC-008a jednostkowo: nieukończona analiza na nieaktualnym materiale mówi o nieaktualności, bez analizy zostaje stary tekst', () => {
+  for (const [status, oldText] of [['pending', waitingText], ['processing', waitingText], ['failed', retryText], ['cancelled', retryText]]) {
+    assert.deepEqual(unitState(status, { stale: true }), { entryId: null, outdated: false, source: null, missing: staleText }, `${status} + stale`);
+    assert.deepEqual(unitState(status, { stale: false }), { entryId: null, outdated: false, source: null, missing: oldText }, `${status} bez stale`);
+  }
+});
+
+test('SC-008a jednostkowo: nieczytelny wiersz rankingu daje brak stanu, a nie formularz', () => {
+  assert.equal(shortlistState({ row: null, analysis: { id: randomUUID(), execution_status: 'completed' }, historical: false, stale: false, materialProblem: '' }), null);
+  assert.equal(shortlistState({ row: null, analysis: null, historical: false, stale: false, materialProblem: '' }), null);
+});
 
 test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łańcuchu migracji', async t => {
   const env = await activeBoot(t, { fullChain: true });
@@ -374,10 +398,31 @@ test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łań
     } finally { for (const key of ['EXERCISE_AI_ENABLED', 'COMPETENCY_CANDIDATE_PREVIEW', 'VERCEL_ENV']) delete process.env[key]; }
   });
 
+  await t.test('błąd odczytu rankingu: strona mówi, że shortlisty nie da się sprawdzić, i nie pokazuje formularza', async () => {
+    const who = await approved();
+    await as('owner');
+    // Podmieniony jest tylko odczyt rankingu; reszta strony czyta dane normalnie.
+    const read = currentClient.rpc.bind(currentClient);
+    currentClient.rpc = (name, args) => name === 'get_screening_ranking'
+      ? { eq() { return this; }, then: (done, failed) => Promise.resolve({ data: null, error: { code: 'TEST_READ', message: 'niedostępne' } }).then(done, failed) }
+      : read(name, args);
+    const Page = appModule(resolve(root, screeningDir, 'page.tsx')).default;
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve(routeOf(who)), searchParams: Promise.resolve({}) }));
+    const block = html.match(/<section aria-label="Shortlista">.*?<\/section>/s)?.[0];
+    assert.ok(block, 'sekcja shortlisty na ekranie');
+    assert.match(block, /Nie udało się sprawdzić shortlisty\. Odśwież stronę\./);
+    noForm(block);
+    assert.doesNotMatch(block, /Tej osoby nie ma na shortliście|Ta osoba jest na shortliście/);
+    assert.equal((await entries(who)).length, 0);
+  });
+
   await t.test('zamknięta rekrutacja: nie można dodać, można usunąć', async () => {
-    const on = await approved(), off = await approved();
+    const on = await approved(), off = await approved(), outdated = await approved();
     const fields = shownForm(await section('owner', off));
     assert.ok((await add('owner', on, shownForm(await section('owner', on)))).saved);
+    // Wpis, który po dodaniu stał się nieaktualny: przy zamkniętej rekrutacji nie wolno kazać go usuwać i dodawać ponownie.
+    assert.ok((await add('owner', outdated, shownForm(await section('owner', outdated)))).saved);
+    await h.review(outdated, outdated.analysis_id);
     await h.asUser(users.owner);
     await db.query("update public.recruitments set status='closed' where id=$1", [seeded.recruitment.id]);
     const before = await snapshot();
@@ -385,6 +430,10 @@ test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łań
     assert.match((await add('owner', off, fields)).error, /^Nic nie dodano/);
     assert.equal(await snapshot(), before);
     assert.match(await section('owner', on), /Ta osoba jest na shortliście\./);
+    const outdatedHtml = await section('owner', outdated);
+    assert.match(outdatedHtml, /Ten wybór opiera się na starszej analizie/);
+    assert.match(outdatedHtml, /Nie można go teraz zaktualizować: po usunięciu osoba nie mogłaby zostać dodana z powrotem w tej chwili\./);
+    assert.doesNotMatch(outdatedHtml, /Aby go zaktualizować|usuń osobę z shortlisty i dodaj ją ponownie/);
     assert.ok((await remove('owner', on, (await active(on))[0].id)).saved);
     assert.deepEqual(await active(on), []);
   });

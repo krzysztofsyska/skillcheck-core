@@ -39,7 +39,8 @@ export function shortlistState(input: {
   let missing: string | null = null;
   if (input.materialProblem) missing = input.materialProblem;
   else if (input.historical) missing = 'Oglądasz starszą wersję analizy. Otwórz najnowszą.';
-  else if (analysis && analysis.execution_status !== 'completed') missing = missingLabels[analysis.execution_status];
+  // Nieaktualny materiał przed statusem: analiza w toku albo nieudana na starym materiale ma powiedzieć, że trzeba ją odświeżyć.
+  else if (analysis && analysis.execution_status !== 'completed') missing = input.stale ? missingLabels.stale : missingLabels[analysis.execution_status];
   else if (reason !== 'eligible' && reason !== 'insufficient_evidence') missing = missingLabels[reason];
   else if (input.stale) missing = missingLabels.stale;
   else if (!analysis || row.analysis_id !== analysis.id || row.review_id !== input.reviewId) missing = changed;

@@ -110,7 +110,9 @@ export default async function Screening({ params, searchParams }: { params: Prom
     <section aria-label="Shortlista"><h2>Shortlista</h2>
       {!shortlist ? <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p> : <>
         <p role="status">{shortlist.entryId ? 'Ta osoba jest na shortliście.' : 'Tej osoby nie ma na shortliście.'}</p>
-        {shortlist.outdated && <p className="notice">Ten wybór opiera się na starszej analizie, starszym przeglądzie albo danych zmienionych po dodaniu.{canEdit && ' Aby go zaktualizować, najpierw zatwierdź aktualną analizę, a potem usuń osobę z shortlisty i dodaj ją ponownie.'}</p>}
+        {shortlist.outdated && <p className="notice">Ten wybór opiera się na starszej analizie, starszym przeglądzie albo danych zmienionych po dodaniu.{canEdit && (reason
+          ? ' Nie można go teraz zaktualizować: po usunięciu osoba nie mogłaby zostać dodana z powrotem w tej chwili.'
+          : ' Aby go zaktualizować, najpierw zatwierdź aktualną analizę, a potem usuń osobę z shortlisty i dodaj ją ponownie.')}</p>}
         {canEdit && shortlist.entryId && <>
           <p>Usunięcie nie kasuje zapisanych wyników ani historii wyboru. Dopóki osoba nie wróci na shortlistę, nie otworzy testu kompetencji ani nie dokończy już rozpoczętego, a czas testu biegnie dalej. Ponowne dodanie wymaga aktualnej, zatwierdzonej analizy.</p>
           <ShortlistRemove key={shortlist.entryId} route={route} entryId={shortlist.entryId} />
