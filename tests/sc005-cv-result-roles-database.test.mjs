@@ -65,6 +65,7 @@ const Q_TASK = 'Prowadziłem analizy sprzedaży w SQL.';
 const Q_KPI = 'Raporty oddawałem w terminie co tydzień.';
 const Q_EXTRA = 'Układałem harmonogram raportów.';
 const FABRICATED = 'Kierowałem zespołem dwudziestu analityków.';
+const FABRICATED_CLAIM = 'Kandydat przez lata kierował działem analiz.';
 const rawCv = p => [`${p.first_name} ${p.last_name}`, `E-mail: ${p.email}`, `Telefon: ${p.phone}`, Q_TASK, Q_KPI, Q_EXTRA].join('\n');
 const secrets = p => [p.first_name, p.last_name, p.email, p.phone, p.phone.replace(/\D/g, '').slice(2)];
 
@@ -560,16 +561,51 @@ test('SC-005 + SC-006: CV → analiza (atrapa OpenAI) → wynik na ekranie → p
           contract.provider, contract.model, contract.model_revision, randomUUID()])).rows[0];
     };
     // Obecny format (v2): odpowiedź NIE jest odrzucana w całości. Zmyślony cytat jest wyrzucany,
-    // a wiersz bez żadnego prawdziwego cytatu dostaje werdykt „missing" (lib/screening-evidence-schema.ts).
+    // a wiersz bez żadnego prawdziwego cytatu dostaje werdykt „missing" i traci wyjaśnienie AI,
+    // które mogłoby powtarzać niepotwierdzone twierdzenie (SC-005b, lib/screening-evidence-schema.ts).
     const v2 = await restart(screeningEvidenceAiContract);
     assert.equal((await work(v2.attempt_id, answer({
-      'task:1': { verdict: 'supported', evidence_quotes: [FABRICATED] },
+      'task:1': { verdict: 'supported', evidence_quotes: [FABRICATED], explanation: FABRICATED_CLAIM },
       'kpi:1': { verdict: 'supported', evidence_quotes: [FABRICATED, Q_KPI] },
     }))).status, 'completed');
     const stored = await rows(v2.analysis_id);
     assert.deepEqual(stored.map(r => r.verdict), ['missing', 'supported', 'missing']);
     assert.deepEqual(stored.map(r => r.evidence.map(e => e.quote)), [[], [Q_KPI], []]);
     assert.ok(!JSON.stringify(stored.map(r => r.evidence)).includes(FABRICATED));
+    // Wiersz z choć jednym prawdziwym cytatem i wiersz, który model sam uznał za „missing", zostają bez zmian.
+    assert.deepEqual(stored.map(r => r.explanation), [null, 'CV mówi o terminach raportów.', 'CV nie opisuje kierowania zespołem.']);
+    assert.ok(!(await state()).includes(FABRICATED_CLAIM), 'twierdzenie bez pokrycia zapisane w bazie');
+    for (const role of ['owner', 'recruiter', 'viewer']) {
+      await as(role);
+      const html = await screeningPage(who);
+      assert.ok(!html.includes(FABRICATED_CLAIM), `${role} widzi twierdzenie bez pokrycia`);
+      const row = html.match(/<tr><th scope="row"><small>[^<]*task:1<\/small>.*?<\/tr>/s)?.[0];
+      assert.ok(row, `${role}: wiersz task:1 na ekranie`);
+      for (const text of ['Brak informacji', 'Nie znaleziono zweryfikowanych cytatów.']) assert.ok(row.includes(text), `${role}: ${text}`);
+      assert.ok(!row.includes('Wyjaśnienie AI'), `${role}: puste wyjaśnienie`);
+      assert.ok(html.includes('CV mówi o terminach raportów.'));
+    }
+    // Pusty tekst wyjaśnienia przechodzi przez przegląd, raport i CSV.
+    for (const { criterion_id: criterion } of stored) {
+      const row = await rowWithStamp(v2.analysis_id, criterion, 'owner');
+      await as('owner');
+      const saved = await screening().reviewEvidenceRow(who.route, v2.analysis_id, row.id, {}, rowForm(row, { intent: 'accepted' }));
+      assert.equal(saved.saved, true, `${criterion}: ${saved.error}`);
+    }
+    const version = (await latest(who)).latest_review_version;
+    await as('owner');
+    const approved = await screening().reviewAnalysis(who.route, v2.analysis_id, {},
+      form({ reviewVersion: String(version), disposition: 'approved', confirmed: 'on' }));
+    assert.equal(approved.saved, true, approved.error);
+    const client = await as('owner');
+    const report = await loadScreeningReport(client, who.companyId, who.recruitment.id, '5');
+    const reported = report.applications.find(a => a.ranking.application_id === who.application.id).criteria;
+    assert.deepEqual(reported.map(c => [c.matrixVerdict, c.explanation]), stored.map(r => [r.verdict, r.explanation]));
+    const csv = await exportScreeningReport(client, who.companyId, who.recruitment.id, '5');
+    assert.equal(csv.status, 200);
+    const csvText = await csv.text();
+    assert.ok(csvText.includes(v2.analysis_id));
+    assert.ok(!csvText.includes(FABRICATED_CLAIM));
     // Stan obecny, nie wymaganie: uzasadnienie tekstowe nie jest obowiązkowe; obowiązkowy jest cytat.
     const bare = await restart(screeningEvidenceAiContract);
     assert.equal((await work(bare.attempt_id, answer({ 'task:1': { explanation: '' } }))).status, 'completed');

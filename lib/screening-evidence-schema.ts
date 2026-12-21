@@ -63,13 +63,16 @@ export function parseEvidenceOutput(
     seen.add(row.criterion_id);
     const evidence = verifySnapshotQuotes(claim.input_cv_text_snapshot, claim.candidate_document_id, row.evidence_quotes);
     const verdict: EvidenceVerdict = evidence.length ? row.verdict : 'missing';
+    // The model claimed something, but none of its quotes is in the CV: its explanation
+    // may repeat the unsupported claim, so it is dropped together with the verdict.
+    const unsupportedClaim = row.verdict !== 'missing' && evidence.length === 0;
     return {
       criterion_id: row.criterion_id,
       verdict,
       evidence: verdict === 'missing' ? [] : evidence,
       missing_info: row.missing_info.trim(),
       suggested_question: row.suggested_question.trim(),
-      explanation: row.explanation.trim() || null,
+      explanation: unsupportedClaim ? null : row.explanation.trim() || null,
     };
   });
 }
