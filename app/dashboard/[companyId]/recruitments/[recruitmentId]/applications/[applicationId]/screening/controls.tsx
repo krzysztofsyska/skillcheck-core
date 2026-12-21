@@ -3,8 +3,9 @@
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { startAnalysis, retryAnalysis, reviewAnalysis } from './actions';
+import { startAnalysis, retryAnalysis, reviewAnalysis, addToShortlist, removeFromShortlist } from './actions';
 import { ratingLabels, reviewLabels, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import type { ShortlistSource } from '../../../../../../../../lib/screening-shortlist';
 import type { ScreeningCriterionResult, ScreeningResultReview, ScreeningCriterionReviewOverride } from '../../../../../../../../lib/supabase/database.types';
 
 function Feedback({ state }: { state: ScreeningFormState }) {
@@ -104,6 +105,25 @@ export function ReviewControl({ route, analysisId, version, criteria, stale, rev
       <label><input type="checkbox" name="confirmed" required /> Sprawdziłem/am wyniki oraz cytaty w CV.</label>
       <button>Zapisz przegląd</button>
     </fieldset>
+    <Feedback state={state} />
+  </form>;
+}
+
+export function ShortlistAdd({ route, source }: { route: ScreeningRoute; source: ShortlistSource }) {
+  const [state, submit, pending] = useActionState(addToShortlist.bind(null, route), {});
+  return <form action={submit}>
+    <input type="hidden" name="analysisId" value={source.analysisId} />
+    <input type="hidden" name="reviewId" value={source.reviewId} />
+    <input type="hidden" name="policyVersion" value={source.policyVersion} />
+    <button disabled={pending}>{pending ? 'Zapisywanie…' : 'Dodaj do shortlisty'}</button>
+    <Feedback state={state} />
+  </form>;
+}
+
+export function ShortlistRemove({ route, entryId }: { route: ScreeningRoute; entryId: string }) {
+  const [state, submit, pending] = useActionState(removeFromShortlist.bind(null, route, entryId), {});
+  return <form action={submit}>
+    <button disabled={pending}>{pending ? 'Zapisywanie…' : 'Usuń z shortlisty'}</button>
     <Feedback state={state} />
   </form>;
 }
