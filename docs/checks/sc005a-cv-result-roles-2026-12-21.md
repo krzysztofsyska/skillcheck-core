@@ -31,15 +31,18 @@ Plik testu: `tests/sc005-cv-result-roles-database.test.mjs`. Uruchamia go istnie
 | Dodanie i usunięcie z krótkiej listy (tylko funkcje bazy) | tak | tak | nie | nie |
 | Ranking, krótka lista, raport i CSV | tak | tak | tak | nie |
 
-## Ustalenia (nic nie zmieniałem)
+## Ustalenia (w SC-005a nic nie zmieniałem; punkt 3 poprawiony w SC-005b)
 
 1. **Krótkiej listy nie da się ułożyć w aplikacji.** `add_recruitment_shortlist_entry` i
    `remove_recruitment_shortlist_entry` istnieją w bazie, ale nie woła ich żadna akcja ani strona.
 2. Nowe analizy (macierz dowodów) nie dają punktów ani miejsca w rankingu i nie ma „sugestii"
    do listy; zostaje wybór ręczny. Tak opisuje to komentarz w migracji pracownika.
 3. Cytat spoza CV w obecnym formacie nie odrzuca całej odpowiedzi: cytat jest wyrzucany, wiersz
-   bez prawdziwego cytatu dostaje „brak informacji", wynik się zapisuje (wyjaśnienie tekstowe AI
-   z tego wiersza zostaje). Całość odrzuca baza i starszy format v1.
+   bez prawdziwego cytatu dostaje „brak informacji", wynik się zapisuje. Całość odrzuca baza
+   i starszy format v1. W SC-005a wyjaśnienie tekstowe AI z takiego wiersza zostawało; od SC-005b
+   (issue #702) nie jest zapisywane ani pokazywane, jeśli model twierdził coś innego niż „brak
+   informacji". Pola „brakujące informacje" i „pytanie" zostają bez zmian. Starych zapisanych
+   wyników to nie zmienia, a na produkcji działa dopiero po wdrożeniu pracownika analizy.
 4. Tekstowe uzasadnienie AI może być puste; obowiązkowy jest cytat.
 
 ## Czego to nie obejmuje
