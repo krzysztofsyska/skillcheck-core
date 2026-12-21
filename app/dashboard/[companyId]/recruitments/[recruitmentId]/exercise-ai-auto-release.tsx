@@ -31,7 +31,7 @@ export function ExerciseAiAutoReleaseSwitch({ companyId, recruitmentId, current,
       <label><input type="radio" name="mode" value="auto" required checked={mode === 'auto'} onChange={() => setMode('auto')}/>
         {' '}<strong>Automatycznie</strong> — nowe zadania przygotowane przez AI są zatwierdzane od razu, bez Twojej lektury.
         Zapisujemy, że zatwierdził je automat. Twoje poprawki zadania nadal czekają na Twoje zatwierdzenie.</label>
-      <p>W obu trybach test kompetencji może dostać tylko kandydat z krótkiej listy tej rekrutacji. To ustawienie niczego nie wysyła kandydatom.</p>
+      <p>W obu trybach test kompetencji może dostać tylko kandydat z shortlisty tej rekrutacji. To ustawienie niczego nie wysyła kandydatom.</p>
       {!editable && <p>Rekrutacja jest zamknięta albo stanowisko jest zarchiwizowane — trybu nie można zmienić.</p>}
       <button type="submit">{pending ? 'Zapisywanie…' : 'Zapisz tryb zatwierdzania'}</button>
     </fieldset>

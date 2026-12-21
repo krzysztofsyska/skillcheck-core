@@ -13,7 +13,7 @@ export async function ExerciseAiAutoReleaseSection({ client, companyId, recruitm
   const read = await client.rpc('read_exercise_ai_settings', { target_company: companyId, target_recruitment: recruitmentId });
   const current = read.error || typeof read.data !== 'boolean' ? null : read.data;
   // R1-AUTO-ACCESS: w trybie automatycznym baza wydaje dostęp do zwolnionego testu AI kandydatom
-  // z krótkiej listy (bez kliknięcia, idempotentnie) i zwraca listę. Niczego nie wysyła kandydatom.
+  // z shortlisty (bez kliknięcia, idempotentnie) i zwraca listę. Niczego nie wysyła kandydatom.
   let access: AutoAccess | 'package_required' | null | undefined;
   if (current === true && exerciseAiAutoAccessEnabled()) {
     // SC-016f: na produkcji (sprzedaż na żywo) bez potwierdzonego pakietu nie wołamy bazy (ona i tak odmawia PT402).
@@ -37,7 +37,7 @@ export function ExerciseAiAutoAccessList({ value, companyId, recruitmentId }: { 
   return <section>
     <h2>Dostęp do testu kompetencji wydany automatycznie</h2>
     {value === 'package_required' ? <p role="alert">{COMPETENCY_PACKAGE_MISSING_TEXT}</p> : !value ? <p role="alert">Nie udało się sprawdzić ani wydać dostępu automatycznie. Odśwież stronę za chwilę.</p> : <>
-      <p>W trybie „Automatycznie” kandydaci z krótkiej listy dostają dostęp do zatwierdzonego testu bez Twojego kliknięcia.
+      <p>W trybie „Automatycznie” kandydaci z shortlisty dostają dostęp do zatwierdzonego testu bez Twojego kliknięcia.
         Nic nie jest wysyłane kandydatom: link przekazujesz sam. Na stronie zadań kandydata wybierz „Rotuj link”, aby otrzymać link do przekazania.</p>
       {value.issued > 0 && <p role="status">Wydano teraz: {value.issued}.</p>}
       {value.truncated && <p>Pokazano {value.access.length} najnowszych z {value.total} dostępów wydanych automatycznie.</p>}
