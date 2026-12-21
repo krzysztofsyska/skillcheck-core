@@ -723,6 +723,8 @@ export type Database = {
       create_competency_test_grant: { Args:{target_application:string;target_definition:string;start_by:string;request_key:string}; Returns:Json };
       rotate_competency_test_grant: { Args:{target:string;expected_revision:number;request_key:string}; Returns:Json };
       revoke_competency_test_grant: { Args:{target:string;request_key:string}; Returns:Json };
+      /** SC-014b: the app only ever sends the `application` scope; the database picks the candidate. */
+      withdraw_competency_test_access: { Args:{scope:{kind:'application';application_id:string;reason:'candidate_withdrawn'};request_key:string}; Returns:Json };
       save_competency_test_review: { Args:{target:string;expected_version:number;observations:Json}; Returns:string };
       list_competency_test_attempts: { Args: { target:string }; Returns:Json };
       read_competency_test_response: { Args: { target:string }; Returns:Json };
