@@ -31,18 +31,22 @@ Plik testu: `tests/sc005-cv-result-roles-database.test.mjs`. Uruchamia go istnie
 | Dodanie i usunięcie z krótkiej listy (tylko funkcje bazy) | tak | tak | nie | nie |
 | Ranking, krótka lista, raport i CSV | tak | tak | tak | nie |
 
-## Ustalenia (w SC-005a nic nie zmieniałem; punkt 3 poprawiony w SC-005b)
+## Ustalenia (w SC-005a nic nie zmieniałem; punkt 1 rozwiązany w #701, punkt 3 poprawiony w SC-005b i SC-005c)
 
-1. **Krótkiej listy nie da się ułożyć w aplikacji.** `add_recruitment_shortlist_entry` i
-   `remove_recruitment_shortlist_entry` istnieją w bazie, ale nie woła ich żadna akcja ani strona.
+1. **Krótkiej listy nie dało się ułożyć w aplikacji. ROZWIĄZANE w PR #701 (SC-008a):** kandydata
+   dodaje się i usuwa na ekranie analizy. Stan z dnia testu: `add_recruitment_shortlist_entry` i
+   `remove_recruitment_shortlist_entry` istniały w bazie, ale nie wołała ich żadna akcja ani strona.
 2. Nowe analizy (macierz dowodów) nie dają punktów ani miejsca w rankingu i nie ma „sugestii"
    do listy; zostaje wybór ręczny. Tak opisuje to komentarz w migracji pracownika.
 3. Cytat spoza CV w obecnym formacie nie odrzuca całej odpowiedzi: cytat jest wyrzucany, wiersz
    bez prawdziwego cytatu dostaje „brak informacji", wynik się zapisuje. Całość odrzuca baza
    i starszy format v1. W SC-005a wyjaśnienie tekstowe AI z takiego wiersza zostawało; od SC-005b
    (issue #702) nie jest zapisywane ani pokazywane, jeśli model twierdził coś innego niż „brak
-   informacji". Pola „brakujące informacje" i „pytanie" zostają bez zmian. Starych zapisanych
-   wyników to nie zmienia, a na produkcji działa dopiero po wdrożeniu pracownika analizy.
+   informacji". Od SC-005c (issue #705) w takim wierszu nie ma też tekstu AI w polu „brakujące
+   informacje", a zamiast pytania AI jest stałe neutralne pytanie o wymaganie (`lib/gap-question.ts`),
+   także w pytaniach indywidualnych. Wiersze z prawdziwym cytatem i wiersze, które model sam uznał za
+   „brak informacji", są bez zmian. Starych zapisanych wyników to nie zmienia, a na produkcji działa
+   dopiero po wdrożeniu pracownika analizy.
 4. Tekstowe uzasadnienie AI może być puste; obowiązkowy jest cytat.
 
 ## Czego to nie obejmuje

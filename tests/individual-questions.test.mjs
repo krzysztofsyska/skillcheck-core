@@ -7,6 +7,7 @@ import {
   individualQuestionsForCandidate, loadShortlistIndividualQuestions, loadCandidateIndividualQuestions,
   INDIVIDUAL_QUESTIONS_MAX_CANDIDATES,
 } from '../lib/individual-questions.ts';
+import { fallbackGapQuestion } from '../lib/gap-question.ts';
 import { EXERCISE_AI_MAX_INDIVIDUAL_QUESTIONS } from '../lib/exercise-ai.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -86,6 +87,17 @@ test('dedupe and limit are passed through to buildIndividualQuestions', () => {
   // Human-edited question wins over the AI one.
   const edited = individualQuestionsForCandidate(input({ rows: [row(1, { human_status: 'edited', human_suggested_question: 'Poprawione?' })] }));
   assert.deepEqual(edited.questions.map(q => [q.question, q.source]), [['Poprawione?', 'edited']]);
+});
+
+test('SC-005c: every row with an unsupported AI claim gets the neutral question about its own requirement', () => {
+  const unsupported = n => row(n, { missing_info: null, suggested_question: fallbackGapQuestion });
+  const result = individualQuestionsForCandidate(input({ rows: [unsupported(1), row(2), unsupported(3),
+    { ...unsupported(4), criterion_text_snapshot: 'Wymaganie 1' }] }));
+  assert.deepEqual(result.questions.map(q => [q.requirement, q.question, q.missingInfo]), [
+    ['Wymaganie 1', fallbackGapQuestion, null], ['Wymaganie 2', 'Pytanie 2?', 'Brak 2'], ['Wymaganie 3', fallbackGapQuestion, null],
+  ]);
+  // A row the model itself marked "missing" without a question is still skipped.
+  assert.equal(individualQuestionsForCandidate(input({ rows: [row(1, { suggested_question: null })] })).status, 'no_questions');
 });
 
 // --- loader with a fake RLS client ---------------------------------------

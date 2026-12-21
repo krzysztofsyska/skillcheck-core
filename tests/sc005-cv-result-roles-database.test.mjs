@@ -33,6 +33,9 @@ import { verifyScreeningDispatch, parseScreeningDispatchAttempt } from '../lib/s
 import { loadScreeningContext } from '../lib/screening-flow.ts';
 import { loadScreeningReport } from '../lib/screening-report-source.ts';
 import { exportScreeningReport } from '../lib/screening-report-export.ts';
+import { exportCandidateReport } from '../lib/candidate-report-export.ts';
+import { loadCandidateIndividualQuestions } from '../lib/individual-questions.ts';
+import { fallbackGapQuestion } from '../lib/gap-question.ts';
 
 const ROLES = ['owner', 'recruiter', 'viewer', 'otherOwner', 'outsider', 'anon'];
 // Macierz z migracji: private.has_company_access(firma) = właściciel lub dowolny członek;
@@ -66,6 +69,8 @@ const Q_KPI = 'Raporty oddawałem w terminie co tydzień.';
 const Q_EXTRA = 'Układałem harmonogram raportów.';
 const FABRICATED = 'Kierowałem zespołem dwudziestu analityków.';
 const FABRICATED_CLAIM = 'Kandydat przez lata kierował działem analiz.';
+const FABRICATED_GAP = 'Nie wiadomo, jak długo kandydat kierował działem analiz.';
+const FABRICATED_QUESTION = 'Jak duży był dział analiz, którym Pan/Pani kierował?';
 const rawCv = p => [`${p.first_name} ${p.last_name}`, `E-mail: ${p.email}`, `Telefon: ${p.phone}`, Q_TASK, Q_KPI, Q_EXTRA].join('\n');
 const secrets = p => [p.first_name, p.last_name, p.email, p.phone, p.phone.replace(/\D/g, '').slice(2)];
 
@@ -138,6 +143,7 @@ function dataApiClient(db, userId, reads = []) {
       update(row) { write = { kind: 'update', row }; return this; },
       eq(key, value) { filters.push([key, value, false]); return this; },
       in(key, value) { filters.push([key, value, true]); return this; },
+      is(key, value) { assert.equal(value, null); filters.push([key, null, null]); return this; },
       order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ' asc'}`); return this; },
       limit(value) { limit = value; return this; },
       range(from, to) { offset = from; limit = to - from + 1; return this; },
@@ -147,7 +153,7 @@ function dataApiClient(db, userId, reads = []) {
     async function execute() {
       const values = []; const p = value => { values.push(value); return `$${values.length}`; };
       const where = () => filters.length
-        ? ` where ${filters.map(([key, value, many]) => (many ? `${ident(key)} = any(${p(value)})` : `${ident(key)} = ${p(value)}`)).join(' and ')}`
+        ? ` where ${filters.map(([key, value, many]) => (many === null ? `${ident(key)} is null` : many ? `${ident(key)} = any(${p(value)})` : `${ident(key)} = ${p(value)}`)).join(' and ')}`
         : '';
       if (write) {
         const columns = Object.keys(write.row);
@@ -561,11 +567,13 @@ test('SC-005 + SC-006: CV → analiza (atrapa OpenAI) → wynik na ekranie → p
           contract.provider, contract.model, contract.model_revision, randomUUID()])).rows[0];
     };
     // Obecny format (v2): odpowiedź NIE jest odrzucana w całości. Zmyślony cytat jest wyrzucany,
-    // a wiersz bez żadnego prawdziwego cytatu dostaje werdykt „missing" i traci wyjaśnienie AI,
-    // które mogłoby powtarzać niepotwierdzone twierdzenie (SC-005b, lib/screening-evidence-schema.ts).
+    // a wiersz bez żadnego prawdziwego cytatu dostaje werdykt „missing" i traci cały tekst AI
+    // (wyjaśnienie, „czego brakuje", pytanie), który mógłby powtarzać niepotwierdzone twierdzenie;
+    // zamiast pytania AI jest pytanie neutralne (SC-005b, SC-005c, lib/screening-evidence-schema.ts).
     const v2 = await restart(screeningEvidenceAiContract);
     assert.equal((await work(v2.attempt_id, answer({
-      'task:1': { verdict: 'supported', evidence_quotes: [FABRICATED], explanation: FABRICATED_CLAIM },
+      'task:1': { verdict: 'supported', evidence_quotes: [FABRICATED], explanation: FABRICATED_CLAIM,
+        missing_info: FABRICATED_GAP, suggested_question: FABRICATED_QUESTION },
       'kpi:1': { verdict: 'supported', evidence_quotes: [FABRICATED, Q_KPI] },
     }))).status, 'completed');
     const stored = await rows(v2.analysis_id);
@@ -574,14 +582,19 @@ test('SC-005 + SC-006: CV → analiza (atrapa OpenAI) → wynik na ekranie → p
     assert.ok(!JSON.stringify(stored.map(r => r.evidence)).includes(FABRICATED));
     // Wiersz z choć jednym prawdziwym cytatem i wiersz, który model sam uznał za „missing", zostają bez zmian.
     assert.deepEqual(stored.map(r => r.explanation), [null, 'CV mówi o terminach raportów.', 'CV nie opisuje kierowania zespołem.']);
-    assert.ok(!(await state()).includes(FABRICATED_CLAIM), 'twierdzenie bez pokrycia zapisane w bazie');
+    const kept = ['Zakres do potwierdzenia.', 'Proszę podać przykład.'];
+    assert.deepEqual(stored.map(r => [r.missing_info, r.suggested_question]), [[null, fallbackGapQuestion], kept, kept]);
+    const noClaim = (value, where) => {
+      for (const text of [FABRICATED, FABRICATED_CLAIM, FABRICATED_GAP, FABRICATED_QUESTION]) assert.ok(!value.includes(text), `${where}: ${text}`);
+    };
+    noClaim(await state(), 'baza');
     for (const role of ['owner', 'recruiter', 'viewer']) {
       await as(role);
       const html = await screeningPage(who);
-      assert.ok(!html.includes(FABRICATED_CLAIM), `${role} widzi twierdzenie bez pokrycia`);
+      noClaim(html, `${role}: macierz`);
       const row = html.match(/<tr><th scope="row"><small>[^<]*task:1<\/small>.*?<\/tr>/s)?.[0];
       assert.ok(row, `${role}: wiersz task:1 na ekranie`);
-      for (const text of ['Brak informacji', 'Nie znaleziono zweryfikowanych cytatów.']) assert.ok(row.includes(text), `${role}: ${text}`);
+      for (const text of ['Brak informacji', 'Nie znaleziono zweryfikowanych cytatów.', fallbackGapQuestion]) assert.ok(row.includes(text), `${role}: ${text}`);
       assert.ok(!row.includes('Wyjaśnienie AI'), `${role}: puste wyjaśnienie`);
       assert.ok(html.includes('CV mówi o terminach raportów.'));
     }
@@ -605,7 +618,27 @@ test('SC-005 + SC-006: CV → analiza (atrapa OpenAI) → wynik na ekranie → p
     assert.equal(csv.status, 200);
     const csvText = await csv.text();
     assert.ok(csvText.includes(v2.analysis_id));
-    assert.ok(!csvText.includes(FABRICATED_CLAIM));
+    noClaim(csvText, 'CSV rekrutacji');
+    // Przygotowanie do rozmowy, raport kandydata, jego CSV i pytania indywidualne: neutralne pytanie
+    // przy wymaganiu bez prawdziwego cytatu, a tekst AI przy wierszu, który model sam uznał za „missing".
+    const interview = await render('app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/interview/page.tsx', who.route);
+    const candidateReport = await render('app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/report/page.tsx', who.route);
+    const candidateCsv = await exportCandidateReport(client, who.route);
+    assert.equal(candidateCsv.status, 200);
+    for (const [where, content] of [['rozmowa', interview], ['raport kandydata', candidateReport], ['CSV kandydata', await candidateCsv.text()]]) {
+      noClaim(content, where);
+      for (const text of [fallbackGapQuestion, ...kept]) assert.ok(content.includes(text), `${where}: ${text}`);
+    }
+    // Pytania indywidualne wymagają krótkiej listy; po sprawdzeniu wpis znika.
+    await as('owner');
+    const entryId = await h.add(who, 'manual', await h.row(who));
+    const individual = await loadCandidateIndividualQuestions(await as('owner'), { ...who.route, canEdit: true, flag: 'true' });
+    assert.equal(individual.status, 'ready');
+    assert.deepEqual(individual.questions.map(q => [q.requirement, q.question, q.missingInfo]), [
+      ['Analizy sprzedaży w SQL', fallbackGapQuestion, null],
+      ['Zarządzanie zespołem', 'Proszę podać przykład.', 'Zakres do potwierdzenia.'],
+    ]);
+    await h.remove(entryId);
     // Stan obecny, nie wymaganie: uzasadnienie tekstowe nie jest obowiązkowe; obowiązkowy jest cytat.
     const bare = await restart(screeningEvidenceAiContract);
     assert.equal((await work(bare.attempt_id, answer({ 'task:1': { explanation: '' } }))).status, 'completed');
