@@ -4,6 +4,7 @@ import { buildBehaviorGuide } from '../../../../../../../../lib/behavior-guide';
 import { behaviorEditingOpen, behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing } from '../../../../../../../../lib/behavior-assessment';
 import { BehaviorForm } from '../../../behavior-form';
 import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
 
 export default async function Behaviors({ params }: { params: Promise<BehaviorRoute> }) {
   const route = await params;
@@ -36,7 +37,7 @@ export default async function Behaviors({ params }: { params: Promise<BehaviorRo
           {entry ? <>
             <p>Ostatnia ocena: <strong>{behaviorRatings.find(([key]) => key === entry.rating)?.[1]}</strong> · wersja {entry.version}</p>
             <p>Wymagany poziom przy zapisie: {entry.required_level}. Autor: {author(entry.author_id)}.
-              {' '}{new Date(entry.created_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}.</p>
+              {' '}{polishDateTime(entry.created_at)}.</p>
             <p className="cv-text">{entry.evidence || 'Nie zapisano dodatkowej notatki.'}</p>
             {changed && <p className="notice">Profil stanowiska zmienił się od tej oceny. Poprzedni wpis dotyczy dawnych wymagań. Nową ocenę uzasadnij względem aktualnego profilu.</p>}
             <p><Link href={`${base}/${area.id}/history`}>Historia ocen i wymagań — {area.label}</Link></p>
