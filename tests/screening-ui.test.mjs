@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { readScreeningReview, screeningStatus, ratingLabels } from '../lib/screening-ui.ts';
 import { runScreeningCommand, loadScreeningContext, ScreeningNotFoundError } from '../lib/screening-flow.ts';
 import { prepareScreening } from '../lib/screening.ts';
+import { polishDateTime } from '../lib/polish-date-time.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const route = { companyId: uuid(1), recruitmentId: uuid(2), applicationId: uuid(3) };
@@ -106,19 +107,19 @@ test('changed or unavailable material makes existing result stale',()=>{
 
 // Render the real async Server Component with a scoped in-memory Supabase adapter.
 // Replace framework-only navigation/auth and action controls, not page rendering logic.
-async function renderPage({canEdit=true,stale=false,rating='insufficient_data',missing=false,verdict}={}) {
+async function renderPage({canEdit=true,stale=false,rating='insufficient_data',missing=false,verdict,realMatrix=false,updatedAt=null}={}) {
   const ctx=context();const id=uuid(11),reviewId=uuid(12);
-  const analysis={id,company_id:route.companyId,application_id:route.applicationId,recruitment_id:route.recruitmentId,analysis_version:1,execution_status:'completed',input_fingerprint:prepareScreening(ctx).fingerprint,stale_at:stale?'now':null,input_cv_text_snapshot:ctx.document.redacted_text,latest_review_version:1,candidate_document_version:1};
-  const client=clientFor(ctx,{screening_analysis_versions:[analysis],screening_criterion_results:[{...criterion,...(verdict?{verdict}:{}),company_id:route.companyId,analysis_id:id,rating,evidence:rating==='meets'?[{start:3,end:18,quote:'Tworzę raporty.'}]:[]}],screening_result_reviews:[{id:reviewId,company_id:route.companyId,analysis_id:id,review_version:1,disposition:'approved_with_changes',review_note:'Sprawdzono'}],screening_criterion_review_overrides:[{company_id:route.companyId,review_id:reviewId,criterion_result_id:criterion.id,rating_override:'meets',evidence_override:[{quote:'Tworzę raporty.'}]}]});
+  const analysis={id,company_id:route.companyId,application_id:route.applicationId,recruitment_id:route.recruitmentId,analysis_version:1,execution_status:'completed',input_fingerprint:prepareScreening(ctx).fingerprint,stale_at:stale?'now':null,input_cv_text_snapshot:ctx.document.redacted_text,latest_review_version:1,candidate_document_version:1,candidate_document_id:realMatrix?ctx.document.id:null};
+  const client=clientFor(ctx,{screening_analysis_versions:[analysis],screening_criterion_results:[{...criterion,...(verdict?{verdict}:{}),updated_at:updatedAt,company_id:route.companyId,analysis_id:id,rating,evidence:rating==='meets'?[{start:3,end:18,quote:'Tworzę raporty.'}]:[]}],screening_result_reviews:[{id:reviewId,company_id:route.companyId,analysis_id:id,review_version:1,disposition:'approved_with_changes',review_note:'Sprawdzono'}],screening_criterion_review_overrides:[{company_id:route.companyId,review_id:reviewId,criterion_result_id:criterion.id,rating_override:'meets',evidence_override:[{quote:'Tworzę raporty.'}]}]});
   client.rpc=()=>({eq:async()=>({data:[],error:null})}); // odczyt rankingu; shortlistę sprawdza tests/sc008a-shortlist-ui-database.test.mjs
   if (missing) ctx.application.id=uuid(999);
   const path='app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/screening/page.tsx';
   const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
   const require=createRequire(import.meta.url);const mod={exports:{}};
-  const replacements={'next/link':({children,...props})=>React.createElement('a',props,children),'next/navigation':{notFound(){throw Error('404');}},'./screening.module.css':{},'./matrix':{EvidenceMatrix:()=>null},'./controls':{RefreshStatus:()=>null,AnalysisControl:({disabled})=>React.createElement('button',{disabled},'START'),ReviewControl:({stale})=>React.createElement('p',null,stale?'REANALYSIS_ONLY':'REVIEW_ALLOWED'),EvidenceAnalysisReview:({unreviewed})=>React.createElement('p',null,`V2_REVIEW:${unreviewed}`)}};
+  const replacements={'next/link':({children,...props})=>React.createElement('a',props,children),'next/navigation':{notFound(){throw Error('404');}},'./screening.module.css':{},'./matrix':realMatrix?loadUiModule(screenDir+'matrix.tsx',{'./actions':{reviewEvidenceRow:async()=>({})},'./screening.module.css':{}}):{EvidenceMatrix:()=>null},'./controls':{RefreshStatus:()=>null,AnalysisControl:({disabled})=>React.createElement('button',{disabled},'START'),ReviewControl:({stale})=>React.createElement('p',null,stale?'REANALYSIS_ONLY':'REVIEW_ALLOWED'),EvidenceAnalysisReview:({unreviewed})=>React.createElement('p',null,`V2_REVIEW:${unreviewed}`)}};
   const customRequire=name=> {
     if(Object.hasOwn(replacements,name)) return replacements[name];
-    if(name.endsWith('/lib/company-access')) return {companyAccess:async()=>({client,canEdit})};
+    if(name.endsWith('/lib/company-access')) return {companyAccess:async()=>({client,canEdit,user:{id:uuid(90)}})};
     if(name.endsWith('/lib/screening-dispatch')) return {screeningAiUserEnabled:()=>false};
     if(name.includes('/lib/')) return require(`../lib/${name.split('/lib/')[1]}.ts`);
     return require(name);
@@ -245,6 +246,30 @@ test('matrix row author is "Ty" or "Inna osoba z zespołu", never a raw account 
   assert.doesNotMatch(other, new RegExp(uuid(77)));
   assert.equal(matrix.authorLabel(null, uuid(77)), '—');
   assert.equal(matrix.authorLabel(uuid(77), undefined), 'Inna osoba z zespołu');
+});
+// SC-005e (issue #727): the time of the last human change is formatted on the server in Polish time,
+// so it is the same in every process time zone and cannot differ between server and browser.
+test('evidence matrix shows the last human change in Polish time, winter and summer, whatever the process time zone', async () => {
+  const original = process.env.TZ;
+  try {
+    for (const zone of ['America/New_York', 'Asia/Tokyo']) {
+      process.env.TZ = zone;
+      for (const [updatedAt, hour] of [['2027-01-10T10:00:00Z', '11:00'], ['2026-07-10T10:00:00Z', '12:00']]) {
+        const html = await renderPage({ verdict: 'supported', realMatrix: true, updatedAt });
+        assert.ok(html.includes(`Aktualizacja: ${polishDateTime(updatedAt)}<br/>`), `${zone} ${updatedAt}: ${html.match(/Aktualizacja:[^<]*/)?.[0]}`);
+        assert.match(polishDateTime(updatedAt), new RegExp(`${hour}.*\\(czasu polskiego\\)$`));
+        assert.match(html, /Autor: /, 'the author line stays next to the time');
+        assert.match(html, new RegExp(`<input type="hidden" name="updatedAt" value="${updatedAt}"`), 'the lock value stays the raw database timestamp');
+      }
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+});
+test('a row no human has changed shows no "Aktualizacja" line and an empty lock value', async () => {
+  const html = await renderPage({ verdict: 'supported', realMatrix: true, updatedAt: null });
+  assert.doesNotMatch(html, /Aktualizacja:/);
+  assert.match(html, /<input type="hidden" name="updatedAt" value=""/);
 });
 test('a current v1 analysis is resent or reused on its own contract; new analyses and the explicit upgrade request v2', async () => {
   const ctx = context(), fingerprint = prepareScreening(ctx).fingerprint;

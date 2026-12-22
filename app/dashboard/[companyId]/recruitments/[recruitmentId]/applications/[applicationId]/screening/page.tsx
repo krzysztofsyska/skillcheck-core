@@ -10,6 +10,7 @@ import { exerciseAiAutoAccessEnabled } from '../../../../../../../../lib/exercis
 import { shortlistState } from '../../../../../../../../lib/screening-shortlist';
 import { AnalysisControl, EvidenceAnalysisReview, RefreshStatus, ReviewControl, ShortlistAdd, ShortlistRemove } from './controls';
 import { EvidenceMatrix } from './matrix';
+import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
 import styles from './screening.module.css';
 
 const kinds = { task: 'Zadanie', kpi: 'Miernik sukcesu', competency: 'Kompetencja' };
@@ -51,6 +52,8 @@ export default async function Screening({ params, searchParams }: { params: Prom
   const enabled = screeningAiUserEnabled();
   const ranking = await client.rpc('get_screening_ranking', { target_recruitment: recruitmentId }).eq('application_id', route.applicationId);
   const shortlist = shortlistState({ row: ranking.error ? null : ranking.data?.[0], analysis, reviewId: review?.id, historical, stale, materialProblem: reason });
+  // Formatted on the server so the page shows the same Polish time in every browser (SC-005e, issue #727).
+  const updatedLabels = Object.fromEntries(criteria.flatMap(c => c.updated_at ? [[c.id, polishDateTime(c.updated_at)] as const] : []));
   const base = `/dashboard/${companyId}`;
   return <main className={`workspace ${styles.screening}`}><section>
     <Link href={`${base}/recruitments/${recruitmentId}`}>← Rekrutacja</Link>
@@ -77,7 +80,7 @@ export default async function Screening({ params, searchParams }: { params: Prom
     </details>}
     {analysis?.execution_status === 'completed' && analysis.candidate_document_id && criteria.some(c => c.verdict != null) && <EvidenceMatrix
       criteria={criteria} route={route} analysisId={analysis.id} documentId={analysis.candidate_document_id}
-      documentVersion={analysis.candidate_document_version} editable={canEdit && !stale} currentUserId={user.id} />}
+      documentVersion={analysis.candidate_document_version} editable={canEdit && !stale} currentUserId={user.id} updatedLabels={updatedLabels} />}
     {analysis?.execution_status === 'completed' && criteria.some(c => c.verdict != null) && canEdit && !historical && review?.disposition !== 'needs_reanalysis'
       && <EvidenceAnalysisReview key={`${analysis.id}:${analysis.latest_review_version}`} route={route} analysisId={analysis.id} version={analysis.latest_review_version}
         unreviewed={criteria.filter(c => c.human_status === 'unreviewed').length} />}
