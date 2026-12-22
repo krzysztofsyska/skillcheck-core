@@ -106,6 +106,7 @@ async function renderRecruitment({ canEdit = true, tables = fixtures() } = {}) {
   const mod = load(RECRUITMENT_PAGE, {
     ...linkMocks,
     '../../../../../lib/company-access': { companyAccess: async () => access(fakeClient(tables), canEdit) },
+    '../../../../../lib/application-withdrawal': withdrawal,
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
     '../../../../../lib/preselection-currency': {
