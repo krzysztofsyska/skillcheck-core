@@ -5,13 +5,14 @@ import { StageForm, StageControls } from "./assessment-forms";
 import { PreselectionGroups, type GroupRow } from "./bulk/groups";
 import { loadCurrentRanking, withGroupCurrency } from "../../../../../lib/preselection-currency";
 import { assessmentCenterPreviewEnabled } from "../../../../../lib/assessment-center-preview";
+import { applicationStatuses } from "../../../../../lib/application-withdrawal";
 export default async function Recruitment({params}: {params:Promise<{companyId:string;recruitmentId:string}>}) {
   const {companyId,recruitmentId}=await params;
   const {client,canEdit}=await companyAccess(companyId);
   const {data:recruitment,error}=await client.from('recruitments').select('*').eq('company_id',companyId).eq('id',recruitmentId).maybeSingle();
   if(error) throw new Error('Nie udało się wczytać rekrutacji.');
   if(!recruitment) notFound();
-  const {data:applications,error:applicationError}=await client.from('applications').select('id,candidate_id').eq('company_id',companyId).eq('recruitment_id',recruitmentId);
+  const {data:applications,error:applicationError}=await client.from('applications').select('id,candidate_id,status').eq('company_id',companyId).eq('recruitment_id',recruitmentId);
   if(applicationError) throw new Error('Nie udało się wczytać zgłoszeń.');
   const candidates = applications.length ? await client.from('candidates').select('id,first_name,last_name').eq('company_id',companyId).in('id',applications.map(a=>a.candidate_id)) : {data:[],error:null};
   if(candidates.error) throw new Error('Nie udało się wczytać kandydatów.');
@@ -34,7 +35,7 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
     <h2 id="preselekcja">Wyniki preselekcji (grupy)</h2>
     <PreselectionGroups companyId={companyId} recruitmentId={recruitmentId} rows={groupRows} canEdit={canEdit}/>
     <h2 id="candidates">Kandydaci w rekrutacji</h2>
-    {candidates.data.length ? <ul>{candidates.data.map(c=><li key={c.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/screening`}>Preselekcja AI</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/interview`}>Pytania na rozmowę</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/assessments`}>Etapy oceny</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/report`}>Raport kandydata</Link></li>)}</ul> : <p>Brak przypisanych kandydatów.</p>}
+    {candidates.data.length ? <ul>{candidates.data.map(c=><li key={c.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> — {applicationStatuses[applications.find(a=>a.candidate_id===c.id)!.status]} · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/screening`}>Preselekcja AI</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/interview`}>Pytania na rozmowę</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/assessments`}>Etapy oceny</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${applications.find(a=>a.candidate_id===c.id)!.id}/report`}>Raport kandydata</Link></li>)}</ul> : <p>Brak przypisanych kandydatów.</p>}
     <p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/report`}>Raport preselekcji i eksport</Link></p>
     <Link href={`/dashboard/${companyId}/candidates`}>Otwórz bazę kandydatów i przypisz osobę do rekrutacji</Link>
     <h2>Plan etapów oceny</h2>

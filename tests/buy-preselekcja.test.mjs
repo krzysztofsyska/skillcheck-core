@@ -15,6 +15,7 @@ import * as nextPath from '../lib/safe-next-path.ts';
 import * as marketingConsent from '../lib/marketing-consent.ts';
 import * as companyCatalog from '../lib/sc19-company-catalog.ts';
 import * as cvPool from '../lib/pricing/cv-pool.ts';
+import * as applicationWithdrawal from '../lib/application-withdrawal.ts';
 // SC-CONSENT-001 also lives in app/auth/actions.ts, so loading that module here
 // needs its two consent dependencies mocked as well. The real signing module
 // stands in for the 'server-only' wrapper the action imports, exactly as
@@ -263,6 +264,7 @@ async function renderRecruitmentPurchase(enabled) {
     './assessment-forms':{StageForm:()=>null,StageControls:()=>null},
     './bulk/groups':{PreselectionGroups:()=>null},
     '../../../../../lib/screening-report':{groupAnalysisCurrent:()=>false},
+    '../../../../../lib/application-withdrawal':applicationWithdrawal,
     '../../../../../lib/preselection-currency':{
       loadCurrentRanking:async()=>new Map(),
       withGroupCurrency:rows=>rows.map(row=>({...row,group_current:false})),
