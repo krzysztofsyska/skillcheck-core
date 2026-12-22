@@ -264,3 +264,13 @@ test('UI: candidate task page shows the questions read-only, behind flag and edi
   assert.match(section, /nic nie zostało wysłane kandydatowi/);
   assert.doesNotMatch(section, /'use client'|<form|action=/);
 });
+
+test('SC-005d: interview screen imports the shared neutral question and holds no copy of it', () => {
+  const pageUrl = new URL('../app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/interview/page.tsx', import.meta.url);
+  const page = readFileSync(pageUrl, 'utf8');
+  const specifier = page.match(/import \{ fallbackGapQuestion \} from '([^']+)';/);
+  assert.ok(specifier, 'page must import fallbackGapQuestion');
+  assert.equal(new URL(`${specifier[1]}.ts`, pageUrl).href, new URL('../lib/gap-question.ts', import.meta.url).href);
+  assert.match(page, /\{gap\.question \?\? fallbackGapQuestion\}/);
+  assert.equal(page.includes('Poproś o konkretny przykład'), false);
+});

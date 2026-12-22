@@ -5,6 +5,7 @@ import { prepareScreening } from '../../../../../../../../lib/screening';
 import { loadScreeningContext, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { screeningStatus, screeningPath, isUuid, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { buildInterviewGaps } from '../../../../../../../../lib/interview-gaps';
+import { fallbackGapQuestion } from '../../../../../../../../lib/gap-question';
 import { voicePlanPreviewEnabled } from '../../../../../../../../lib/voice/plan-preview';
 import { loadVoiceOrderCheck, voiceOrderAllowed, voiceOrderMessages, voicePoolLabel } from '../../../../../../../../lib/voice/order-check';
 import { VoiceOrderPanel } from './voice-order-panel';
@@ -66,7 +67,7 @@ export default async function CandidateInterview({ params }: { params: Promise<S
         {gap.source === 'unverified' && <p className="notice">AI wskazało potwierdzenie w CV, ale nikt go jeszcze nie sprawdził. <Link href={screeningPath(route)}>Sprawdź wiersz w macierzy</Link> albo zweryfikuj to wymaganie na rozmowie.</p>}
         {gap.missingInfo && <><h4>Czego brakuje</h4><p>{gap.missingInfo}</p></>}
         <h4>Pytanie na rozmowę</h4>
-        <p>{gap.question ?? 'Poproś o konkretny przykład z pracy, który pokazuje to wymaganie: sytuację, własne działania i rezultat.'}</p>
+        <p>{gap.question ?? fallbackGapQuestion}</p>
       </article>)}
       <p>Brak informacji w CV oznacza brak danych, a nie ocenę negatywną. Zapisz odpowiedź i to, czego nadal nie udało się ustalić.</p>
     </>}
