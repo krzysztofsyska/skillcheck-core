@@ -99,6 +99,7 @@ o pakiecie zamiast „Kandydat nie ma jeszcze testu kompetencji” (PR #663).
 SC-015c: historia etapów, notatek i decyzji oraz oceny zachowań pokazują nazwę autora zamiast identyfikatora
 konta — ZROBIONE (issue #722, PR #728).
 SC-015d: te same ekrany pokazują godziny z dopiskiem „czasu polskiego” — ZROBIONE (issue #731, PR #738).
+SC-015e: historia pobrań raportu (na raporcie kandydata i dla całej firmy) pokazuje godziny z dopiskiem „czasu polskiego” — ZROBIONE (issue #735, PR #742).
 
 | Krok | Status | Dowód |
 |---|---|---|

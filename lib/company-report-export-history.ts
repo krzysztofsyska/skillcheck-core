@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
 import { exportActorRoleLabels, type ExportActorRole } from './candidate-report-export.ts';
 import { isUuid } from './screening-ui.ts';
+import { polishDateTime } from './polish-date-time.ts';
 
 export const COMPANY_EXPORT_HISTORY_PAGE = 100;
 export const COMPANY_EXPORT_HISTORY_MAX = 200;
@@ -92,7 +93,7 @@ export function companyExportHistoryView(
       ? `${base}/eksporty?before=${encodeURIComponent(history.next.before)}&id=${history.next.id}` : null,
     items: history.entries.map(entry => ({
       key: entry.exportId,
-      when: new Date(entry.exportedAt.replace(' ', 'T')).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' }),
+      when: polishDateTime(entry.exportedAt.replace(' ', 'T')),
       who: entry.isMe ? `Ty (${exportActorRoleLabels[entry.actorRole].toLowerCase()})` : exportActorRoleLabels[entry.actorRole],
       recruitmentName: recruitmentNames.get(entry.recruitmentId) ?? 'Rekrutacja',
       recruitmentHref: `${base}/recruitments/${entry.recruitmentId}`,
