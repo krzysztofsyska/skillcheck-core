@@ -5,7 +5,7 @@ import { parseAssessmentCenterPair } from '../../../../../lib/assessment-center-
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../lib/assessment-center-preview';
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../lib/assessment-center-package';
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../lib/paid-package-screens';
-import { acAssessorLabels, loadAcTeam } from '../../../../../lib/assessment-center-session-export';
+import { acAssessorLabels, loadAcAssessorNames, loadAcTeam } from '../../../../../lib/assessment-center-session-export';
 import { assignAssessmentCenterPair, submitAssessmentCenterSheet } from './paired-assessor-actions';
 import { PairedAssessorAssignmentForm, PairedAssessorForm } from './paired-assessor-form';
 
@@ -27,9 +27,12 @@ export async function PairedAssessorSheets({ route, definition }: {
     // ROADMAP R3 SC-016o: bez pakietu ASSESSMENT CENTER nie pokazujemy formularza (baza i tak odrzuci PT402).
     const acState = screen.state ?? await loadAcPackageState(client, company.id);
     if (acState === 'missing') return <section><h2>Niezależne arkusze asesorów</h2><p role="status">{AC_PACKAGE_MISSING_TEXT}</p></section>;
-    const team = await loadAcTeam(client, company.id);
+    // ROADMAP R3 SC-016w: w formularzu przypisania nazwy asesorów (gdy baza je wyda), inaczej „Członek zespołu N”.
+    const [team, names] = await Promise.all([
+      loadAcTeam(client, company.id), loadAcAssessorNames(client, company.id, route.recruitmentId),
+    ]);
     if (!team) return <p>Nie udało się wczytać asesorów.</p>;
-    const who = acAssessorLabels(user.id, company.owner_id, team);
+    const who = acAssessorLabels(user.id, company.owner_id, team, names);
     const ids = Array.from(new Set([user.id, ...team.filter(row => row.role === 'recruiter').map(row => row.user_id)]));
     if (ids.length < 2) return <p>Do niezależnej oceny potrzeba dwóch asesorów z dostępem do rekrutacji.</p>;
     return <section><h2>Niezależne arkusze asesorów</h2>
@@ -43,8 +46,12 @@ export async function PairedAssessorSheets({ route, definition }: {
   catch { return <p>Nie udało się zweryfikować arkuszy dla tej wersji ćwiczenia.</p>; }
   if (report.state === 'ready') {
     const { sheets } = report;
-    // ROADMAP R3: czytelna etykieta zamiast identyfikatora konta; bez listy zespołu — neutralne „Asesor”.
-    const who = acAssessorLabels(user.id, company.owner_id, await loadAcTeam(client, company.id));
+    // ROADMAP R3 SC-016w: czytelna etykieta zamiast identyfikatora konta; nazwy i zespół czytane dopiero tutaj,
+    // po oddaniu obu arkuszy (bez nazw: „Członek zespołu N”, a poza zespołem „Osoba spoza obecnego zespołu”).
+    const [team, names] = await Promise.all([
+      loadAcTeam(client, company.id), loadAcAssessorNames(client, company.id, route.recruitmentId),
+    ]);
+    const who = acAssessorLabels(user.id, company.owner_id, team, names);
     return <section><h2>Porównanie dwóch arkuszy</h2>
       <p>Oceny i dowody wymagają przeglądu człowieka. Raport nie podejmuje decyzji o zatrudnieniu.</p>
       {definition.criteria.map((criterion, index) => <article key={index}><h3>{criterion.competency}</h3>
