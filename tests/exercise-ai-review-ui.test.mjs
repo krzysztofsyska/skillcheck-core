@@ -10,6 +10,7 @@ import * as reviewHelpers from '../lib/exercise-ai-review.ts';
 import * as definitionHelpers from '../lib/exercise-definition.ts';
 import * as contextIdentity from '../lib/exercise-context-identity.ts';
 import * as autoAccessHelpers from '../lib/exercise-ai-auto-access.ts';
+import * as entryAuthor from '../lib/entry-author.ts';
 import * as polishDateTimeHelpers from '../lib/polish-date-time.ts';
 
 const ids={company:'aaaaaaaa-1111-4222-8333-444444444444',recruitment:'bbbbbbbb-1111-4222-8333-444444444444',exercise:'cccccccc-1111-4222-8333-444444444444',definition:'dddddddd-1111-4222-8333-444444444444'};
@@ -37,7 +38,7 @@ function access(options={}) {
  from(table){const query={select(){return query;},eq(){return query;},order(){return query;},limit(){return query;},lt(){return query;},maybeSingle:async()=>({data:entry,error:null}),
  then(resolve,reject){return Promise.resolve({data:[entry],error:null}).then(resolve,reject);}};return query;}};
  return {calls,value:{client,canEdit:options.canEdit??true,editable:options.editable??true,base:'/dashboard/'+ids.company+'/recruitments/'+ids.recruitment+'/exercises',
- position:{id:entry.position_id,updated_at:'2026-11-07T11:00:00Z',title:'New current profile'},user:{id:'owner'}}};
+ position:{id:entry.position_id,updated_at:'2026-11-07T11:00:00Z',title:'New current profile'},user:{id:'owner'},company:{id:ids.company,owner_id:'owner'}}};
 }
 async function render(options={}) {
  const a=access(options),forms=[];
@@ -47,6 +48,8 @@ async function render(options={}) {
  '../../../../../../../lib/exercise-context':{exerciseContext:async()=>a.value,exerciseUuid:/^[a-f0-9-]{36}$/i},
  '../../../../../../../lib/behavior-assessment':{parseHistoryBefore:()=>null,behaviorSchemaMissing:()=>false},
  '../../../../../../../lib/exercise-ai-review':reviewHelpers,
+ '../../../../../../../lib/entry-author':entryAuthor,
+ '../../../../../../../lib/polish-date-time':polishDateTimeHelpers,
  '../../exercise-form':{ExerciseForm:props=>createElement('div',{[props.aiContext?'data-ai-editor':'data-manual']:'yes'},'Editor')},
  '../../exercise-ai-approval':{ExerciseAiRejection:()=>createElement('div',{'data-rejection':'yes'},'Reject'),ExerciseAiApproval:props=>{forms.push(props);return createElement('div',{'data-approval':'yes'},'Approval');}},
  });
