@@ -101,6 +101,7 @@ konta — ZROBIONE (issue #722, PR #728).
 SC-015d: te same ekrany pokazują godziny z dopiskiem „czasu polskiego” — ZROBIONE (issue #731, PR #738).
 SC-015e: historia pobrań raportu (na raporcie kandydata i dla całej firmy) pokazuje godziny z dopiskiem „czasu polskiego” — ZROBIONE (issue #735, PR #742).
 SC-015f: raport kandydata otwiera się wprost z listy kandydatów w rekrutacji i z karty kandydata — ZROBIONE (issue #740, PR #746).
+SC-015g: raport wycofanego kandydata mówi, że pliku CSV nie da się pobrać, zamiast dawać odnośnik kończący się odmową — ZROBIONE (issue #745, PR #749).
 
 | Krok | Status | Dowód |
 |---|---|---|
