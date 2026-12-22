@@ -4,6 +4,7 @@ import { loadBehaviorContext, type BehaviorRoute } from '../../../../../../../..
 import { behaviorGuideDefinitions } from '../../../../../../../../../../lib/behavior-guide';
 import { behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing, parseHistoryBefore } from '../../../../../../../../../../lib/behavior-assessment';
 import { loadEntryAuthorLabels } from '../../../../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../../../../lib/polish-date-time';
 
 export default async function BehaviorHistory({ params, searchParams }: {
   params: Promise<BehaviorRoute & { areaKey: string }>; searchParams: Promise<{ before?: string }>;
@@ -31,7 +32,7 @@ export default async function BehaviorHistory({ params, searchParams }: {
       {!entries.length && <p>Brak wpisów na tej stronie historii.</p>}
       {entries.map(entry => <article key={entry.id}>
         <h2>Wersja {entry.version} — {behaviorRatings.find(([key]) => key === entry.rating)?.[1]}</h2>
-        <p>{new Date(entry.created_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })} · Autor: {author(entry.author_id)}</p>
+        <p>{polishDateTime(entry.created_at)} · Autor: {author(entry.author_id)}</p>
         <p>Wymagany poziom przy ocenie: <strong>{entry.required_level}</strong></p>
         <p className="cv-text">{entry.evidence || 'Nie zapisano dodatkowej notatki.'}</p>
         <details><summary>Profil stanowiska z chwili oceny</summary>

@@ -12,6 +12,7 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as entryAuthor from '../lib/entry-author.ts';
+import * as polishDateTime from '../lib/polish-date-time.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
 import * as behaviorGuide from '../lib/behavior-guide.ts';
 import * as assessmentFields from '../lib/assessment-fields.ts';
@@ -22,6 +23,10 @@ const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), position: id('f'),
   candidate: id('5'), stage: id('6'), assessment: id('7'), owner: id('1'), recruiter: id('2'), viewer: id('3'), gone: id('4') };
 const WINTER = '2027-01-10T10:00:00+00:00';
+const SUMMER = '2026-07-10T10:00:00+00:00';
+// Czas polski: zima UTC+1 (11:00), lato UTC+2 (12:00); format z lib/polish-date-time (SC-015d, #731).
+const WINTER_PL = '10 stycznia 2027 11:00 (czasu polskiego)';
+const SUMMER_PL = '10 lipca 2026 12:00 (czasu polskiego)';
 const APP = `applications/[applicationId]/`;
 const PAGES = {
   assessments: { file: `app/dashboard/[companyId]/recruitments/[recruitmentId]/${APP}assessments/page.tsx`, up: 8 },
@@ -101,6 +106,7 @@ async function renderPage(screen, { user = ids.owner, tables, team = teamOk, nam
     [lib + 'company-access']: { companyAccess: async () => access },
     [lib + 'behavior-context']: { loadBehaviorContext: async () => behaviorContext },
     [lib + 'entry-author']: entryAuthor,
+    [lib + 'polish-date-time']: polishDateTime,
     [lib + 'behavior-assessment']: behavior,
     [lib + 'behavior-guide']: behaviorGuide,
     [lib + 'assessment-fields']: assessmentFields,
@@ -238,3 +244,40 @@ for (const screen of ['behaviors', 'history']) {
     noRaw(html);
   });
 }
+
+// SC-015d (#731): godziny na trzech ekranach w czasie polskim, zima i lato.
+test('assessments: godziny etapu, notatki, decyzji i zakończenia w czasie polskim (zima i lato)', async () => {
+  const tables = assessmentTables({ stageBy: ids.owner, noteBy: ids.owner, decisionBy: ids.owner });
+  tables.candidate_assessment_note_revisions.data[0].created_at = SUMMER;
+  tables.candidate_assessments.data[0].completed_at = SUMMER;
+  const { html } = await renderPage('assessments', { tables });
+  assert.ok(block(html, ASSESSMENT_MARKERS.stage).includes(`autor: Ty`), html);
+  assert.ok(block(html, ASSESSMENT_MARKERS.stage).includes(`; ${WINTER_PL}; autor: Ty`), html);
+  assert.ok(block(html, ASSESSMENT_MARKERS.note).includes(`<strong>${SUMMER_PL}</strong>`), html);
+  assert.ok(block(html, ASSESSMENT_MARKERS.decision).includes(`; ${WINTER_PL}; autor: Ty`), html);
+  assert.ok(html.includes(`Zakończono: ${SUMMER_PL}.`), html);
+  assert.ok(!html.includes('11:00:00') && !html.includes('12:00:00'), 'stary format godziny na ekranie');
+  noRaw(html);
+});
+
+test('behaviors: godzina oceny w czasie polskim (zima i lato)', async () => {
+  const winter = await renderPage('behaviors', { tables: { latest_behavior_assessments: { data: [ratingRow(ids.owner)], error: null } } });
+  assert.ok(winter.html.includes(`${WINTER_PL}.`), winter.html);
+  noRaw(winter.html);
+  const summer = await renderPage('behaviors', {
+    tables: { latest_behavior_assessments: { data: [ratingRow(ids.owner, { created_at: SUMMER })], error: null } },
+  });
+  assert.ok(summer.html.includes(`${SUMMER_PL}.`), summer.html);
+  assert.ok(!summer.html.includes('12:00:00'), 'stary format godziny na ekranie');
+  noRaw(summer.html);
+});
+
+test('history: godziny wpisów w czasie polskim (zima i lato)', async () => {
+  const { html } = await renderPage('history', {
+    tables: { behavior_assessment_entries: { data: [historyRow(ids.owner, 2), { ...historyRow(ids.owner, 1), created_at: SUMMER }], error: null } },
+  });
+  assert.ok(html.includes(`${WINTER_PL} · Autor: Ty`), html);
+  assert.ok(html.includes(`${SUMMER_PL} · Autor: Ty`), html);
+  assert.ok(!html.includes('12:00:00') && !html.includes('11:00:00'), 'stary format godziny na ekranie');
+  noRaw(html);
+});
