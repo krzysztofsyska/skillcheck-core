@@ -13,6 +13,10 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 22.12.2026
+
+**Wydanie #707 na produkcję przed wdrożeniem programu analizującego CV (bramka workera, issue [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461), PR [#707](https://github.com/krzysztofsyska/skillcheck-core/pull/707)).** Czat sesji wykonawcy https://claude.ai/code/session_01TVLzgawYneEMPWcaFpyxMS, 22.12.2026, ok. 08:36. Pytanie czatu: „czy wydać #707 na produkcję, zanim zostanie wdrożony program analizujący CV? Polecam TAK: aplikacja działa ze starą wersją programu, a nowe zasady dla tekstów AI włączą się po jego osobnym wdrożeniu.” Odpowiedź właściciela: „Tak”.
+
 ## 19.12.2026
 
 **Dopisanie `refund.updated` do webhooka Stripe na żywo (R7 SC-019f, issue [#590](https://github.com/krzysztofsyska/skillcheck-core/issues/590)).** Czat sesji wykonawcy https://claude.ai/code/session_01TVLzgZXbMpLuvkcYnYaVCv, 19.12.2026, ok. 20:15. Pytanie czatu: „Czy zgadzasz się dopisać zdarzenie `refund.updated` do webhooka Stripe na żywo? Polecam TAK, bo korekta powstanie wtedy sama także przy takich zwrotach.” Odpowiedź właściciela: „Tak”.
