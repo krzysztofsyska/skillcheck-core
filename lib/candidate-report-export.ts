@@ -19,6 +19,7 @@ import type { Database } from './supabase/database.types';
 import { CandidateReportError, loadCandidateReport, noMissingDataDisclaimer, requirementStatusLabels, type CandidateReport } from './candidate-report.ts';
 import { criterionKindLabels, requirementMarkLabels, requirementMarkOrder } from './requirement-flags.ts';
 import { ScreeningNotFoundError } from './screening-flow.ts';
+import { closedProcessNotice, closedProcessStaleText } from './screening-closed.ts';
 import { csvCell } from './screening-report.ts';
 import { isUuid, type ScreeningRoute } from './screening-ui.ts';
 import { polishDateTime } from './polish-date-time.ts';
@@ -53,6 +54,8 @@ export const candidateReportFilename = (applicationId: string) =>
 /** Te same informacje o stanie analizy, które ekran pokazuje nad wymaganiami. */
 function analysisNotes(report: CandidateReport): string[] {
   const notes: string[] = [];
+  // SC-015h: zakończony proces to jedna notatka, tak samo jak na ekranie.
+  if (report.closedReason) notes.push(closedProcessNotice(report.closedReason));
   if (!report.analysisStatus) notes.push('Dla tego zgłoszenia nie ma jeszcze analizy CV.');
   if (report.analysisStatus === 'pending' || report.analysisStatus === 'processing') {
     notes.push('Analiza CV jeszcze trwa. Wymagania czekają na wynik — to nie to samo co brak informacji w CV.');
@@ -60,7 +63,9 @@ function analysisNotes(report: CandidateReport): string[] {
   if (report.analysisStatus === 'failed' || report.analysisStatus === 'cancelled') notes.push('Ostatnia analiza nie zakończyła się wynikiem.');
   if (report.legacyAnalysis) notes.push('Zakończona analiza nie zawiera pełnej macierzy dowodów (starszy format lub brak wyników).');
   if (report.reanalysisRequested) notes.push('Rekruter odesłał tę analizę do powtórzenia, więc jej wyniki nie są pokazywane jako aktualne.');
-  if (report.stale) notes.push('CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.');
+  if (report.stale) notes.push(report.closedReason
+    ? closedProcessStaleText
+    : 'CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.');
   return notes;
 }
 
