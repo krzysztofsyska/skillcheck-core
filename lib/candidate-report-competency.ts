@@ -16,7 +16,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
-import { competencyReport } from './competency-staff.ts';
+import { competencyReport, parseCompetencyAccess } from './competency-staff.ts';
 import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
@@ -41,6 +41,7 @@ export const competencySectionMessages = {
   hidden: '',
   noAccess: 'Wynik testu kompetencji widzą właściciel konta firmy i rekruterzy tej firmy.',
   empty: 'Kandydat nie ma jeszcze testu kompetencji w tej rekrutacji.',
+  withdrawn: 'Kandydat wycofał się z tej rekrutacji albo wycofał zgodę. Test kompetencji i jego ocena nie są już dostępne.',
   unavailable: 'Testy kompetencji nie są jeszcze dostępne w tym środowisku.',
   error: 'Nie udało się teraz wczytać testu kompetencji. Odśwież raport — pozostała część raportu jest aktualna.',
 } as const;
@@ -148,6 +149,11 @@ function parseAttemptIndex(value: unknown) {
   });
 }
 
+async function competencyAccessCancelled(client: SupabaseClient<Database>, applicationId: string): Promise<boolean> {
+  const access = await client.rpc('list_competency_test_access', { target: applicationId });
+  return !access.error && parseCompetencyAccess(access.data).cancelled;
+}
+
 async function submittedTest(
   client: SupabaseClient<Database>, route: Route, viewer: CompetencyReportViewer,
   attempt: { id: string; version: number },
@@ -219,6 +225,10 @@ export async function loadCompetencyReportSection(
     }
     const listed = await client.rpc('list_competency_test_attempts', { target: route.applicationId });
     if (listed.error) {
+      // SC-014b: po zapisaniu wycofania baza odmawia odczytu prób; to stan trwały, nie chwilowy błąd.
+      if (listed.error.code === 'PT404' && await competencyAccessCancelled(client, route.applicationId)) {
+        return { kind: 'empty', message: competencySectionMessages.withdrawn };
+      }
       return missingFunctionCodes.includes(listed.error.code ?? '')
         ? { kind: 'unavailable', message: competencySectionMessages.unavailable }
         : { kind: 'error', message: competencySectionMessages.error };
