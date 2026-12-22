@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as staff from '../lib/competency-staff.ts';
 import * as staffAccess from '../lib/competency-access.ts';
 import * as staffResponse from '../lib/competency-staff-response.ts';
+import * as polishDateTime from '../lib/polish-date-time.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -75,6 +76,7 @@ async function render({ canEdit = true, accessResult = accessPayload(false, []) 
     '../../../../../../../../lib/competency-staff-response': staffResponse,
     '../../../../../../../../lib/competency-staff': staff,
     '../../../../../../../../lib/competency-access': staffAccess,
+    '../../../../../../../../lib/polish-date-time': polishDateTime,
     '../../../competency-forms': {
       CompetencyGrantForm: () => createElement('p', null, 'FORMULARZ DOSTĘPU'),
       CompetencyReviewForm: () => null,

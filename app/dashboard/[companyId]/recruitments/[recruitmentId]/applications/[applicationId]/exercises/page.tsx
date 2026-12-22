@@ -11,6 +11,7 @@ import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-form
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
 import {CandidateIndividualQuestions} from '../../../candidate-individual-questions';
 import {competencyScreenAccess,competencyScreensMode} from '../../../../../../../../lib/candidate-report-competency';
+import {polishDateTime} from '../../../../../../../../lib/polish-date-time';
 export default async function ExerciseChoices({params,searchParams}:{params:Promise<BehaviorRoute>;searchParams:Promise<{after?:string; attempt?:string}>}){
   const route=await params,{after,attempt}=await searchParams;
   const {client,candidate,canEdit}=await loadBehaviorContext(route);
@@ -85,7 +86,7 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
       <h2>{row.definition.title} — wersja {row.version}</h2><p>{row.definition.kind==='competency_test'?'Test kompetencji':'Assessment Center'}</p>
       {staffPreview&&access&&row.definition.kind==='competency_test'&&<>
        {access.access.filter(g=>g.definitionId===row.id).map(g=><p key={g.grantId}>{competencyStates[g.state]} · rewizja dostępu {g.revision}
-        {g.deadlineAt&&` · termin odpowiedzi ${g.deadlineAt}`}</p>)}
+        {g.deadlineAt&&` · termin odpowiedzi ${polishDateTime(g.deadlineAt)}`}</p>)}
        {!access.cancelled&&<CompetencyGrantForm route={route} definitionId={row.id} grant={access.access.find(g=>g.definitionId===row.id)} canIssue={access.shortlisted}/>}
       </>}
       <Link href={`${base}/exercises/${row.id}`}>Obserwacje i historia dla tej wersji</Link>
