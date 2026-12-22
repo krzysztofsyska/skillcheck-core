@@ -9,6 +9,10 @@ export const competencyStates={not_started:'Nie rozpoczęto',in_progress:'W trak
  revoked:'Dostęp odwołany',withdrawn:'Dostęp wycofany',unavailable:'Poza shortlistą',expired:'Termin minął'} as const;
 export type CompetencyAccess={grantId:string;definitionId:string;revision:number;startBy:string;
  state:keyof typeof competencyStates;attemptId:string|null;deadlineAt:string|null};
+// Jedno źródło reguły: czy wydany dostęp można jeszcze odwołać (ekran i formularz z niego korzystają).
+export function competencyAccessRevocable(grant:Pick<CompetencyAccess,'state'>):boolean {
+ return !['revoked','withdrawn','expired'].includes(grant.state);
+}
 function object(value:unknown):Record<string,unknown> {
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Niezgodne dane testu.');
  return value as Record<string,unknown>;

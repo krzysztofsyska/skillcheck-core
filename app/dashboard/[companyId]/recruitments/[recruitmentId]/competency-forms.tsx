@@ -2,7 +2,7 @@
 import {useActionState,useEffect,useRef,useState} from 'react';
 import type {BehaviorRoute} from '../../../../../lib/behavior-context';
 import type {ExerciseDefinition} from '../../../../../lib/exercise-definition';
-import type {CompetencyAccess} from '../../../../../lib/competency-staff';
+import {competencyAccessRevocable,type CompetencyAccess} from '../../../../../lib/competency-staff';
 import {issueCompetencyGrant,rotateCompetencyGrant,revokeCompetencyGrant,saveCompetencyReview,type CompetencyActionState} from './competency-actions';
 
 function Status({state}:{state:CompetencyActionState}) {
@@ -37,7 +37,7 @@ export function CompetencyGrantForm({route,definitionId,grant,canIssue}:GrantPro
  const revoke=revokeCompetencyGrant.bind(null,route,grant?.grantId??'');
  const {state,action,pending,requestKey}=useGrantAction(grant?rotate:issue,setVisibleLink);
  const {state:revoked,action:revokeAction,pending:revoking,requestKey:revokeKey}=useGrantAction(revoke,setVisibleLink);
- const stopped=grant&&['revoked','withdrawn','expired'].includes(grant.state);
+ const stopped=grant&&!competencyAccessRevocable(grant);
  return <div>{!stopped&&canIssue&&<form action={action}>
   <input type="hidden" name="requestKey" value={requestKey}/>
   {!grant&&<label>Rozpoczęcie w ciągu (godzin)<input type="number" name="hours" min={1} max={168} defaultValue={24} required/></label>}

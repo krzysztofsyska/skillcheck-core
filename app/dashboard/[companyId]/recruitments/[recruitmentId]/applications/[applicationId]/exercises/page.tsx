@@ -4,7 +4,7 @@ import {loadBehaviorContext,type BehaviorRoute} from '../../../../../../../../li
 import {behaviorSchemaMissing} from '../../../../../../../../lib/behavior-assessment';
 import {exerciseUuid} from '../../../../../../../../lib/exercise-context';
 import {staffWorkSample} from '../../../../../../../../lib/competency-staff-response';
-import {competencyReport,parseCompetencyAccess,competencyStates} from '../../../../../../../../lib/competency-staff';
+import {competencyReport,parseCompetencyAccess,competencyStates,competencyAccessRevocable} from '../../../../../../../../lib/competency-staff';
 import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-definition';
 import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-forms';
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
@@ -79,7 +79,7 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
     <p>Wybierz dokładną wersję zadania, które wykonano. Nowsza wersja kryteriów nie zmieni dawnych ocen. Brak danych nie oznacza niskiej oceny.</p>
     {staffPreview&&accessResult?.error&&<p role="status">Zarządzanie dostępem jest niedostępne w tym środowisku.</p>}
     {staffPreview&&access?.cancelled&&<p role="status">Dostęp do testów został wycofany. Odpowiedzi i działania są niedostępne.</p>}
-    {staffPreview&&access&&!access.cancelled&&!access.shortlisted&&<p>Wydanie i rotacja linku wymagają aktywnej shortlisty. Możesz odwołać wcześniej wydany dostęp.</p>}
+    {staffPreview&&access&&!access.cancelled&&!access.shortlisted&&<p>Tej osoby nie ma na shortliście. Nowy link do testu możesz wydać dopiero po dodaniu jej do shortlisty.{access.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'} <Link href={`${base}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></p>}
     {result.error?<p>Definicje zadań nie są jeszcze dostępne w tym środowisku.</p>:rows.length===0?<p>Brak wersji zadań na tej stronie.</p>:rows.map(row=><article key={row.id}>
       <h2>{row.definition.title} — wersja {row.version}</h2><p>{row.definition.kind==='competency_test'?'Test kompetencji':'Assessment Center'}</p>
       {staffPreview&&access&&row.definition.kind==='competency_test'&&<>
