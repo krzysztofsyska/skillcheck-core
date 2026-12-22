@@ -6,6 +6,7 @@ import {exerciseUuid} from '../../../../../../../../lib/exercise-context';
 import {staffWorkSample} from '../../../../../../../../lib/competency-staff-response';
 import {competencyReport,parseCompetencyAccess,competencyStates} from '../../../../../../../../lib/competency-staff';
 import {competencyAccessRevocable} from '../../../../../../../../lib/competency-access';
+import {closedProcessReason} from '../../../../../../../../lib/screening-closed';
 import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-definition';
 import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-forms';
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
@@ -14,7 +15,7 @@ import {competencyScreenAccess,competencyScreensMode} from '../../../../../../..
 import {polishDateTime} from '../../../../../../../../lib/polish-date-time';
 export default async function ExerciseChoices({params,searchParams}:{params:Promise<BehaviorRoute>;searchParams:Promise<{after?:string; attempt?:string}>}){
   const route=await params,{after,attempt}=await searchParams;
-  const {client,candidate,canEdit}=await loadBehaviorContext(route);
+  const {client,candidate,canEdit,application,recruitment,position}=await loadBehaviorContext(route);
   // SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before), or production with live sales on
   // AND a paid WERYFIKACJA / ASSESSMENT CENTER package (read only after the access check above).
   const mode = canEdit ? competencyScreensMode() : null;
@@ -26,6 +27,8 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   const attempts=staffPreview?await client.rpc('list_competency_test_attempts',{target:route.applicationId}):null;
   const accessResult=staffPreview?await client.rpc('list_competency_test_access',{target:route.applicationId}):null;
   const access=accessResult&&!accessResult.error?parseCompetencyAccess(accessResult.data):null;
+  // SC-014i: w zakończonym procesie baza odmawia wydania i rotacji (private.competency_eligible).
+  const closedReason=staffPreview&&access&&!access.cancelled?closedProcessReason({application,recruitment,position}):null;
   const submitted = Array.isArray(attempts?.data) ? attempts.data.flatMap(row =>
     row && typeof row === 'object' && !Array.isArray(row) && row.state === 'submitted' &&
     typeof row.id === 'string' && exerciseUuid.test(row.id) && typeof row.version === 'number'
@@ -81,13 +84,14 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
     <p>Wybierz dokładną wersję zadania, które wykonano. Nowsza wersja kryteriów nie zmieni dawnych ocen. Brak danych nie oznacza niskiej oceny.</p>
     {staffPreview&&accessResult?.error&&<p role="status">Zarządzanie dostępem jest niedostępne w tym środowisku.</p>}
     {staffPreview&&access?.cancelled&&<p role="status">Dostęp do testów został wycofany. Odpowiedzi i działania są niedostępne.</p>}
-    {staffPreview&&access&&!access.cancelled&&!access.shortlisted&&<p>Tej osoby nie ma na shortliście. Nowy link do testu możesz wydać dopiero po dodaniu jej do shortlisty.{access.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'} <Link href={`${base}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></p>}
+    {closedReason&&<p role="status">{`${closedReason} Nie można teraz wydać dostępu do testu ani zrotować linku.`}{access?.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'}</p>}
+    {staffPreview&&access&&!access.cancelled&&!access.shortlisted&&!closedReason&&<p>Tej osoby nie ma na shortliście. Nowy link do testu możesz wydać dopiero po dodaniu jej do shortlisty.{access.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'} <Link href={`${base}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></p>}
     {result.error?<p>Definicje zadań nie są jeszcze dostępne w tym środowisku.</p>:rows.length===0?<p>Brak wersji zadań na tej stronie.</p>:rows.map(row=><article key={row.id}>
       <h2>{row.definition.title} — wersja {row.version}</h2><p>{row.definition.kind==='competency_test'?'Test kompetencji':'Assessment Center'}</p>
       {staffPreview&&access&&row.definition.kind==='competency_test'&&<>
        {access.access.filter(g=>g.definitionId===row.id).map(g=><p key={g.grantId}>{competencyStates[g.state]} · rewizja dostępu {g.revision}
         {g.deadlineAt&&` · termin odpowiedzi ${polishDateTime(g.deadlineAt)}`}</p>)}
-       {!access.cancelled&&<CompetencyGrantForm route={route} definitionId={row.id} grant={access.access.find(g=>g.definitionId===row.id)} canIssue={access.shortlisted}/>}
+       {!access.cancelled&&<CompetencyGrantForm route={route} definitionId={row.id} grant={access.access.find(g=>g.definitionId===row.id)} canIssue={access.shortlisted&&!closedReason}/>}
       </>}
       <Link href={`${base}/exercises/${row.id}`}>Obserwacje i historia dla tej wersji</Link>
     </article>)}
