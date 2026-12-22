@@ -3,15 +3,18 @@ import { loadBehaviorContext, type BehaviorRoute } from '../../../../../../../..
 import { buildBehaviorGuide } from '../../../../../../../../lib/behavior-guide';
 import { behaviorEditingOpen, behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing } from '../../../../../../../../lib/behavior-assessment';
 import { BehaviorForm } from '../../../behavior-form';
+import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
 
 export default async function Behaviors({ params }: { params: Promise<BehaviorRoute> }) {
   const route = await params;
-  const { client, canEdit, user, application, recruitment, candidate, position, base } = await loadBehaviorContext(route);
+  const { client, canEdit, user, company, application, recruitment, candidate, position, base } = await loadBehaviorContext(route);
   const current = await client.from('latest_behavior_assessments').select('*').eq('company_id', route.companyId)
     .eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId);
   const unavailable = current.error && behaviorSchemaMissing(current.error.code);
   if (current.error && !unavailable) throw new Error('Nie udało się wczytać ocen.');
   const guide = buildBehaviorGuide(position.required_behaviors);
+  const author = await loadEntryAuthorLabels(client, route.companyId, route.recruitmentId, user.id, company.owner_id,
+    unavailable ? [] : (current.data ?? []).map(entry => entry.author_id));
   const open = behaviorEditingOpen(application.status, recruitment.status, position.status);
   const recruitmentPath = `/dashboard/${route.companyId}/recruitments/${route.recruitmentId}`;
   return <main className="workspace"><section>
@@ -32,7 +35,7 @@ export default async function Behaviors({ params }: { params: Promise<BehaviorRo
           {area.requirementIssue && <p role="alert">{area.requirementIssue}</p>}
           {entry ? <>
             <p>Ostatnia ocena: <strong>{behaviorRatings.find(([key]) => key === entry.rating)?.[1]}</strong> · wersja {entry.version}</p>
-            <p>Wymagany poziom przy zapisie: {entry.required_level}. Autor: {entry.author_id === user.id ? 'Ty' : entry.author_id}.
+            <p>Wymagany poziom przy zapisie: {entry.required_level}. Autor: {author(entry.author_id)}.
               {' '}{new Date(entry.created_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}.</p>
             <p className="cv-text">{entry.evidence || 'Nie zapisano dodatkowej notatki.'}</p>
             {changed && <p className="notice">Profil stanowiska zmienił się od tej oceny. Poprzedni wpis dotyczy dawnych wymagań. Nową ocenę uzasadnij względem aktualnego profilu.</p>}

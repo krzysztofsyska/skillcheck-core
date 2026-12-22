@@ -4,13 +4,14 @@ import { companyAccess } from '../../../../../../../../lib/company-access';
 import { assessmentStatuses } from '../../../../../../../../lib/assessment-fields';
 import { humanDecisions } from '../../../../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../../../../lib/step4-database';
+import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
 import { AssessmentForm, CandidateStageForm, HumanDecisionForm } from '../../../assessment-forms';
 
 const displayTime = (time: string) => new Date(time).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' });
 
 export default async function Assessments({ params }: { params: Promise<{ companyId: string; recruitmentId: string; applicationId: string }> }) {
   const { companyId, recruitmentId, applicationId } = await params;
-  const { client: originalClient, canEdit } = await companyAccess(companyId);
+  const { client: originalClient, canEdit, company, user } = await companyAccess(companyId);
   const client = step4Client(originalClient);
   const application = await client.from('applications')
     .select('id,candidate_id,current_stage_id,human_decision,human_decision_reason')
@@ -32,6 +33,10 @@ export default async function Assessments({ params }: { params: Promise<{ compan
   const base = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
   const stageName = (id: string | null) => stages.data.find(stage => stage.id === id)?.name ?? (id ? 'Usunięty etap' : 'Nieprzypisany');
   const decisionName = (value: string | null) => humanDecisions.find(([key]) => key === value)?.[1] ?? 'Brak decyzji';
+  const author = await loadEntryAuthorLabels(originalClient, companyId, recruitmentId, user.id, company.owner_id, [
+    ...stageHistory.data.map(event => event.actor_id), ...noteHistory.data.map(revision => revision.author_id),
+    ...decisionHistory.data.map(event => event.actor_id),
+  ]);
 
   return <main className="workspace"><section><Link href={base}>← Rekrutacja</Link>
     <h1>Etapy oceny — {candidate.data.first_name} {candidate.data.last_name}</h1>
@@ -47,7 +52,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
       currentStageId={application.data.current_stage_id} stages={stages.data}/>}
     <details><summary>Historia zmian etapu ({stageHistory.data.length})</summary>
       {stageHistory.data.length ? <ol>{stageHistory.data.map(event => <li key={event.id}>
-        {stageName(event.from_stage_id)} → {stageName(event.to_stage_id)}; {displayTime(event.created_at)}; autor: {event.actor_id}
+        {stageName(event.from_stage_id)} → {stageName(event.to_stage_id)}; {displayTime(event.created_at)}; autor: {author(event.actor_id)}
       </li>)}</ol> : <p>Brak wcześniejszych przesunięć.</p>}
     </details>
 
@@ -66,7 +71,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
           : <p className="cv-text">{assessment?.notes ?? 'Brak notatki.'}</p>}
         <details><summary>Historia edycji notatki ({revisions.length})</summary>
           {revisions.length ? <ol>{revisions.map(revision => <li key={revision.id}>
-            <strong>{displayTime(revision.created_at)}</strong> · autor: {revision.author_id}
+            <strong>{displayTime(revision.created_at)}</strong> · autor: {author(revision.author_id)}
             <p className="cv-text">{revision.body ?? '(notatka wyczyszczona)'}</p>
           </li>)}</ol> : <p>Brak wcześniejszych zapisów.</p>}
         </details>
@@ -80,7 +85,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
     <details><summary>Historia decyzji ({decisionHistory.data.length})</summary>
       {decisionHistory.data.length ? <ol>{decisionHistory.data.map(event => <li key={event.id}>
         {decisionName(event.previous_decision)} → {decisionName(event.new_decision)};
-        {' '}{displayTime(event.created_at)}; autor: {event.actor_id}
+        {' '}{displayTime(event.created_at)}; autor: {author(event.actor_id)}
         <p className="cv-text">Uzasadnienie: {event.reason}</p>
       </li>)}</ol> : <p>Żadna decyzja nie została podjęta.</p>}
     </details>
