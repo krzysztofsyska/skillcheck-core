@@ -16,6 +16,7 @@ import * as acExport from '../lib/assessment-center-session-export.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
 import * as paidScreens from '../lib/paid-package-screens.ts';
 import * as exerciseDefinition from '../lib/exercise-definition.ts';
+import * as polishDateTime from '../lib/polish-date-time.ts';
 
 const source = readFileSync(
   new URL('../app/dashboard/[companyId]/recruitments/[recruitmentId]/paired-assessor-sheets.tsx', import.meta.url),
@@ -138,6 +139,7 @@ async function render({ pair = noPair, read = { data: null, error: null }, names
     [up + 'assessment-center-pair']: acPairs,
     [up + 'behavior-assessment']: behavior,
     [up + 'exercise-definition']: exerciseDefinition,
+    [up + 'polish-date-time']: polishDateTime,
     [up + 'assessment-center-session-export']: acExport,
     './paired-assessor-actions': { assignAssessmentCenterPair: () => {}, submitAssessmentCenterSheet: () => {} },
     './paired-assessor-form': form,
@@ -204,6 +206,18 @@ for (const ownSubmitted of [false, true]) {
     noRawIds(html);
   });
 }
+
+// SC-016x (issue #730): „Oddano” w porównaniu pokazuje polską datę z dopiskiem zimą i latem; atrybut dateTime zostaje surowy.
+test('SC-016x: „Oddano” pokazuje czas polski zimą (UTC+1) i latem (UTC+2), a dateTime zostaje surowy', async () => {
+  const winter = '2026-11-06T11:00:00Z', summer = '2026-07-06T11:00:00Z';
+  const pair = { state: 'ready', definitionId: ids.definition, sheets: [sheet(ids.recruiter, winter), sheet(ids.recruiter2, summer)] };
+  const { html } = await render({ pair: pairFound, read: { data: pair, error: null }, names: namesOk });
+  assert.ok(html.includes('Porównanie dwóch arkuszy'), html);
+  assert.ok(html.includes('6 listopada 2026 12:00 (czasu polskiego)'), html);
+  assert.ok(html.includes('6 lipca 2026 13:00 (czasu polskiego)'), html);
+  assert.ok(html.includes(`<time dateTime="${winter}">`) && html.includes(`<time dateTime="${summer}">`), html);
+  noRawIds(html);
+});
 
 test('SC-016w: brak pakietu → komunikat przed formularzem, bez odczytu zespołu i nazw', async () => {
   const { html, calls } = await render({ pair: noPair, packageState: 'missing' });
