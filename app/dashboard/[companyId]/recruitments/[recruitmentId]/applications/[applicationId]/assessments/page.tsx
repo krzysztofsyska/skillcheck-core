@@ -5,9 +5,8 @@ import { assessmentStatuses } from '../../../../../../../../lib/assessment-field
 import { humanDecisions } from '../../../../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../../../../lib/step4-database';
 import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
 import { AssessmentForm, CandidateStageForm, HumanDecisionForm } from '../../../assessment-forms';
-
-const displayTime = (time: string) => new Date(time).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' });
 
 export default async function Assessments({ params }: { params: Promise<{ companyId: string; recruitmentId: string; applicationId: string }> }) {
   const { companyId, recruitmentId, applicationId } = await params;
@@ -52,7 +51,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
       currentStageId={application.data.current_stage_id} stages={stages.data}/>}
     <details><summary>Historia zmian etapu ({stageHistory.data.length})</summary>
       {stageHistory.data.length ? <ol>{stageHistory.data.map(event => <li key={event.id}>
-        {stageName(event.from_stage_id)} → {stageName(event.to_stage_id)}; {displayTime(event.created_at)}; autor: {author(event.actor_id)}
+        {stageName(event.from_stage_id)} → {stageName(event.to_stage_id)}; {polishDateTime(event.created_at)}; autor: {author(event.actor_id)}
       </li>)}</ol> : <p>Brak wcześniejszych przesunięć.</p>}
     </details>
 
@@ -65,13 +64,13 @@ export default async function Assessments({ params }: { params: Promise<{ compan
       return <article key={stage.id}><h3>{stage.sequence}. {stage.name}</h3>
         {stage.description && <p className="cv-text">{stage.description}</p>}
         <p>Status: {assessmentStatuses.find(([value]) => value === (assessment?.status ?? 'pending'))?.[1]}</p>
-        {assessment?.completed_at && <p>Zakończono: {displayTime(assessment.completed_at)}.</p>}
+        {assessment?.completed_at && <p>Zakończono: {polishDateTime(assessment.completed_at)}.</p>}
         {canEdit ? <AssessmentForm key={stage.id} companyId={companyId} recruitmentId={recruitmentId}
           applicationId={applicationId} stageId={stage.id} assessment={assessment ?? undefined}/>
           : <p className="cv-text">{assessment?.notes ?? 'Brak notatki.'}</p>}
         <details><summary>Historia edycji notatki ({revisions.length})</summary>
           {revisions.length ? <ol>{revisions.map(revision => <li key={revision.id}>
-            <strong>{displayTime(revision.created_at)}</strong> · autor: {author(revision.author_id)}
+            <strong>{polishDateTime(revision.created_at)}</strong> · autor: {author(revision.author_id)}
             <p className="cv-text">{revision.body ?? '(notatka wyczyszczona)'}</p>
           </li>)}</ol> : <p>Brak wcześniejszych zapisów.</p>}
         </details>
@@ -85,7 +84,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
     <details><summary>Historia decyzji ({decisionHistory.data.length})</summary>
       {decisionHistory.data.length ? <ol>{decisionHistory.data.map(event => <li key={event.id}>
         {decisionName(event.previous_decision)} → {decisionName(event.new_decision)};
-        {' '}{displayTime(event.created_at)}; autor: {author(event.actor_id)}
+        {' '}{polishDateTime(event.created_at)}; autor: {author(event.actor_id)}
         <p className="cv-text">Uzasadnienie: {event.reason}</p>
       </li>)}</ol> : <p>Żadna decyzja nie została podjęta.</p>}
     </details>
