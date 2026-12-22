@@ -64,10 +64,10 @@ export type VoicePlanPreview =
   | Readonly<{ state: VoicePlanPreviewState }>;
 
 export const voicePlanPreviewStateLabels: Record<VoicePlanPreviewState, string> = {
-  not_shortlisted: "Scenariusz przygotowujemy tylko dla osoby z krótkiej listy tej rekrutacji.",
+  not_shortlisted: "Scenariusz przygotowujemy tylko dla osoby z shortlisty tej rekrutacji.",
   no_analysis: "Brak ukończonej analizy CV. Scenariusz pojawi się po analizie i jej zatwierdzeniu.",
   awaiting_review: "Analiza CV czeka na sprawdzenie i zatwierdzenie przez rekrutera.",
-  outdated: "Analiza CV jest nieaktualna albo nowsza niż wpis na krótkiej liście. Sprawdź analizę i krótką listę ponownie.",
+  outdated: "Analiza CV jest nieaktualna albo nowsza niż wpis na shortliście. Sprawdź analizę i shortlistę ponownie.",
   unavailable: "Nie udało się przygotować spójnego scenariusza z tych danych. Odśwież stronę.",
 };
 
