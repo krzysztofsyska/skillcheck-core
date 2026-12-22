@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exerciseContext } from '../../../../../../lib/exercise-context';
+import { polishDateTime } from '../../../../../../lib/polish-date-time';
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../lib/assessment-center-preview';
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../lib/paid-package-screens';
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../../lib/assessment-center-package';
@@ -25,7 +26,7 @@ export const dynamic = 'force-dynamic';
 // R3 SC-016m (O1): after closing, the database refuses every write; the page says so instead of a form.
 const AC_SESSION_CLOSED_TEXT = 'Sesja jest zamknięta — zapis nie jest możliwy.';
 const stageTypeLabel = (value: string) => acStageTypes.find(([key]) => key === value)?.[1] ?? value;
-const when = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}</time>;
+const when = (value: string) => <time dateTime={value}>{polishDateTime(value)}</time>;
 
 export default async function AssessmentCenterSessionPage({ params }: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   if (!assessmentCenterPreviewEnabled()) notFound();

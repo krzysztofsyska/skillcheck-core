@@ -6,6 +6,7 @@ import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../lib/assessment-center-package';
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../lib/paid-package-screens';
 import { acAssessorLabels, loadAcAssessorNames, loadAcTeam } from '../../../../../lib/assessment-center-session-export';
+import { polishDateTime } from '../../../../../lib/polish-date-time';
 import { assignAssessmentCenterPair, submitAssessmentCenterSheet } from './paired-assessor-actions';
 import { PairedAssessorAssignmentForm, PairedAssessorForm } from './paired-assessor-form';
 
@@ -59,7 +60,7 @@ export async function PairedAssessorSheets({ route, definition }: {
         {sheets.map((sheet, sheetIndex) => {
           const item = sheet.evaluation.criteria[index];
           return <div key={sheet.authorId}><strong>Asesor {sheetIndex + 1} · {who(sheet.authorId)}</strong>
-            <p>Oddano: <time dateTime={sheet.submittedAt}>{new Date(sheet.submittedAt).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}</time></p>
+            <p>Oddano: <time dateTime={sheet.submittedAt}>{polishDateTime(sheet.submittedAt)}</time></p>
             <p>{behaviorRatings.find(([value]) => value === item.rating)?.[1]}</p>
             {item.evidence && <p className="cv-text">{item.evidence}</p>}
             {item.context && <p className="cv-text">Okoliczności: {item.context}</p>}
