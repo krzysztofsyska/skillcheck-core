@@ -25,8 +25,8 @@ export function authorLabel(updatedBy: string | null, currentUserId?: string) {
   return updatedBy === currentUserId ? 'Ty' : 'Inna osoba z zespołu';
 }
 
-function MatrixRow({ criterion, route, analysisId, documentId, documentVersion, editable, currentUserId }: {
-  criterion: ScreeningCriterionResult; route: ScreeningRoute; analysisId: string;
+function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, documentVersion, editable, currentUserId }: {
+  criterion: ScreeningCriterionResult; updatedLabel?: string; route: ScreeningRoute; analysisId: string;
   documentId: string; documentVersion: number; editable: boolean; currentUserId?: string;
 }) {
   const [state, submit, pending] = useActionState<ScreeningFormState, FormData>(
@@ -71,7 +71,7 @@ function MatrixRow({ criterion, route, analysisId, documentId, documentVersion, 
     <td>{missingInfo || '—'}</td>
     <td>{question || '—'}</td>
     <td><strong>{humanLabels[criterion.human_status]}</strong>{criterion.updated_at &&
-      <p><small>Aktualizacja: {new Date(criterion.updated_at).toLocaleString('pl-PL')}<br />
+      <p><small>Aktualizacja: {updatedLabel}<br />
         Autor: {authorLabel(criterion.updated_by, currentUserId)}</small></p>}{criterion.human_note && <p>{criterion.human_note}</p>}</td>
     <td>{editable && <form action={submit} className={styles.matrixForm}>
       <input type="hidden" name="updatedAt" value={draft.updatedAt} />
@@ -96,8 +96,9 @@ function MatrixRow({ criterion, route, analysisId, documentId, documentVersion, 
   </tr>;
 }
 
-export function EvidenceMatrix({ criteria, route, analysisId, documentId, documentVersion, editable, currentUserId }: {
-  criteria: ScreeningCriterionResult[]; route: ScreeningRoute; analysisId: string;
+/** updatedLabels: the time of the last human change per row id, already formatted on the server (lib/polish-date-time). */
+export function EvidenceMatrix({ criteria, updatedLabels = {}, route, analysisId, documentId, documentVersion, editable, currentUserId }: {
+  criteria: ScreeningCriterionResult[]; updatedLabels?: Record<string, string>; route: ScreeningRoute; analysisId: string;
   documentId: string; documentVersion: number; editable: boolean; currentUserId?: string;
 }) {
   return <section aria-label="Macierz dowodów">
@@ -110,7 +111,7 @@ export function EvidenceMatrix({ criteria, route, analysisId, documentId, docume
         <th scope="col">Brakujące informacje</th><th scope="col">Pytanie</th>
         <th scope="col">Status człowieka</th><th scope="col">Weryfikacja i korekta</th>
       </tr></thead>
-      <tbody>{criteria.length ? criteria.map(row => <MatrixRow key={row.id} criterion={row}
+      <tbody>{criteria.length ? criteria.map(row => <MatrixRow key={row.id} criterion={row} updatedLabel={updatedLabels[row.id]}
         route={route} analysisId={analysisId} documentId={documentId} documentVersion={documentVersion}
         editable={editable} currentUserId={currentUserId} />) : <tr><td colSpan={7}>Brak wyników dla wymagań.</td></tr>}</tbody>
     </table></div>
