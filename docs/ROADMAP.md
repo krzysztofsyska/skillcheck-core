@@ -96,6 +96,8 @@ pliki w `docs/checks/sample-reports-r2-2026-12-18/` (PR #658). Uwaga do decyzji:
 sekcję testu kompetencji zamiast informacji o pakiecie (U1 w tym pliku).
 SC-015b naprawia U1: firma bez pakietu WERYFIKACJA lub ASSESSMENT CENTER widzi w sekcji testu kompetencji zdanie
 o pakiecie zamiast „Kandydat nie ma jeszcze testu kompetencji” (PR #663).
+SC-015c: historia etapów, notatek i decyzji oraz oceny zachowań pokazują nazwę autora zamiast identyfikatora
+konta — ZROBIONE (issue #722, PR #728).
 
 | Krok | Status | Dowód |
 |---|---|---|
