@@ -120,6 +120,7 @@ async function renderRecruitment({ canEdit = true, tables = fixtures() } = {}) {
     '../../../../../lib/preselection-currency': {
       loadCurrentRanking: async () => new Map(),
       withGroupCurrency: rows => rows,
+      withClosedNotice: async (_client, _company, _recruitment, rows) => rows,
     },
     '../../../../../lib/assessment-center-preview': { assessmentCenterPreviewEnabled: () => false },
   });

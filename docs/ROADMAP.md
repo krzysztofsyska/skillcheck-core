@@ -103,6 +103,7 @@ SC-015e: historia pobrań raportu (na raporcie kandydata i dla całej firmy) pok
 SC-015f: raport kandydata otwiera się wprost z listy kandydatów w rekrutacji i z karty kandydata — ZROBIONE (issue #740, PR #746).
 SC-015g: raport wycofanego kandydata mówi, że pliku CSV nie da się pobrać, zamiast dawać odnośnik kończący się odmową — ZROBIONE (issue #745, PR #749).
 SC-015h: raport zakończonego procesu (na ekranie i w CSV) mówi, dlaczego nie da się zrobić nowej analizy, zamiast twierdzić, że zmieniły się CV albo wymagania — ZROBIONE (issue #747, PR #752).
+SC-015i: zapisane grupy zakończonego procesu (rekrutacja, postęp paczki, raport i CSV) mówią, dlaczego nie da się zrobić nowej analizy, zamiast „wymaga ponownej analizy” — ZROBIONE (issue #751, PR #754).
 
 | Krok | Status | Dowód |
 |---|---|---|

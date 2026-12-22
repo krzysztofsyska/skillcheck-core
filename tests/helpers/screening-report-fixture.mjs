@@ -4,9 +4,9 @@ export const timestamp = '2026-10-09T08:00:00.000Z';
 export function fixture() {
   return {
     companies: [{ id: company, name: 'Firma testowa', updated_at: timestamp }],
-    recruitments: [{ id: recruitment, company_id: company, position_id: uuid(9), name: 'Analityk', updated_at: timestamp }],
-    positions: [{ id: uuid(9), company_id: company, title: 'Analityk', tasks: ['Raportowanie'], kpis: [], required_competencies: [], updated_at: timestamp }],
-    applications: [{ id: application, company_id: company, recruitment_id: recruitment, updated_at: timestamp }],
+    recruitments: [{ id: recruitment, company_id: company, position_id: uuid(9), name: 'Analityk', status: 'open', updated_at: timestamp }],
+    positions: [{ id: uuid(9), company_id: company, title: 'Analityk', tasks: ['Raportowanie'], kpis: [], required_competencies: [], status: 'active', updated_at: timestamp }],
+    applications: [{ id: application, company_id: company, recruitment_id: recruitment, status: 'new', updated_at: timestamp }],
     get_screening_ranking: [{ application_id: application, analysis_id: analysis, review_id: review, rank: 1, rankable: true,
       eligibility_reason: 'eligible', raw_score: '50.000', coverage: '1.000', total_criteria: 1, known_criteria: 1, below_count: 0,
       meets_count: 1, above_count: 0, insufficient_data_count: 0, suggested_shortlist: true, ranking_policy_version: 'screening-ranking-v1',

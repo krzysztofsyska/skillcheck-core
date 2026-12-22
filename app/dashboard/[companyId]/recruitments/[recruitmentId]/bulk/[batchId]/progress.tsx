@@ -12,6 +12,8 @@ export type BatchItem = {
   raw_score: number | null; duplicate_of_application: string | null;
   /** Server-computed: the group belongs to the analysis the ranking uses now. Missing means outdated. */
   group_analysis_id?: string | null; group_current?: boolean; group_state?: GroupAnalysisState;
+  /** SC-015i: server-computed text for an outdated group of a finished process. */
+  closed_notice?: string;
 };
 export type BatchStatus = {
   batch: { id: string; recruitment_id: string; status: 'uploading' | 'processing' | 'completed'; declared_files: number; reserved_slots: number; completed_at: string | null };
@@ -67,7 +69,7 @@ function BatchProgressInner({ companyId, recruitmentId, batchId, initial, billin
           {i.application_id && i.has_phone === false && <span> · brak telefonu w CV</span>}</td>
         <td>{!i.group_key ? '—' : i.group_current
           ? `${groupLabel[i.group_key]}${i.raw_score !== null ? ` (${Math.round(Number(i.raw_score))} pkt)` : ''}`
-          : <>{groupLabel[i.group_key]}<br /><strong>{groupStateNotice[i.group_state === 'unreviewed' ? 'unreviewed' : 'stale']}</strong></>}</td>
+          : <>{groupLabel[i.group_key]}<br /><strong>{i.group_state === 'unreviewed' ? groupStateNotice.unreviewed : i.closed_notice ?? groupStateNotice.stale}</strong></>}</td>
       </tr>)}</tbody>
     </table>
   </section>;

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { companyAccess } from '../../../../../../../lib/company-access';
 import { bulkBatchRouteMatches } from '../../../../../../../lib/cv-bulk';
-import { loadCurrentRanking, withGroupCurrency } from '../../../../../../../lib/preselection-currency';
+import { loadCurrentRanking, withClosedNotice, withGroupCurrency } from '../../../../../../../lib/preselection-currency';
 import { BatchProgress, type BatchStatus } from './progress';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export default async function BulkBatchPage({ params }: { params: Promise<{ comp
   const { client } = await companyAccess(companyId);
   // Both the recruitment and the batch must belong to the URL company, including
   // when the signed-in user has access to multiple companies.
-  const recruitment = await client.from('recruitments').select('id')
+  const recruitment = await client.from('recruitments').select('id,position_id,status')
     .eq('id', recruitmentId).eq('company_id', companyId).maybeSingle();
   if (recruitment.error || !recruitment.data) notFound();
   const status = await client.rpc('cv_bulk_batch_status', { target_batch: batchId });
@@ -21,7 +21,7 @@ export default async function BulkBatchPage({ params }: { params: Promise<{ comp
   if (status.error || !raw || !bulkBatchRouteMatches(raw, batchId, recruitmentId)) notFound();
   // A saved group is shown as current only for the analysis the ranking uses now (same rule as the report).
   const ranking = raw.items.some(i => i.group_key) ? await loadCurrentRanking(client, recruitmentId) : null;
-  const data: BatchStatus = { ...raw, items: withGroupCurrency(raw.items, ranking) };
+  const data: BatchStatus = { ...raw, items: await withClosedNotice(client, companyId, recruitment.data, withGroupCurrency(raw.items, ranking)) };
   const back = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
   return <main className="workspace"><section>
     <Link href={back}>← Rekrutacja</Link> · <Link href={`${back}/bulk`}>Wgraj kolejną paczkę</Link>
