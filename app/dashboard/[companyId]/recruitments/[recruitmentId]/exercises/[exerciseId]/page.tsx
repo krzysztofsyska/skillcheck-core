@@ -5,11 +5,13 @@ import { parseHistoryBefore, behaviorSchemaMissing } from '../../../../../../../
 import { ExerciseForm } from '../../exercise-form';
 import { ExerciseAiApproval, ExerciseAiRejection } from '../../exercise-ai-approval';
 import { exerciseAiReviewMatches, exerciseAiLifecycle } from '../../../../../../../lib/exercise-ai-review';
+import { loadEntryAuthorLabels } from '../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../lib/polish-date-time';
 export default async function Exercise({params,searchParams}: {
   params:Promise<{companyId:string;recruitmentId:string;exerciseId:string}>; searchParams:Promise<{before?:string}>;
 }) {
   const {companyId,recruitmentId,exerciseId} = await params;
-  const {client,base,editable,position,user,canEdit} = await exerciseContext(companyId,recruitmentId);
+  const {client,base,editable,position,user,canEdit,company} = await exerciseContext(companyId,recruitmentId);
   if (!exerciseUuid.test(exerciseId)) notFound();
   let before: number | null;
   try { before = parseHistoryBefore((await searchParams).before); } catch { notFound(); }
@@ -24,6 +26,7 @@ export default async function Exercise({params,searchParams}: {
   const history = await query;
   if (history.error) throw new Error('Nie udało się wczytać historii zadania.');
   const rows = history.data.slice(0,20), entry = latest.data;
+  const author = await loadEntryAuthorLabels(client,companyId,recruitmentId,user.id,company.owner_id,rows.map(row=>row.author_id));
   const aiReviewEnabled=process.env.EXERCISE_AI_ENABLED==='true' && canEdit && !before;
   const reviewResult=aiReviewEnabled ? await client.rpc('read_exercise_ai_proposal',{
     target_company:companyId,target_recruitment:recruitmentId,target_definition:entry.id,
@@ -88,7 +91,7 @@ export default async function Exercise({params,searchParams}: {
         {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).state==='superseded' && <> Zastąpiona nowszą wersją.</>}
         {historyOrigins.get(row.id)!.approvedAt && <> Zatwierdzona.</>}
       </p>}
-      <p>{row.created_at} · Autor: {row.author_id === user.id ? 'Ty' : row.author_id}</p>
+      <p>{polishDateTime(row.created_at)} · Autor: {author(row.author_id)}</p>
       <p>{row.definition.kind === 'competency_test' ? 'Test kompetencji' : 'Assessment Center'} · {row.definition.durationMinutes} min</p>
       <h4>Instrukcja</h4><p className="cv-text">{row.definition.instructions}</p>
       <h4>Oczekiwany rezultat</h4><p className="cv-text">{row.definition.expectedOutput}</p>
