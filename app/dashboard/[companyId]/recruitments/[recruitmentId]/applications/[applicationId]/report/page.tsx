@@ -9,6 +9,7 @@ import {
   requirementStatusLabels, type CandidateReport, type CandidateRequirement,
 } from '../../../../../../../../lib/candidate-report';
 import { candidateReportWithdrawnMessage, exportHistoryView, isApplicationWithdrawn, loadCandidateReportExportHistory } from '../../../../../../../../lib/candidate-report-export';
+import { closedProcessNotice, closedProcessStaleText } from '../../../../../../../../lib/screening-closed';
 import {
   loadCompetencyReportSection, type CompetencyReportSection, type CompetencyReportTest,
 } from '../../../../../../../../lib/candidate-report-competency';
@@ -241,18 +242,28 @@ export default async function CandidateReportPage({ params }: { params: Promise<
     </details>
 
     <h2>Podsumowanie</h2>
-    {!report.analysisStatus && <p role="status">Dla tego zgłoszenia nie ma jeszcze analizy CV.
-      {' '}<Link href={screeningPath(route)}>Uruchom analizę</Link>, aby wypełnić raport.</p>}
+    {/* SC-015h: zakończony proces — jedno zdanie o powodzie, bez zaproszenia do nowej analizy. */}
+    {report.closedReason && <p role="status" className="notice">{closedProcessNotice(report.closedReason)}</p>}
+    {!report.analysisStatus && (report.closedReason
+      ? <p role="status">Dla tego zgłoszenia nie ma jeszcze analizy CV.</p>
+      : <p role="status">Dla tego zgłoszenia nie ma jeszcze analizy CV.
+      {' '}<Link href={screeningPath(route)}>Uruchom analizę</Link>, aby wypełnić raport.</p>)}
     {(report.analysisStatus === 'pending' || report.analysisStatus === 'processing') &&
       <p role="status">Analiza CV jeszcze trwa. Wymagania czekają na wynik — to nie to samo co brak informacji w CV.</p>}
     {(report.analysisStatus === 'failed' || report.analysisStatus === 'cancelled') &&
       <p role="status">Ostatnia analiza nie zakończyła się wynikiem. <Link href={screeningPath(route)}>Sprawdź jej stan</Link>.</p>}
-    {report.legacyAnalysis && <p className="notice">Zakończona analiza nie zawiera pełnej macierzy dowodów (starszy format lub brak wyników).
-      {' '}<Link href={screeningPath(route)}>Uruchom nową analizę</Link>.</p>}
-    {report.reanalysisRequested && <p className="notice">Rekruter odesłał tę analizę do powtórzenia, więc jej wyniki nie są tu pokazywane jako aktualne.
-      {' '}<Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>}
-    {report.stale && <p className="notice">CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.
-      {' '}<Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>}
+    {report.legacyAnalysis && (report.closedReason
+      ? <p className="notice">Zakończona analiza nie zawiera pełnej macierzy dowodów (starszy format lub brak wyników).</p>
+      : <p className="notice">Zakończona analiza nie zawiera pełnej macierzy dowodów (starszy format lub brak wyników).
+      {' '}<Link href={screeningPath(route)}>Uruchom nową analizę</Link>.</p>)}
+    {report.reanalysisRequested && (report.closedReason
+      ? <p className="notice">Rekruter odesłał tę analizę do powtórzenia, więc jej wyniki nie są tu pokazywane jako aktualne.</p>
+      : <p className="notice">Rekruter odesłał tę analizę do powtórzenia, więc jej wyniki nie są tu pokazywane jako aktualne.
+      {' '}<Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>)}
+    {report.stale && (report.closedReason
+      ? <p className="notice">{closedProcessStaleText}</p>
+      : <p className="notice">CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.
+      {' '}<Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>)}
     {!summary.requiredTotal
       ? <p>Żadne wymaganie nie jest jeszcze oznaczone jako konieczne. Oznacz wymagania w profilu stanowiska,
           żeby raport zaczynał się od tych, na których Ci zależy.</p>

@@ -15,6 +15,7 @@ import * as candidateReport from '../lib/candidate-report.ts';
 import * as candidateReportExport from '../lib/candidate-report-export.ts';
 import * as requirementFlags from '../lib/requirement-flags.ts';
 import * as screeningUi from '../lib/screening-ui.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const id = digit => `${digit.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = {
@@ -115,6 +116,7 @@ async function renderReport({ tables = fixtures(), failure, canEdit = true, appl
     [L + 'brand-server']: { brandedTitle: async () => 'Raport kandydata' },
     [L + 'screening-flow']: { ScreeningNotFoundError: class extends Error {} },
     [L + 'screening-ui']: screeningUi,
+    [L + 'screening-closed']: screeningClosed,
     [L + 'candidate-report']: {
       ...candidateReport,
       loadCandidateReport: async () => report,
