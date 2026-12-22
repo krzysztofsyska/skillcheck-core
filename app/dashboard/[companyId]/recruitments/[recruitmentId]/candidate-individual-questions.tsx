@@ -1,4 +1,4 @@
-import { individualQuestionsStatusLabels, type CandidateQuestions } from '../../../../../lib/individual-questions';
+import { individualQuestionsMessage, type CandidateQuestions } from '../../../../../lib/individual-questions';
 
 /**
  * ROADMAP R1 / C6: pytania indywidualne z luk w CV jednego kandydata, przy
@@ -17,7 +17,7 @@ export function CandidateIndividualQuestions({ result }: { result: CandidateQues
         <p>Wymaganie: {question.requirement}{question.source === 'edited' && <small> · skorygowane przez człowieka</small>}</p>
         {question.missingInfo && <p>Czego brakuje: {question.missingInfo}</p>}
       </li>)}</ol>
-      : <p role="status">{individualQuestionsStatusLabels[result.status]}</p>}
+      : <p role="status">{individualQuestionsMessage(result)}</p>}
     <p>Brak informacji w CV oznacza brak danych, a nie ocenę negatywną.</p>
   </section>;
 }
