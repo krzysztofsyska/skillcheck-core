@@ -4,7 +4,8 @@ import {loadBehaviorContext,type BehaviorRoute} from '../../../../../../../../li
 import {behaviorSchemaMissing} from '../../../../../../../../lib/behavior-assessment';
 import {exerciseUuid} from '../../../../../../../../lib/exercise-context';
 import {staffWorkSample} from '../../../../../../../../lib/competency-staff-response';
-import {competencyReport,parseCompetencyAccess,competencyStates,competencyAccessRevocable} from '../../../../../../../../lib/competency-staff';
+import {competencyReport,parseCompetencyAccess,competencyStates} from '../../../../../../../../lib/competency-staff';
+import {competencyAccessRevocable} from '../../../../../../../../lib/competency-access';
 import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-definition';
 import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-forms';
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';

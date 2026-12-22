@@ -2,7 +2,8 @@
 import {useActionState,useEffect,useRef,useState} from 'react';
 import type {BehaviorRoute} from '../../../../../lib/behavior-context';
 import type {ExerciseDefinition} from '../../../../../lib/exercise-definition';
-import {competencyAccessRevocable,type CompetencyAccess} from '../../../../../lib/competency-staff';
+import type {CompetencyAccess} from '../../../../../lib/competency-staff';
+import {competencyAccessRevocable} from '../../../../../lib/competency-access';
 import {issueCompetencyGrant,rotateCompetencyGrant,revokeCompetencyGrant,saveCompetencyReview,type CompetencyActionState} from './competency-actions';
 
 function Status({state}:{state:CompetencyActionState}) {

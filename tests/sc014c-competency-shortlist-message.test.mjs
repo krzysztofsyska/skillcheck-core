@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as staff from '../lib/competency-staff.ts';
+import * as staffAccess from '../lib/competency-access.ts';
 import * as staffResponse from '../lib/competency-staff-response.ts';
 
 const ids = {
@@ -73,6 +74,7 @@ async function render({ canEdit = true, accessResult = accessPayload(false, []) 
     '../../../../../../../../lib/exercise-context': { exerciseUuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
     '../../../../../../../../lib/competency-staff-response': staffResponse,
     '../../../../../../../../lib/competency-staff': staff,
+    '../../../../../../../../lib/competency-access': staffAccess,
     '../../../competency-forms': {
       CompetencyGrantForm: () => createElement('p', null, 'FORMULARZ DOSTĘPU'),
       CompetencyReviewForm: () => null,
@@ -147,8 +149,8 @@ test('widz (canEdit false) nie widzi żadnego z tych tekstów', async () => {
 });
 
 test('competencyAccessRevocable: odwołany, wycofany i wygasły nie są odwoływalne, pozostałe stany tak', () => {
-  for (const state of ['revoked', 'withdrawn', 'expired']) assert.equal(staff.competencyAccessRevocable({ state }), false, state);
-  for (const state of ['not_started', 'in_progress', 'submitted', 'unavailable']) assert.equal(staff.competencyAccessRevocable({ state }), true, state);
+  for (const state of ['revoked', 'withdrawn', 'expired']) assert.equal(staffAccess.competencyAccessRevocable({ state }), false, state);
+  for (const state of ['not_started', 'in_progress', 'submitted', 'unavailable']) assert.equal(staffAccess.competencyAccessRevocable({ state }), true, state);
 });
 
 test('formularz dostępu korzysta z tej samej reguły, a nie z własnej listy stanów', () => {
