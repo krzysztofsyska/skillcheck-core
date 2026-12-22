@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { companyAccess } from '../../../../../../lib/company-access';
 import { BULK_MAX_FILES, BULK_MAX_FILE_BYTES, bulkIntakeBlocked } from '../../../../../../lib/cv-bulk';
 import { screeningAiUserEnabled } from '../../../../../../lib/screening-dispatch';
+import { polishDateTime } from '../../../../../../lib/polish-date-time';
 import { BulkUploader } from './uploader';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ export default async function BulkUploadPage({ params }: { params: Promise<{ com
           maxFiles={BULK_MAX_FILES} maxFileBytes={BULK_MAX_FILE_BYTES} billingHref={`/dashboard/${companyId}/billing`} />}
     <h2>Wcześniejsze paczki</h2>
     {list.length ? <ul>{list.map(b => <li key={b.id}><Link href={`${back}/bulk/${b.id}`}>
-      Paczka z {new Date(b.created_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })}</Link> — plików: {b.declared_files}, gotowe: {b.done}, błędy: {b.errors}, w toku: {b.pending}
+      Paczka z {polishDateTime(b.created_at)}</Link> — plików: {b.declared_files}, gotowe: {b.done}, błędy: {b.errors}, w toku: {b.pending}
       {b.status === 'completed' ? ' · zakończona' : ''}</li>)}</ul> : <p>Brak paczek w tej rekrutacji.</p>}
   </section></main>;
 }
