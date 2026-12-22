@@ -4,6 +4,7 @@ import type { Database } from '../../../../../lib/supabase/database.types';
 import { ExerciseAiAutoReleaseSwitch } from './exercise-ai-auto-release';
 import { COMPETENCY_PACKAGE_MISSING_TEXT, exerciseAiAutoAccessEnabled, exerciseAiAutoAccessPackageState, parseExerciseAiAutoAccess } from '../../../../../lib/exercise-ai-auto-access';
 import type { ExerciseAiAutoAccess as AutoAccess } from '../../../../../lib/exercise-ai-auto-access';
+import { polishDateTime } from '../../../../../lib/polish-date-time';
 
 type Props = { client: SupabaseClient<Database>; companyId: string; recruitmentId: string; canEdit: boolean; editable: boolean };
 
@@ -32,6 +33,11 @@ export async function ExerciseAiAutoReleaseSection({ client, companyId, recruitm
   </>;
 }
 
+// SC-014e (issue #721): termin rozpoczęcia w polskim formacie; nieczytelna wartość nigdy nie trafia na ekran surowo.
+function startByText(startBy: string): string {
+  return Number.isNaN(Date.parse(startBy)) ? 'termin rozpoczęcia nieznany, odśwież stronę' : `rozpoczęcie do ${polishDateTime(startBy)}`;
+}
+
 export function ExerciseAiAutoAccessList({ value, companyId, recruitmentId }: { value: AutoAccess | 'package_required' | null; companyId: string; recruitmentId: string }) {
   const base = `/dashboard/${companyId}/recruitments/${recruitmentId}/applications`;
   return <section>
@@ -42,7 +48,7 @@ export function ExerciseAiAutoAccessList({ value, companyId, recruitmentId }: { 
       {value.issued > 0 && <p role="status">Wydano teraz: {value.issued}.</p>}
       {value.truncated && <p>Pokazano {value.access.length} najnowszych z {value.total} dostępów wydanych automatycznie.</p>}
       {value.access.length === 0 ? <p>Brak dostępów wydanych automatycznie.</p> : <ul>{value.access.map(row => <li key={row.grantId}>
-        {row.candidateName || 'Kandydat'} — {row.title} (wersja {row.version}) · {row.revoked ? 'dostęp odwołany' : `rozpoczęcie do ${row.startBy}`}
+        {row.candidateName || 'Kandydat'} — {row.title} (wersja {row.version}) · {row.revoked ? 'dostęp odwołany' : startByText(row.startBy)}
         {' '}<Link href={`${base}/${row.applicationId}/exercises`}>Strona zadań kandydata (link do przekazania)</Link>
       </li>)}</ul>}
     </>}
