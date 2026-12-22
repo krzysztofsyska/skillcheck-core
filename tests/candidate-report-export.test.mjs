@@ -205,8 +205,19 @@ test('historia eksportu: odczyt przez list_candidate_report_exports z trasą w m
   assert.equal(view.truncated, false);
   assert.deepEqual(view.items.map(item => item.who), ['Ty (rekruter)', 'Właściciel konta firmy']);
   // Czas pokazywany w strefie Warszawy (UTC+1 w listopadzie).
-  assert.match(view.items[0].when, /11:00:00/);
+  assert.equal(view.items[0].when, '16 listopada 2026 11:00 (czasu polskiego)');
   assert.ok(!JSON.stringify(view).includes(actor), 'identyfikator konta nie trafia na ekran');
+});
+
+test('historia eksportu: zima i lato dostają dopisek „czasu polskiego” z właściwą godziną', () => {
+  const view = exportHistoryView({ ok: true, entries: [
+    { exportedAt: '2027-01-10T10:00:00+00:00', actorId: actor, actorRole: 'recruiter', isMe: false },
+    { exportedAt: '2026-07-10T10:00:00+00:00', actorId: actor, actorRole: 'recruiter', isMe: false },
+  ] });
+  assert.deepEqual(view.items.map(item => item.when), [
+    '10 stycznia 2027 11:00 (czasu polskiego)',
+    '10 lipca 2026 12:00 (czasu polskiego)',
+  ]);
 });
 
 test('historia eksportu: pusty stan', async () => {
