@@ -268,6 +268,7 @@ async function renderRecruitmentPurchase(enabled) {
     '../../../../../lib/preselection-currency':{
       loadCurrentRanking:async()=>new Map(),
       withGroupCurrency:rows=>rows.map(row=>({...row,group_current:false})),
+      withClosedNotice:async(_client,_company,_recruitment,rows)=>rows,
     },
     // SC-AC-SESSION (#276): same rule as lib/assessment-center-preview.ts, so the
     // session link stays hidden here exactly as it is outside Preview/development.

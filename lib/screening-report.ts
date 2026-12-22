@@ -149,6 +149,8 @@ export type ReportGroupRow = {
   stale: boolean;
   /** The analysis is current but not yet reviewed by a human; the score is not shown (see groupAnalysisState). */
   unreviewed: boolean;
+  /** SC-015i: outdated group of a finished process — the text shown instead of the call for a new analysis. */
+  closed_notice?: string;
 };
 export type ScreeningReport = {
   version: typeof REPORT_VERSION; generatedAt: string; companyId: string; companyName: string;
@@ -258,7 +260,7 @@ export function screeningReportCsv(report: ScreeningReport): string {
       // A historical classification stays visible, but its score and coverage must not be read as current.
       g.stale || g.unreviewed ? null : g.raw_score, g.stale || g.unreviewed ? null : g.coverage,
       g.source === 'manual' ? 'Przeniesione przez człowieka' : 'Automatycznie',
-      g.stale ? groupStateNotice.stale : g.unreviewed ? groupStateNotice.unreviewed : 'Aktualny']);
+      g.stale ? g.closed_notice ?? groupStateNotice.stale : g.unreviewed ? groupStateNotice.unreviewed : 'Aktualny']);
   }
   const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
   if (Buffer.byteLength(csv, 'utf8') > 10 * 1024 * 1024) throw new ScreeningReportError('too_large');

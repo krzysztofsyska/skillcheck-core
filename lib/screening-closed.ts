@@ -10,10 +10,16 @@ export function closedProcessNotice(reason: string): string {
   return `${reason} Nowej analizy nie można teraz uruchomić.`;
 }
 
+/** SC-015i: to samo przy zapisanej grupie preselekcji (ekrany i CSV), zamiast „wymaga ponownej analizy”. */
+export function closedGroupNotice(reason: string): string {
+  return `Wynik nieaktualny. ${closedProcessNotice(reason)}`;
+}
+
 /** Zamiast „CV albo wymagania zmieniły się…" dla zakończonego procesu: nie twierdzimy, co się zmieniło. */
 export const closedProcessStaleText = 'Zapisany wynik nie jest pokazywany jako aktualny.';
 
-export function closedProcessReason(context: Pick<ScreeningContext, 'application' | 'recruitment' | 'position'>): string | null {
+type ProcessStatuses = { [K in 'application' | 'recruitment' | 'position']: Pick<ScreeningContext[K], 'status'> };
+export function closedProcessReason(context: ProcessStatuses): string | null {
   const { application, recruitment, position } = context;
   if (!['new', 'in_progress'].includes(application.status)) return 'Zgłoszenie jest zakończone lub wycofane.';
   if (!['draft', 'open'].includes(recruitment.status)) return 'Rekrutacja jest wstrzymana lub zamknięta.';

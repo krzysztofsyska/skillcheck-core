@@ -2,7 +2,7 @@
 // real code on a fake client. The 'use server' wrappers in bulk/actions.ts bind the real dependencies;
 // nothing here changes the product contract.
 import { bulkIntakeBlocked, bulkBatchRouteMatches, validateBatchFiles, verifyBulkRegistration, type BulkFileMeta } from './cv-bulk.ts';
-import { loadCurrentRanking, withGroupCurrency } from './preselection-currency.ts';
+import { loadCurrentRanking, withClosedNotice, withGroupCurrency } from './preselection-currency.ts';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,7 +75,7 @@ export async function closeBulkUploadCore(deps: BulkActionDeps, companyId: strin
 export async function bulkProgressCore(deps: BulkActionDeps, companyId: string, recruitmentId: string, batchId: string) {
   const { client, canEdit } = await deps.access(companyId);
   if (!uuid.test(recruitmentId) || !uuid.test(batchId)) return null;
-  const recruitment = await client.from('recruitments').select('id')
+  const recruitment = await client.from('recruitments').select('id,position_id,status')
     .eq('id', recruitmentId).eq('company_id', companyId).maybeSingle();
   if (recruitment.error || !recruitment.data) return null;
   // Verify batch ownership before the pump, not only when rendering its result.
@@ -86,6 +86,8 @@ export async function bulkProgressCore(deps: BulkActionDeps, companyId: string, 
   if (status.error || !bulkBatchRouteMatches(status.data, batchId, recruitmentId)) return null;
   const data = status.data as { batch: { recruitment_id: string }; items: { application_id: string | null; group_key: unknown; group_analysis_id?: unknown }[] };
   const ranking = data.items.some(i => i.group_key) ? await loadCurrentRanking(client, data.batch.recruitment_id) : null;
-  return { ...data, items: withGroupCurrency(data.items, ranking) };
+  // A failed status read is a failed refresh: the page keeps the last result and says so.
+  try { return { ...data, items: await withClosedNotice(client, companyId, recruitment.data, withGroupCurrency(data.items, ranking)) }; }
+  catch { return null; }
 }
 

@@ -28,7 +28,10 @@ const data = {
     { company_id: companyA, user_id: userId, role: 'recruiter' },
     { company_id: companyB, user_id: userId, role: 'recruiter' },
   ],
-  recruitments: [{ id: recA, company_id: companyA }, { id: recB, company_id: companyB }],
+  recruitments: [{ id: recA, company_id: companyA, position_id: uuid(31), status: 'open' }, { id: recB, company_id: companyB, position_id: uuid(32), status: 'open' }],
+  // SC-015i: an outdated group reads the position and application status to say whether a new analysis is possible.
+  positions: [{ id: uuid(31), company_id: companyA, status: 'active' }, { id: uuid(32), company_id: companyB, status: 'active' }],
+  applications: [{ id: uuid(421), company_id: companyA, recruitment_id: recA, status: 'new' }, { id: uuid(422), company_id: companyB, recruitment_id: recB, status: 'new' }],
 };
 const batches = {
   [batchA]: status(batchA, recA, 'Kandydat Alfa Widoczny', 'alfa.pdf'),
@@ -79,7 +82,7 @@ test('SC-BULK-HTTP: batch progress page isolates company, recruitment and batch'
     return { res, html: await res.text(), seen: requests.map(r => r.name) };
   };
   // Only reads: the progress page must never call a mutating or pump RPC.
-  const onlyReads = seen => seen.every(n => ['companies', 'company_members', 'recruitments', 'cv_bulk_batch_status', 'get_screening_ranking'].includes(n));
+  const onlyReads = seen => seen.every(n => ['companies', 'company_members', 'recruitments', 'positions', 'applications', 'cv_bulk_batch_status', 'get_screening_ranking'].includes(n));
 
   await t.test('matching company/recruitment/batch renders the progress screen', async () => {
     const { res, html, seen } = await get(companyA, recA, batchA);

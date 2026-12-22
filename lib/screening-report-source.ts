@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { closedGroupNotice, closedProcessReason } from './screening-closed.ts';
 import { parseRequirementFlagRows } from './requirement-flags.ts';
 import {
   MAX_REPORT_APPLICATIONS, REPORT_VERSION, ScreeningReportError, groupAnalysisState, isUuid, parseGroupRow, parseRanking, parseShortlist,
@@ -52,16 +53,16 @@ export async function loadScreeningReport(
     // Query filters are necessary, but the response must also prove its tenant and
     // recruitment links before any candidate data is assembled into an export.
     requireReport(isUuid(company.id) && company.id.toLowerCase() === p.companyId);
-    const recruitment = checked(await client.from('recruitments').select('id,company_id,position_id,name,updated_at')
+    const recruitment = checked(await client.from('recruitments').select('id,company_id,position_id,name,status,updated_at')
       .eq('company_id', p.companyId).eq('id', p.recruitmentId).maybeSingle());
     requireReport(isUuid(recruitment.id) && recruitment.id.toLowerCase() === p.recruitmentId &&
       isUuid(recruitment.company_id) && recruitment.company_id.toLowerCase() === p.companyId &&
       isUuid(recruitment.position_id));
-    const position = checked(await client.from('positions').select('id,company_id,title,tasks,kpis,required_competencies,updated_at')
+    const position = checked(await client.from('positions').select('id,company_id,title,tasks,kpis,required_competencies,status,updated_at')
       .eq('company_id', p.companyId).eq('id', recruitment.position_id).maybeSingle());
     requireReport(isUuid(position.id) && position.id.toLowerCase() === recruitment.position_id.toLowerCase() &&
       isUuid(position.company_id) && position.company_id.toLowerCase() === p.companyId);
-    const applications = await allRows((from, to) => client.from('applications').select('id,company_id,recruitment_id,updated_at')
+    const applications = await allRows((from, to) => client.from('applications').select('id,company_id,recruitment_id,status,updated_at')
       .eq('company_id', p.companyId).eq('recruitment_id', p.recruitmentId).order('id').range(from, to), MAX_REPORT_APPLICATIONS);
     // Never accept a partial/mis-scoped Data API response merely because a filter was sent.
     // This also protects exports if a future view/RPC changes its filtering contract.
@@ -98,13 +99,18 @@ export async function loadScreeningReport(
     } else {
       requireReport(Array.isArray(groupResult.data) && groupResult.data.length <= MAX_REPORT_APPLICATIONS);
       // A saved group outlives a position or CV change and a re-analysis outside the batch.
+      const applicationById = new Map(applications.map(a => [a.id, a]));
       const rankingById = new Map(rankings.map(r => [r.application_id, r]));
       groups = (groupResult.data as unknown[]).map(row => {
         const group = parseGroupRow(row);
         const source = (row ?? {}) as { analysis_id?: unknown };
         requireReport(source.analysis_id === undefined || source.analysis_id === null || isUuid(source.analysis_id));
         const state = groupAnalysisState(source.analysis_id, rankingById.get(group.application_id));
-        return { ...group, stale: state === 'stale', unreviewed: state === 'unreviewed' };
+        // SC-015i: a finished process cannot get a new analysis, so its outdated group says why instead.
+        const application = applicationById.get(group.application_id);
+        const reason = application && state === 'stale' ? closedProcessReason({ application, recruitment, position }) : null;
+        return { ...group, stale: state === 'stale', unreviewed: state === 'unreviewed',
+          ...(reason ? { closed_notice: closedGroupNotice(reason) } : {}) };
       });
       // The RPC is scoped to this recruitment. A foreign/stale application row
       // is a contract violation, not an empty result: silently filtering it
