@@ -201,3 +201,9 @@ test("panel renders the preview read-only with every action disabled", () => {
   for (const q of plan.questions) assert.ok(html.includes(q.text.replace(/"/g, "&quot;")), q.id);
   assert.doesNotMatch(html, /voicebot|\bbot\b/i);
 });
+
+test("SC-011a: not_shortlisted and outdated say „shortlista”, never „krótka lista”", () => {
+  assert.match(voicePlanPreviewStateLabels.not_shortlisted, /shortlist/);
+  assert.match(voicePlanPreviewStateLabels.outdated, /shortlist/);
+  for (const label of Object.values(voicePlanPreviewStateLabels)) assert.doesNotMatch(label, /krótk\w*\s+list\w*/i);
+});
