@@ -57,7 +57,7 @@ const bind = value => (value !== null && typeof value === 'object' ? JSON.string
 /** Klient Data API (tylko odczyt tabel i rpc) wykonywany jako SQL pod rolą ustawioną w bazie. */
 function dataApiClient(db, userId) {
   const builder = (name, args) => {
-    const filters = []; const orders = [];
+    const filters = []; const conditions = []; const orders = [];
     let fields = '*'; let limit = 1000; let single = false;
     async function execute() {
       const values = []; const p = value => { values.push(bind(value)); return `$${values.length}`; };
@@ -67,7 +67,8 @@ function dataApiClient(db, userId) {
         scalar = !meta?.proretset;
         source += `(${Object.entries(args).map(([key, value]) => `${ident(key)} => ${p(value)}`).join(',')})`;
       }
-      const where = filters.length ? ` where ${filters.map(([key, value]) => `${ident(key)} = ${p(value)}`).join(' and ')}` : '';
+      const all = [...filters.map(([key, value]) => `${ident(key)} = ${p(value)}`), ...conditions.map(make => make(p))];
+      const where = all.length ? ` where ${all.join(' and ')}` : '';
       const sql = scalar ? `select ${source} as row`
         : `select row_to_json(r) as row from (select ${fields} from ${source}${where}${orders.length ? ` order by ${orders.join(',')}` : ''} limit ${limit}) r`;
       try {
@@ -78,6 +79,8 @@ function dataApiClient(db, userId) {
     return {
       select(value = '*') { fields = value === '*' ? '*' : value.split(',').map(item => ident(item.trim())).join(','); return this; },
       eq(key, value) { filters.push([key, value]); return this; },
+      is(key, value) { assert.equal(value, null); conditions.push(() => `${ident(key)} is null`); return this; },
+      in(key, values) { conditions.push(p => `${ident(key)}::text in (${values.map(p).join(',')})`); return this; },
       order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ''}`); return this; },
       limit(value) { limit = value; return this; },
       maybeSingle() { single = true; return this; },
@@ -377,6 +380,7 @@ test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łań
     const answer = JSON.stringify({ workSample: 'Fikcyjna odpowiedź.' });
 
     assert.match(await section('recruiter', listed), /Dopóki osoba nie wróci na shortlistę, nie otworzy testu kompetencji ani nie dokończy już rozpoczętego, a czas testu biegnie dalej\./);
+    assert.match(await section('recruiter', listed), /Jeśli jest finalistą sesji Assessment Center, w tej sesji też nie da się do tego czasu zapisać dla niej niczego nowego\./);
     assert.ok((await remove('recruiter', listed, (await active(listed))[0].id)).saved);
     await assert.rejects(env.exchange(unopened), refused, 'nieotwarty link po usunięciu');
     await assert.rejects(candidateCall('private.submit_candidate_competency_test', [session, answer, randomUUID()]), refused, 'rozpoczęty test po usunięciu');
@@ -386,6 +390,78 @@ test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łań
     assert.ok((await add('recruiter', listed, fields)).saved);
     assert.ok((await env.exchange(unopened)).session, 'nieotwarty link po powrocie');
     await candidateCall('private.submit_candidate_competency_test', [session, answer, randomUUID()]);
+  });
+
+  // SC-016u (#710): te same przyciski shortlisty, a potem prawdziwa strona i akcje sesji Assessment Center.
+  await t.test('SC-016u: finalista poza shortlistą — oznaczenie w szkicu i w otwartej sesji, przyczyna odmowy z bazy', async () => {
+    const before = Object.fromEntries(['VERCEL_ENV', 'AC_PAIRED_SHEETS_PREVIEW'].map(key => [key, process.env[key]]));
+    Object.assign(process.env, { VERCEL_ENV: 'preview', AC_PAIRED_SHEETS_PREVIEW: 'true' });
+    const recruitmentDir = resolve(root, 'app/dashboard/[companyId]/recruitments/[recruitmentId]');
+    const ac = () => appModule(resolve(recruitmentDir, 'assessment-center/actions.ts'));
+    const sheets = () => appModule(resolve(recruitmentDir, 'paired-assessor-actions.ts'));
+    const route = { companyId: seeded.companyId, recruitmentId: seeded.recruitment.id };
+    const saved = { saved: true };
+    const refusal = { error: 'Nie zapisano, bo tej osoby nie ma teraz na shortliście. Dodaj ją do shortlisty w nowej karcie, a potem wróć tutaj i zapisz ponownie.' };
+    const run = async (role, name, args, fields = {}) => { await as(role); return ac()[name](route, ...args, {}, form(fields)); };
+    const acPage = async role => {
+      await as(role);
+      return renderToStaticMarkup(await appModule(resolve(recruitmentDir, 'assessment-center/page.tsx')).default({ params: Promise.resolve(route) }));
+    };
+    const drop = async who => assert.ok((await remove('recruiter', who, (await active(who))[0].id)).saved);
+    const restore = async who => assert.ok((await add('recruiter', who, shownForm(await section('recruiter', who)))).saved);
+    const marks = html => html.match(/Ta osoba nie jest już na shortliście\./g)?.length ?? 0;
+    try {
+      const gone = await approved(), stays = await approved();
+      await restore(gone); await restore(stays);
+      await admin("insert into sc19_commerce.entitlements(company_id,code,available) values($1,'package:ASSESSMENT_CENTER',1) on conflict (company_id,code) do update set available=1", [route.companyId]);
+      await as('owner');
+      const definitionId = await call('public.save_exercise_definition', [route.recruitmentId, randomUUID(), JSON.stringify({ kind: 'assessment_center',
+        title: 'Symulacja rozmowy', instructions: 'Wyjaśnij zgłoszenie klienta', expectedOutput: 'Rozwiązanie problemu', durationMinutes: 20,
+        criteria: [{ competency: 'Komunikacja', below: 'Przerywa', meets: 'Słucha', above: 'Podsumowuje' }] }), 0, seeded.position.id, seeded.position.updated_at]);
+      assert.ok(await call('public.ac_session_create', [route.recruitmentId, 'Sesja fikcyjna', ['Komunikacja']]));
+      assert.deepEqual(await run('owner', 'addAcSessionStage', [], { kind: 'case_study', title: 'Etap', revision: definitionId }), saved);
+      for (const who of [gone, stays]) assert.deepEqual(await run('owner', 'addAcSessionFinalist', [], { application: who.application.id }), saved);
+
+      // Szkic: nigdy nieusunięci, usunięty, dodany z powrotem, znów usunięty.
+      for (const role of ['owner', 'recruiter']) assert.equal(marks(await acPage(role)), 0, `${role}: bez usunięcia`);
+      await drop(gone);
+      for (const role of ['owner', 'recruiter']) assert.equal(marks(await acPage(role)), 1, `${role}: po usunięciu`);
+      assert.match(await acPage('owner'), /Poza shortlistą: /);
+      await assert.rejects(acPage('viewer'), error => error instanceof NotFound);
+      await restore(gone);
+      for (const role of ['owner', 'recruiter']) assert.equal(marks(await acPage(role)), 0, `${role}: po powrocie`);
+      assert.doesNotMatch(await acPage('owner'), /Poza shortlistą: /);
+      await drop(gone);
+
+      // Ostrzeżenie nie blokuje otwarcia. Po otwarciu baza odmawia zapisów i usunięcia z sesji, tak jak mówi ekran.
+      assert.deepEqual(await run('owner', 'setAcSessionStatus', ['open']), saved);
+      for (const role of ['owner', 'recruiter']) assert.equal(marks(await acPage(role)), 1, `${role}: otwarta sesja`);
+      const id = gone.application.id;
+      assert.ok((await run('owner', 'removeAcSessionFinalist', [id])).error);
+      await as('owner');
+      const stageId = (await call('public.ac_session_read', [await call('public.ac_session_find', [route.recruitmentId])])).stages[0].id;
+      const pairFields = { first: users.owner, second: users.recruiter };
+      const work = { work: 'Fikcyjna praca finalisty w pierwszej próbie.' }, note = { note: 'Fikcyjna notatka eksperta.' };
+      assert.deepEqual(await run('recruiter', 'recordAcSessionEntry', [id, stageId, 'first_attempt'], work), refusal);
+      assert.deepEqual(await run('recruiter', 'recordAcSessionEntry', [id, null, 'expert_consultation'], note), refusal);
+      assert.deepEqual(await run('owner', 'assignAcSessionPair', [stageId, id], pairFields), refusal);
+      const sheetRoute = { ...route, applicationId: id, definitionId };
+      await as('owner');
+      assert.deepEqual(await sheets().assignAssessmentCenterPair(sheetRoute, {}, form(pairFields)), refusal);
+      assert.deepEqual(await run('recruiter', 'recordAcSessionEntry', [stays.application.id, null, 'expert_consultation'], note), saved, 'osoba z shortlisty bez zmian');
+
+      await restore(gone);
+      assert.equal(marks(await acPage('owner')), 0);
+      assert.deepEqual(await run('owner', 'assignAcSessionPair', [stageId, id], pairFields), saved);
+      await as('recruiter');
+      const pairId = await call('public.ac_find_pair', [id, definitionId]);
+      const sheet = { rating: 'meets', evidence: 'Zadał otwarte pytanie.', context: 'Rozmowa z klientem.' };
+      const submitSheet = async () => { await as('recruiter'); return sheets().submitAssessmentCenterSheet(sheetRoute, pairId, {}, form(sheet)); };
+      await drop(gone);
+      assert.deepEqual(await submitSheet(), refusal);
+      await restore(gone);
+      assert.deepEqual(await submitSheet(), saved);
+    } finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   });
 
   await t.test('tryb „Automatycznie”: strona mówi, że dostęp może powstać bez kliknięcia', async () => {

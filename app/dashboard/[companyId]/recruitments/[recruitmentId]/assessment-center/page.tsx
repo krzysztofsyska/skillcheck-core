@@ -75,7 +75,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
 
   const [nameOfFinalist, shortlist, definitions, team, assessorNames, packageState] = await Promise.all([
     loadAcFinalistLabels(client, companyId, recruitmentId),
-    isOwner && status !== 'closed' ? client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
+    status !== 'closed' ? client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
       .eq('recruitment_id', recruitmentId).is('removed_at', null) : null,
     isOwner && status === 'draft' ? client.from('latest_exercise_definitions').select('id,version,definition').eq('company_id', companyId)
       .eq('recruitment_id', recruitmentId).limit(100) : null,
@@ -89,7 +89,10 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   if (!nameOfFinalist) return frame(<p role="alert">Nie udało się wczytać zgłoszeń.</p>);
   const nameOf = nameOfFinalist;
   const finalistIds = new Set(session.finalists.map(finalist => finalist.applicationId));
-  const available = (shortlist?.data ?? []).filter(row => !finalistIds.has(row.application_id));
+  // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
+  const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
+  const available = (listed ?? []).filter(id => !finalistIds.has(id));
+  const offShortlist = new Set(listed ? Array.from(finalistIds).filter(id => !listed.includes(id)) : []);
   const usedRevisions = new Set(session.stages.map(stage => stage.definitionId));
   const acDefinitions = (definitions?.data ?? []).flatMap(row => {
     try { const definition = parseExerciseDefinition(row.definition); return definition.kind === 'assessment_center' && !usedRevisions.has(row.id) ? [{ id: row.id, version: row.version, title: definition.title }] : []; }
@@ -126,15 +129,19 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
       legend="Korekta planu" button="Usuń ostatni etap" saved="Usunięto ostatni etap."><p>Etapów nie edytuje się w miejscu. Przed otwarciem sesji można cofnąć ostatnio dodany etap i dodać go ponownie.</p></AcSessionForm>}
 
     <h2>Finaliści</h2>
-    <p>{report.finalistAdvice.message} Twardy limit: {AC_FINALIST_LIMIT}. Finalistą może być tylko osoba z krótkiej listy tej rekrutacji.</p>
-    {isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT && (available.length
-      ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z krótkiej listy" button="Dodaj finalistę" saved="Dodano finalistę.">
-        <label>Osoba<select name="application">{available.map(row => <option key={row.application_id} value={row.application_id}>{nameOf(row.application_id)}</option>)}</select></label>
+    <p>{report.finalistAdvice.message} Twardy limit: {AC_FINALIST_LIMIT}. Finalistą może być tylko osoba z shortlisty tej rekrutacji.</p>
+    {!isOwner && editable && status !== 'closed' && <p>Finalistów dodaje właściciel firmy.</p>}
+    {status !== 'closed' && !listed && <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p>}
+    {isOwner && editable && listed && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT && (available.length
+      ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z shortlisty" button="Dodaj finalistę" saved="Dodano finalistę.">
+        <label>Osoba<select name="application">{available.map(id => <option key={id} value={id}>{nameOf(id)}</option>)}</select></label>
       </AcSessionForm>
-      : <p>Na krótkiej liście nie ma kolejnych osób do dodania.</p>)}
+      : <p>Na shortliście nie ma kolejnych osób do dodania.</p>)}
 
     {isOwner && editable && status === 'draft' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'open')} legend="Otwarcie sesji"
       button="Otwórz sesję" saved="Sesja została otwarta."><p>Po otwarciu plan i etapy są zamrożone. Sesja otworzy się tylko wtedy, gdy każda kompetencja ma etap, który ją ocenia.</p>
+      {offShortlist.size > 0 && <p role="alert">Poza shortlistą: {Array.from(offShortlist, nameOf).join(', ')}. Po otwarciu sesji nie da się zapisać niczego nowego dla osoby spoza shortlisty ani usunąć jej z sesji. Najpierw dodaj ją z powrotem do shortlisty albo usuń z sesji.</p>}
+      {!listed && <p role="alert">Nie wiadomo, czy wszyscy finaliści są nadal na shortliście. Odśwież stronę przed otwarciem sesji.</p>}
       {packageState === 'missing' && <p role="status">{AC_PACKAGE_MISSING_TEXT}</p>}</AcSessionForm>}
     {isOwner && status === 'open' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'closed')} legend="Zamknięcie sesji"
       button="Zamknij sesję" saved="Sesja została zamknięta."><p>Po zamknięciu raport pozostaje dostępny, ale nie można dodawać kolejnych zapisów.</p></AcSessionForm>}
@@ -146,6 +153,10 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
       const raw = session.finalists[finalistIndex];
       return <article key={finalist.applicationId}>
         <h3>{nameOf(finalist.applicationId)}</h3>
+        {offShortlist.has(finalist.applicationId) && <p className="notice"><strong>Ta osoba nie jest już na shortliście.</strong>{editable && <> {status === 'draft'
+          ? `Przed otwarciem sesji dodaj ją z powrotem do shortlisty albo ${isOwner ? 'usuń z sesji' : 'poproś właściciela firmy o usunięcie jej z sesji'}.`
+          : 'Dopóki nie wróci na shortlistę, w tej sesji nie da się zapisać dla niej niczego nowego. Wcześniejsze zapisy zostają. Aby pracować dalej, dodaj ją z powrotem do shortlisty.'}
+          {' '}<Link href={`${recruitmentPath}/applications/${finalist.applicationId}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></>}</p>}
         {isOwner && editable && status === 'draft' && <AcSessionForm action={removeAcSessionFinalist.bind(null, route, finalist.applicationId)}
           legend="Korekta listy finalistów" button="Usuń z sesji" saved="Usunięto finalistę z sesji."><p>Możliwe tylko przed otwarciem sesji, dopóki dla tej osoby nic nie zapisano.</p></AcSessionForm>}
         {finalist.textHidden && <p role="status">Masz jeszcze nieoddany niezależny arkusz dla tej osoby. Do czasu jego oddania nie pokazujemy tego, co zapisali inni asesorzy i ekspert (informacji zwrotnych, dowodów zmiany, notatek), żeby nie wpływało to na Twoją ocenę. Praca kandydata pozostaje widoczna.</p>}

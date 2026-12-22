@@ -114,7 +114,7 @@ export default async function Screening({ params, searchParams }: { params: Prom
           ? ' Nie można go teraz zaktualizować: po usunięciu osoba nie mogłaby zostać dodana z powrotem w tej chwili.'
           : ' Aby go zaktualizować, najpierw zatwierdź aktualną analizę, a potem usuń osobę z shortlisty i dodaj ją ponownie.')}</p>}
         {canEdit && shortlist.entryId && <>
-          <p>Usunięcie nie kasuje zapisanych wyników ani historii wyboru. Dopóki osoba nie wróci na shortlistę, nie otworzy testu kompetencji ani nie dokończy już rozpoczętego, a czas testu biegnie dalej. Ponowne dodanie wymaga aktualnej, zatwierdzonej analizy.</p>
+          <p>Usunięcie nie kasuje zapisanych wyników ani historii wyboru. Dopóki osoba nie wróci na shortlistę, nie otworzy testu kompetencji ani nie dokończy już rozpoczętego, a czas testu biegnie dalej. Jeśli jest finalistą sesji Assessment Center, w tej sesji też nie da się do tego czasu zapisać dla niej niczego nowego. Ponowne dodanie wymaga aktualnej, zatwierdzonej analizy.</p>
           <ShortlistRemove key={shortlist.entryId} route={route} entryId={shortlist.entryId} />
         </>}
         {canEdit && !shortlist.entryId && shortlist.missing && <p className="notice">Nie można teraz dodać tej osoby do shortlisty. {shortlist.missing}</p>}

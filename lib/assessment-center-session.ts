@@ -3,6 +3,9 @@ import { parseExerciseDefinition, type ExerciseDefinition } from './exercise-def
 
 /** ROADMAP R3: shown when the database refuses a session without the paid package (PT402). */
 export const AC_PACKAGE_MISSING_TEXT = 'Sesja Assessment Center jest dostępna dla firm z opłaconym pakietem ASSESSMENT CENTER. Twoja firma nie ma jeszcze tego pakietu.';
+/** SC-016u: the database refuses every AC write for a finalist without an active shortlist entry. */
+export const AC_NOT_SHORTLISTED_TEXT = 'Nie zapisano, bo tej osoby nie ma teraz na shortliście. Dodaj ją do shortlisty w nowej karcie, a potem wróć tutaj i zapisz ponownie.';
+export const acNotShortlisted = (message: string | undefined) => message?.includes('Finalist must be shortlisted') === true;
 /** SC-016c: pair assignment (ac_assign_pair) returns PT402 without the paid package. */
 export const AC_PAIR_PACKAGE_MISSING_TEXT = 'Przypisanie asesorów jest dostępne dla firm z opłaconym pakietem ASSESSMENT CENTER. Twoja firma nie ma jeszcze tego pakietu.';
 

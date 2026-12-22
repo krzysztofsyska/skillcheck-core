@@ -203,7 +203,7 @@ test('R1-SWITCH form shows both modes, current state, R1 note and promises no ca
  const html=renderToStaticMarkup(createElement(mod.ExerciseAiAutoReleaseSwitch,{companyId:ids.company,recruitmentId:ids.recruitment,current:false,editable:true}));
  assert.match(html,/Zatwierdzam zadania sam/);assert.match(html,/Automatycznie/);assert.match(html,/Obecny tryb: <strong>Zatwierdzam zadania sam/);
  assert.match(html,/<input[^>]*checked=""[^>]*value="manual"/);assert.doesNotMatch(html,/<input[^>]*checked=""[^>]*value="auto"/);
- assert.match(html,/tylko kandydat z krótkiej listy/);assert.match(html,/niczego nie wysyła kandydatom/);
+ assert.match(html,/tylko kandydat z shortlisty/);assert.match(html,/niczego nie wysyła kandydatom/);
  assert.doesNotMatch(html,/wyśl[ea]my|zostanie wysłan|wysyłamy/i);
  const closed=renderToStaticMarkup(createElement(mod.ExerciseAiAutoReleaseSwitch,{companyId:ids.company,recruitmentId:ids.recruitment,current:null,editable:false}));
  assert.match(closed,/Nie udało się odczytać obecnego trybu/);assert.match(closed,/<fieldset disabled/);
