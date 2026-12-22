@@ -21,6 +21,7 @@ import { criterionKindLabels, requirementMarkLabels, requirementMarkOrder } from
 import { ScreeningNotFoundError } from './screening-flow.ts';
 import { csvCell } from './screening-report.ts';
 import { isUuid, type ScreeningRoute } from './screening-ui.ts';
+import { polishDateTime } from './polish-date-time.ts';
 
 export const CANDIDATE_REPORT_EXPORT_VERSION = 'candidate-report-csv-v1';
 export const candidateReportExportHeaders = {
@@ -201,7 +202,7 @@ export function exportHistoryView(history: ExportHistory): ExportHistoryView {
     truncated: history.entries.length >= EXPORT_HISTORY_LIMIT,
     items: history.entries.map((entry, index) => ({
       key: `${entry.exportedAt}-${index}`,
-      when: new Date(entry.exportedAt).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' }),
+      when: polishDateTime(entry.exportedAt),
       who: entry.isMe ? `Ty (${exportActorRoleLabels[entry.actorRole].toLowerCase()})` : exportActorRoleLabels[entry.actorRole],
     })),
   };
