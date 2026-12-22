@@ -10,6 +10,7 @@ import * as reviewHelpers from '../lib/exercise-ai-review.ts';
 import * as definitionHelpers from '../lib/exercise-definition.ts';
 import * as contextIdentity from '../lib/exercise-context-identity.ts';
 import * as autoAccessHelpers from '../lib/exercise-ai-auto-access.ts';
+import * as polishDateTimeHelpers from '../lib/polish-date-time.ts';
 
 const ids={company:'aaaaaaaa-1111-4222-8333-444444444444',recruitment:'bbbbbbbb-1111-4222-8333-444444444444',exercise:'cccccccc-1111-4222-8333-444444444444',definition:'dddddddd-1111-4222-8333-444444444444'};
 const stamp='2026-11-06T10:00:00+00:00';
@@ -188,6 +189,7 @@ async function renderSwitch(options={}) {
  'next/link':{default:props=>createElement('a',{href:props.href},props.children)},
  './exercise-ai-auto-release':{ExerciseAiAutoReleaseSwitch:props=>{rendered.push(props);return createElement('div',{'data-switch':'yes'},'Switch');}},
  '../../../../../lib/exercise-ai-auto-access':autoAccessHelpers,
+ '../../../../../lib/polish-date-time':polishDateTimeHelpers,
  });
  const element=await withFlag(options.flag??'true',()=>mod.ExerciseAiAutoReleaseSection({client,companyId:ids.company,recruitmentId:ids.recruitment,canEdit:options.canEdit??true,editable:true}));
  return {element,calls,rendered};
