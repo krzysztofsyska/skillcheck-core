@@ -31,7 +31,8 @@ export function candidateDocument(nonce:string) {
     // untrusted; the timestamp below is display-only, never an access gate.
     deadline=Date.parse(view.deadlineAt); if(!Number.isFinite(deadline)) throw new Error('invalid');
     el('title').textContent=view.test.title;el('instructions').textContent=view.test.instructions;
-    el('output').textContent=view.test.expectedOutput;el('until').textContent=new Date(deadline).toLocaleString('pl-PL');
+    // Mirrors polishDateTime() in lib/polish-date-time.ts (SC-014f): Polish time, zone named, device zone ignored.
+    el('output').textContent=view.test.expectedOutput;el('until').textContent=new Date(deadline).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'long',timeStyle:'short'})+' (czasu polskiego)';
     el('answer').value=view.draft.text;version=view.draft.version;el('work').hidden=false;
     el('message').textContent='Wpisz odpowiedź. Możesz zapisać szkic przed wysłaniem.';
   }
