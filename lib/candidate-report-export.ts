@@ -207,3 +207,21 @@ export function exportHistoryView(history: ExportHistory): ExportHistoryView {
     })),
   };
 }
+
+// SC-015g (issue #745) — ekran raportu nie pokazuje linku CSV, gdy kandydat się wycofał.
+// To tylko ekran: baza (public.record_candidate_report_export) nadal blokuje pobranie.
+// Każdy błąd, wyjątek albo brak wiersza = false, więc link zostaje jak dotąd.
+export const candidateReportWithdrawnMessage = 'Pliku CSV nie można pobrać, bo kandydat wycofał się z tej rekrutacji.';
+
+export async function isApplicationWithdrawn(client: SupabaseClient<Database>, route: ScreeningRoute): Promise<boolean> {
+  try {
+    if (!route || ![route.companyId, route.recruitmentId, route.applicationId].every(isUuid)) return false;
+    const { data, error } = await client.from('applications').select('status')
+      .eq('company_id', route.companyId.toLowerCase())
+      .eq('recruitment_id', route.recruitmentId.toLowerCase())
+      .eq('id', route.applicationId.toLowerCase())
+      .maybeSingle();
+    if (error || !data) return false;
+    return data.status === 'withdrawn';
+  } catch { return false; }
+}

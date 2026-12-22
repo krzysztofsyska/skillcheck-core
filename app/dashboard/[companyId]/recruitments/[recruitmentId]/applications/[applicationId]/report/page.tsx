@@ -8,7 +8,7 @@ import {
   CandidateReportError, loadCandidateReport, noMissingDataDisclaimer,
   requirementStatusLabels, type CandidateReport, type CandidateRequirement,
 } from '../../../../../../../../lib/candidate-report';
-import { exportHistoryView, loadCandidateReportExportHistory } from '../../../../../../../../lib/candidate-report-export';
+import { candidateReportWithdrawnMessage, exportHistoryView, isApplicationWithdrawn, loadCandidateReportExportHistory } from '../../../../../../../../lib/candidate-report-export';
 import {
   loadCompetencyReportSection, type CompetencyReportSection, type CompetencyReportTest,
 } from '../../../../../../../../lib/candidate-report-competency';
@@ -211,10 +211,11 @@ export default async function CandidateReportPage({ params }: { params: Promise<
   // R2-B: błąd odczytu testu daje neutralny komunikat, nigdy nie psuje raportu.
   // R2-B: ćwiczenia i etapy — każdy błąd odczytu to neutralny komunikat w sekcji.
   const viewer = { userId: user.id, ownerId: company.owner_id ?? null, canEdit };
-  const [competency, exercises, stages] = await Promise.all([
+  const [competency, exercises, stages, withdrawn] = await Promise.all([
     loadCompetencyReportSection(client, route, viewer),
     loadExercisesReportSection(client, route, viewer),
     loadStagesReportSection(client, route, viewer),
+    isApplicationWithdrawn(client, route),
   ]);
 
   return <main className={`workspace ${styles.screening} ${printStyles.reportRoot}`}><section>
@@ -227,8 +228,10 @@ export default async function CandidateReportPage({ params }: { params: Promise<
       Nie jest decyzją o zatrudnieniu i nie zawiera wyniku ogólnego. {noMissingDataDisclaimer}</p>
     {/* Zwykły odnośnik, nie <Link>: prefetch nie może tworzyć wpisów audytu pobrania (SC-015-D). */}
     <div className={printStyles.noPrint}><PrintReportButton /></div>
-    <p className={printStyles.noPrint}><a href={`${base}/applications/${applicationId}/report/export`} download>Pobierz CSV</a>
-      {' '}<small>Każde pobranie jest zapisywane (kto i kiedy).</small></p>
+    {withdrawn
+      ? <p className={printStyles.noPrint} role="status">{candidateReportWithdrawnMessage}</p>
+      : <p className={printStyles.noPrint}><a href={`${base}/applications/${applicationId}/report/export`} download>Pobierz CSV</a>
+        {' '}<small>Każde pobranie jest zapisywane (kto i kiedy).</small></p>}
     <details className={printStyles.noPrint}>
       <summary>Historia eksportu</summary>
       {exportHistory.kind === 'list'
