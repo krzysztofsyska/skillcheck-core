@@ -30,7 +30,7 @@ export async function recordWithdrawal(route: WithdrawalRoute, _state: Withdrawa
       scope: { kind: 'application', application_id: application.data.id, reason: 'candidate_withdrawn' },
       request_key: requestKey,
     });
-    if (result.error) return { error: withdrawalError(result.error.code) };
+    if (result.error) return { error: withdrawalError(result.error.code, result.error.details) };
     const receipt = result.data;
     if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || receipt.withdrawn !== true) {
       return { error: withdrawalMessages.unknown };

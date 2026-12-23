@@ -46,7 +46,9 @@ export function finishedText(status: string) {
   return `To zgłoszenie ma już końcowy status „${applicationStatuses[status] ?? status}”. Wycofanie zastąpiłoby go bez możliwości cofnięcia, dlatego nie można go tu zapisać.`;
 }
 
-export function withdrawalError(code?: string) {
+/** `details` to status, przy którym baza odmówiła zapisu (PT412, SC-014k). Baza bez tej migracji nie zwraca PT412. */
+export function withdrawalError(code?: string, details?: string | null) {
+  if (code === 'PT412') return details === 'hired' || details === 'rejected' ? finishedText(details) : withdrawalMessages.refresh;
   if (['PT409', '55P03', '40P01', '40001'].includes(code ?? '')) return withdrawalMessages.busy;
   if (['PT404', '42501'].includes(code ?? '')) return withdrawalMessages.refused;
   if (['PGRST202', '42883'].includes(code ?? '')) return withdrawalMessages.unavailable;
