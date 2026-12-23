@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { companyAccess } from '../../../../../../../../lib/company-access';
 import { assessmentStatuses } from '../../../../../../../../lib/assessment-fields';
 import { humanDecisions } from '../../../../../../../../lib/interview-decision';
+import { applicationStatuses } from '../../../../../../../../lib/application-withdrawal';
 import { step4Client } from '../../../../../../../../lib/step4-database';
 import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
 import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
@@ -13,7 +14,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
   const { client: originalClient, canEdit, company, user } = await companyAccess(companyId);
   const client = step4Client(originalClient);
   const application = await client.from('applications')
-    .select('id,candidate_id,current_stage_id,human_decision,human_decision_reason')
+    .select('id,candidate_id,current_stage_id,human_decision,human_decision_reason,status')
     .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle();
   if (application.error) throw new Error('Nie udało się wczytać zgłoszenia.');
   if (!application.data) notFound();
@@ -40,6 +41,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
   return <main className="workspace"><section><Link href={base}>← Rekrutacja</Link>
     <h1>Etapy oceny — {candidate.data.first_name} {candidate.data.last_name}</h1>
     <p>{recruitment.data.name} · <Link href={`/dashboard/${companyId}/positions/${recruitment.data.position_id}`}>Stanowisko</Link></p>
+    {Object.hasOwn(applicationStatuses, application.data.status) && <p>Status zgłoszenia: <strong>{applicationStatuses[application.data.status]}</strong></p>}
     <p className="notice">Postęp, notatki i decyzję zapisuje wyłącznie człowiek. Status etapu nie jest decyzją o zatrudnieniu. Nie uruchamia wiadomości do kandydata.</p>
     <p><Link href={`${base}/applications/${applicationId}/screening`}>Przygotowanie preselekcji</Link> · <Link href={`${base}/applications/${applicationId}/interview`}>Pytania na rozmowę z analizy CV</Link> · <Link href={`${base}/interview-guide`}>Przewodnik rozmowy</Link> · <Link href={`${base}/applications/${applicationId}/behaviors`}>Oceny z dowodami i historią</Link> · <Link href={`${base}/applications/${applicationId}/exercises`}>Wykonanie zadań i historia</Link></p>
 
