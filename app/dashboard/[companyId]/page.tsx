@@ -2,7 +2,8 @@ import Link from "next/link";
 import { companyAccess } from "../../../lib/company-access";
 import { whiteLabelEnabled } from "../../../lib/white-label-flag";
 import { ProfileForm, RecruitmentForm } from "./forms";
-const labels:Record<string,string>={draft:"Szkic",active:"Aktywne",archived:"Archiwum",open:"Otwarta",paused:"Wstrzymana",closed:"Zamknięta"};
+import { recruitmentStatusLabel } from "../../../lib/recruitment-status";
+const labels:Record<string,string>={draft:"Szkic",active:"Aktywne",archived:"Archiwum"};
 export default async function CompanyDashboard({params}:{params:Promise<{companyId:string}>}) {
   const {companyId}=await params;
   const {client,company,user,canEdit}=await companyAccess(companyId);
@@ -27,7 +28,7 @@ export default async function CompanyDashboard({params}:{params:Promise<{company
     <h2>Stanowiska</h2><p>Ostatnie 50 stanowisk.</p>
     {positions.data.length ? <ul className="companies">{positions.data.map(p=><li key={p.id}><Link href={`/dashboard/${companyId}/positions/${p.id}`}>{p.title}</Link><span className="badge">{labels[p.status]}</span></li>)}</ul> : <p>Nie masz jeszcze stanowisk. Zacznij od określenia, kogo potrzebujesz.</p>}
     <h2>Rekrutacje</h2><p>Ostatnie 50 rekrutacji.</p>
-    {recruitments.data.length ? <ul className="companies">{recruitments.data.map(r=><li key={r.id}><Link href={`/dashboard/${companyId}/recruitments/${r.id}`}>{r.name}</Link><span className="badge">{labels[r.status]}</span><p>{positions.data.find(p=>p.id===r.position_id)?.title ?? "Stanowisko"}</p></li>)}</ul> : <p>Brak rekrutacji. Utwórz profil stanowiska, aby rozpocząć.</p>}
+    {recruitments.data.length ? <ul className="companies">{recruitments.data.map(r=><li key={r.id}><Link href={`/dashboard/${companyId}/recruitments/${r.id}`}>{r.name}</Link><span className="badge">{recruitmentStatusLabel(r.status)}</span><p>{positions.data.find(p=>p.id===r.position_id)?.title ?? "Stanowisko"}</p></li>)}</ul> : <p>Brak rekrutacji. Utwórz profil stanowiska, aby rozpocząć.</p>}
     {canEdit && positions.data.some(p=>p.status!=="archived") && <details><summary>Nowa rekrutacja</summary><RecruitmentForm companyId={companyId} positions={positions.data.filter(p=>p.status!=="archived")}/></details>}
     <h2>Profil firmy</h2>
     {canEdit ? <ProfileForm companyId={companyId} profile={profile.data}/> : <><p>{profile.data?.industry}</p><p>{profile.data?.description || "Profil nie został jeszcze uzupełniony."}</p><p>{profile.data?.work_environment}</p></>}

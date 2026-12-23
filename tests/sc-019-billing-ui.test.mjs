@@ -6,6 +6,7 @@ import { createRequire, Module } from 'node:module';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import * as recruitmentStatus from '../lib/recruitment-status.ts';
 
 const companyId = '00000000-0000-4000-8000-000000000011';
 const ownerId = '00000000-0000-4000-8000-000000000001';
@@ -318,6 +319,7 @@ test('company dashboard links to billing only while the package flag is on', asy
     'next/link': ({ children, href }) => React.createElement('a', { href }, children),
     '../../../lib/company-access': access,
     '../../../lib/white-label-flag': { whiteLabelEnabled: () => false },
+    '../../../lib/recruitment-status': recruitmentStatus,
     './forms': { ProfileForm() { return null; }, RecruitmentForm() { return null; } },
   }).default;
   await withFlag(undefined, async () => {
@@ -341,6 +343,7 @@ test('company dashboard links to domains and white-label history for the owner o
         company: { name: 'Acme', owner_id: ownerId }, user: { id: userId }, canEdit: true,
       }) },
       '../../../lib/white-label-flag': { whiteLabelEnabled: () => enabled },
+      '../../../lib/recruitment-status': recruitmentStatus,
       './forms': { ProfileForm() { return null; }, RecruitmentForm() { return null; } },
     }).default;
     return renderToStaticMarkup(await page({ params: Promise.resolve({ companyId }) }));

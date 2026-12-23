@@ -12,6 +12,8 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
+import * as recruitmentStatus from '../lib/recruitment-status.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const id = digit => `${digit.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = {
@@ -115,6 +117,8 @@ async function renderRecruitment({ canEdit = true, tables = fixtures() } = {}) {
     ...linkMocks,
     '../../../../../lib/company-access': { companyAccess: async () => access(fakeClient(tables), canEdit) },
     '../../../../../lib/application-withdrawal': withdrawal,
+    '../../../../../lib/recruitment-status': recruitmentStatus,
+    '../../../../../lib/screening-closed': screeningClosed,
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
     '../../../../../lib/preselection-currency': {
