@@ -106,7 +106,14 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const nameOf = nameOfFinalist;
   // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
   const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
-  const available = (listed ?? []).filter(id => !finalistIds.has(id));
+  const canAddFinalist = isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT;
+  const notInSession = canAddFinalist ? (listed ?? []).filter(id => !finalistIds.has(id)) : [];
+  // SC-016aa (#769): the database refuses to add a person whose application is finished, so they are named with
+  // the reason instead of being offered. A failed read is unknown: everyone stays on the list.
+  const candidateStatuses = notInSession.length ? await client.from('applications').select('id,status').eq('company_id', companyId)
+    .eq('recruitment_id', recruitmentId).in('id', notInSession) : null;
+  const notAddable = new Set((candidateStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
+  const available = notInSession.filter(id => !notAddable.has(id));
   const offShortlist = new Set(listed ? Array.from(finalistIds).filter(id => !listed.includes(id)) : []);
   // SC-016z: a failed read is unknown — it is said once and never shown as a finished application.
   const finished = new Set((applicationStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
@@ -151,12 +158,13 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     <p>{report.finalistAdvice.message} Twardy limit: {AC_FINALIST_LIMIT}. Finalistą może być tylko osoba z shortlisty tej rekrutacji.</p>
     {!isOwner && editable && status !== 'closed' && <p>Finalistów dodaje właściciel firmy.</p>}
     {status !== 'closed' && !listed && <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p>}
-    {applicationStatuses?.error && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
-    {isOwner && editable && listed && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT && (available.length
+    {(applicationStatuses?.error || candidateStatuses?.error) && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
+    {canAddFinalist && listed && (available.length
       ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z shortlisty" button="Dodaj finalistę" saved="Dodano finalistę.">
         <label>Osoba<select name="application">{available.map(id => <option key={id} value={id}>{nameOf(id)}</option>)}</select></label>
       </AcSessionForm>
-      : <p>Na shortliście nie ma kolejnych osób do dodania.</p>)}
+      : !notAddable.size && <p>Na shortliście nie ma kolejnych osób do dodania.</p>)}
+    {notAddable.size > 0 && <p>{`Zgłoszenie zakończone lub wycofane, więc nie można dodać do sesji: ${Array.from(notAddable, nameOf).join(', ')}.`}</p>}
 
     {isOwner && editable && status === 'draft' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'open')} legend="Otwarcie sesji"
       button="Otwórz sesję" saved="Sesja została otwarta."><p>Po otwarciu plan i etapy są zamrożone. Sesja otworzy się tylko wtedy, gdy każda kompetencja ma etap, który ją ocenia.</p>
