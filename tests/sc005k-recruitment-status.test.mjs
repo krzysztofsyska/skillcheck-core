@@ -76,6 +76,7 @@ const linkMocks = {
 function recruitmentTables(status) {
   return {
     recruitments: [{ id: ids.recruitment, company_id: ids.company, name: 'Analityk danych', position_id: ids.position, status, created_at: '2027-01-02' }],
+    positions: [{ id: ids.position, company_id: ids.company, status: 'active' }],
     applications: [],
     candidates: [],
     assessment_stages: [],
