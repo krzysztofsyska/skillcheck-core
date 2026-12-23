@@ -133,6 +133,7 @@ async function renderCandidate({ canEdit = true, candidateId = ids.anna, tables 
     '../../../../../lib/company-access': { companyAccess: async () => access(fakeClient(tables), canEdit) },
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
+    '../../../../../lib/recruitment-status': recruitmentStatus,
     '../forms': { AssignmentForm: () => null },
   });
   const element = await mod.default({
