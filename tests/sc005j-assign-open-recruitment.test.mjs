@@ -13,6 +13,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as recruitmentStatus from '../lib/recruitment-status.ts';
 
 const companyId = '90000000-0000-4000-8000-0000000000c1';
 const otherCompanyId = '90000000-0000-4000-8000-0000000000c2';
@@ -81,6 +82,7 @@ async function render({ canEdit = true, recruitments = [], applications = [], re
     '../../../../../lib/company-access': { companyAccess: async () => ({ client, canEdit, company: { id: companyId, owner_id: 'owner' }, user: { id: 'user' } }) },
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
+    '../../../../../lib/recruitment-status': recruitmentStatus,
     '../forms': { AssignmentForm: props => { forms.push(props); return createElement('i', { 'data-marker': 'assignment' }); } },
   });
   const element = await mod.default({
