@@ -11,9 +11,12 @@ export const dynamic = 'force-dynamic';
 export default async function BulkUploadPage({ params }: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   const { companyId, recruitmentId } = await params;
   const { client, canEdit } = await companyAccess(companyId);
-  const { data: recruitment, error } = await client.from('recruitments').select('id,name,status').eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
+  const { data: recruitment, error } = await client.from('recruitments').select('id,name,status,position_id').eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
   if (error) throw new Error('Nie udało się wczytać rekrutacji.');
   if (!recruitment) notFound();
+  const { data: position, error: positionError } = await client.from('positions').select('id,status').eq('company_id', companyId).eq('id', recruitment.position_id).maybeSingle();
+  if (positionError) throw new Error('Nie udało się wczytać stanowiska.');
+  if (!position) notFound();
   const balance = await client.rpc('sc19_get_balance', { target_company: companyId });
   const available = balance.error ? 0 : (balance.data?.[0]?.available ?? 0);
   const batches = await client.rpc('cv_bulk_recruitment_batches', { target_recruitment: recruitmentId });
@@ -25,6 +28,7 @@ export default async function BulkUploadPage({ params }: { params: Promise<{ com
     <h1>Wgraj wiele CV</h1>
     {!canEdit ? <p>Masz dostęp tylko do odczytu.</p> : !['draft', 'open'].includes(recruitment.status)
       ? <p role="alert">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>
+      : position.status === 'archived' ? <p role="alert">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>
       : blocked ? <p role="alert">{blocked}</p>
       : <BulkUploader companyId={companyId} recruitmentId={recruitmentId} recruitmentName={recruitment.name} available={available}
           maxFiles={BULK_MAX_FILES} maxFileBytes={BULK_MAX_FILE_BYTES} billingHref={`/dashboard/${companyId}/billing`} />}

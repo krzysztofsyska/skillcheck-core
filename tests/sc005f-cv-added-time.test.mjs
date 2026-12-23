@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as polishDateTime from '../lib/polish-date-time.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
-const ids = { company: id('a'), candidate: id('5'), recruitment: id('b'), batch: id('6'), batchDone: id('7') };
+const ids = { company: id('a'), candidate: id('5'), recruitment: id('b'), position: id('c'), batch: id('6'), batchDone: id('7') };
 const WINTER = '2027-01-10T10:00:00+00:00';
 const SUMMER = '2026-07-10T10:00:00+00:00';
 const WINTER_PL = '10 stycznia 2027 11:00 (czasu polskiego)';
@@ -92,7 +92,8 @@ test('SC-005f: lista paczek CV pokazuje „Paczka z” w czasie polskim zimą i 
     { id: ids.batchDone, status: 'completed', declared_files: 2, done: 2, errors: 0, pending: 0, created_at: SUMMER },
   ];
   const client = mockClient({
-    recruitments: { data: { id: ids.recruitment, name: 'Rekrutacja testowa', status: 'open' }, error: null },
+    recruitments: { data: { id: ids.recruitment, name: 'Rekrutacja testowa', status: 'open', position_id: ids.position }, error: null },
+    positions: { data: { id: ids.position, status: 'active' }, error: null },
   }, {
     sc19_get_balance: { data: [{ available: 5 }], error: null },
     cv_bulk_recruitment_batches: { data: batches, error: null },
