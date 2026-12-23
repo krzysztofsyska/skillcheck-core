@@ -12,6 +12,7 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const id = digit => `${digit.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = {
@@ -53,8 +54,8 @@ function load(file, mocks) {
 function fixtures(annaAStatus = 'in_progress', annaBStatus = 'new') {
   return {
     recruitments: [
-      { id: ids.recruitmentA, company_id: ids.company, name: 'Analityk danych', position_id: ids.positionA, created_at: '2027-01-02' },
-      { id: ids.recruitmentB, company_id: ids.company, name: 'Księgowy', position_id: ids.positionB, created_at: '2027-01-01' },
+      { id: ids.recruitmentA, company_id: ids.company, name: 'Analityk danych', status: 'open', position_id: ids.positionA, created_at: '2027-01-02' },
+      { id: ids.recruitmentB, company_id: ids.company, name: 'Księgowy', status: 'open', position_id: ids.positionB, created_at: '2027-01-01' },
     ],
     candidates: [
       { id: ids.anna, company_id: ids.company, first_name: 'Anna', last_name: 'Nowak', email: null, phone: null },
@@ -128,6 +129,7 @@ async function renderCandidate({ canEdit = true, candidateId = ids.anna, tables 
     ...linkMocks,
     '../../../../../lib/company-access': { companyAccess: async () => access(fakeClient(tables), canEdit) },
     '../../../../../lib/application-withdrawal': withdrawal,
+    '../../../../../lib/screening-closed': screeningClosed,
     '../forms': { AssignmentForm: () => null },
   });
   const element = await mod.default({

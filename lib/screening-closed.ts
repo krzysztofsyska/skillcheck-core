@@ -18,11 +18,16 @@ export function closedGroupNotice(reason: string): string {
 /** Zamiast „CV albo wymagania zmieniły się…" dla zakończonego procesu: nie twierdzimy, co się zmieniło. */
 export const closedProcessStaleText = 'Zapisany wynik nie jest pokazywany jako aktualny.';
 
+/** SC-005j: allow-list statusów rekrutacji, w których można prowadzić zgłoszenie (nieznany status odpada). */
+export function isUsableRecruitmentStatus(status: unknown): boolean {
+  return ['draft', 'open'].some(usable => usable === status);
+}
+
 type ProcessStatuses = { [K in 'application' | 'recruitment' | 'position']: Pick<ScreeningContext[K], 'status'> };
 export function closedProcessReason(context: ProcessStatuses): string | null {
   const { application, recruitment, position } = context;
   if (!['new', 'in_progress'].includes(application.status)) return 'Zgłoszenie jest zakończone lub wycofane.';
-  if (!['draft', 'open'].includes(recruitment.status)) return 'Rekrutacja jest wstrzymana lub zamknięta.';
+  if (!isUsableRecruitmentStatus(recruitment.status)) return 'Rekrutacja jest wstrzymana lub zamknięta.';
   if (position.status === 'archived') return 'Stanowisko jest zarchiwizowane.';
   return null;
 }

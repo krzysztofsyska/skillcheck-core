@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { companyAccess } from "../../../../lib/company-access";
 import { parseCandidate } from "../../../../lib/candidate-fields";
 import type { EditorState } from "../../../../lib/position-fields";
+import { isUsableRecruitmentStatus } from "../../../../lib/screening-closed";
 
 export async function addCandidate(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
   const { client, canEdit } = await companyAccess(companyId);
@@ -22,9 +23,10 @@ export async function assignCandidate(companyId: string, candidateId: string, _s
   const recruitmentId = String(form.get("recruitment_id") ?? "");
   const [candidate, recruitment] = await Promise.all([
     client.from("candidates").select("id").eq("company_id", companyId).eq("id", candidateId).maybeSingle(),
-    client.from("recruitments").select("id").eq("company_id", companyId).eq("id", recruitmentId).maybeSingle(),
+    client.from("recruitments").select("id, status").eq("company_id", companyId).eq("id", recruitmentId).maybeSingle(),
   ]);
   if (candidate.error || recruitment.error || !candidate.data || !recruitment.data) return { error: "Wybierz kandydata i rekrutację swojej firmy." };
+  if (!isUsableRecruitmentStatus(recruitment.data.status)) return { error: "Rekrutacja jest wstrzymana lub zamknięta. Kandydat nie został przypisany." };
   const { error } = await client.from("applications").insert({ company_id: companyId, candidate_id: candidateId, recruitment_id: recruitmentId });
   if (error) return { error: error.code === "23505" ? "Kandydat jest już przypisany do tej rekrutacji." : "Nie udało się przypisać kandydata." };
   revalidatePath(`/dashboard/${companyId}/candidates/${candidateId}`);
