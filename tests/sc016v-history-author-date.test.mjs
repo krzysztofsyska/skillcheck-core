@@ -14,6 +14,7 @@ import * as polishDateTime from '../lib/polish-date-time.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
 import * as acReport from '../lib/assessment-center-report.ts';
 import * as aiReview from '../lib/exercise-ai-review.ts';
+import * as exerciseLocked from '../lib/exercise-locked.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), definition: id('d'), exercise: id('e'),
@@ -87,6 +88,7 @@ async function render(screen, { entries, user = ids.owner, team = teamOk, names 
     'next/navigation': { notFound() { throw new Error('notFound'); } },
     [up + 'behavior-assessment']: behavior, [up + 'entry-author']: entryAuthor, [up + 'polish-date-time']: polishDateTime,
     [up + 'exercise-context']: { exerciseUuid: uuid, exerciseContext: async () => context },
+    [up + 'exercise-locked']: exerciseLocked,
   };
   const page = screen === 'tasks'
     ? load(R + 'exercises/[exerciseId]/page.tsx', { ...shared, [up + 'exercise-ai-review']: aiReview,

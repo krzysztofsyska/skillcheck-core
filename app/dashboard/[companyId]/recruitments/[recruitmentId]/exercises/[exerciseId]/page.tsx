@@ -7,11 +7,12 @@ import { ExerciseAiApproval, ExerciseAiRejection } from '../../exercise-ai-appro
 import { exerciseAiReviewMatches, exerciseAiLifecycle } from '../../../../../../../lib/exercise-ai-review';
 import { loadEntryAuthorLabels } from '../../../../../../../lib/entry-author';
 import { polishDateTime } from '../../../../../../../lib/polish-date-time';
+import { exerciseLockedNotice } from '../../../../../../../lib/exercise-locked';
 export default async function Exercise({params,searchParams}: {
   params:Promise<{companyId:string;recruitmentId:string;exerciseId:string}>; searchParams:Promise<{before?:string}>;
 }) {
   const {companyId,recruitmentId,exerciseId} = await params;
-  const {client,base,editable,position,user,canEdit,company} = await exerciseContext(companyId,recruitmentId);
+  const {client,base,editable,position,user,canEdit,company,recruitment} = await exerciseContext(companyId,recruitmentId);
   if (!exerciseUuid.test(exerciseId)) notFound();
   let before: number | null;
   try { before = parseHistoryBefore((await searchParams).before); } catch { notFound(); }
@@ -45,7 +46,9 @@ export default async function Exercise({params,searchParams}: {
   })));
   const origin=provenance && typeof provenance==='object' && !Array.isArray(provenance) ? provenance : null;
   const changed = entry.position_id !== position.id || entry.position_updated_at !== position.updated_at;
+  const notice = exerciseLockedNotice({canEdit,recruitment,position});
   return <main className="workspace"><section><Link href={base}>← Zadania</Link><h1>{entry.definition.title}</h1>
+    {notice && <p role="status">{notice}</p>}
     {changed && <p role="status">Profil stanowiska zmienił się od ostatniego zapisu. Sprawdź instrukcję i kryteria przed zapisaniem nowej wersji.</p>}
     {reviewUnavailable && <p role="alert">Nie udało się sprawdzić propozycji AI. Odśwież stronę przed edycją lub zatwierdzeniem zadania.</p>}
     {review && <section aria-label="Przegląd propozycji AI">
