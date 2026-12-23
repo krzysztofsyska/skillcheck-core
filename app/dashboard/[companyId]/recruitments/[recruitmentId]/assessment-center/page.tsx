@@ -6,6 +6,7 @@ import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../
 import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../lib/paid-package-screens';
 import { AC_PACKAGE_MISSING_TEXT, loadAcPackageState } from '../../../../../../lib/assessment-center-package';
 import { parseExerciseDefinition } from '../../../../../../lib/exercise-definition';
+import { closedProcessReason } from '../../../../../../lib/screening-closed';
 import {
   AC_FINALIST_LIMIT, AC_NO_DATA, AC_RECOMMENDED_FINALISTS, AC_STAGE_LIMIT, acChangeAssessments, acStageTypes,
   buildAssessmentCenterSessionReport,
@@ -25,17 +26,21 @@ import { AcSessionForm } from './forms';
 export const dynamic = 'force-dynamic';
 // R3 SC-016m (O1): after closing, the database refuses every write; the page says so instead of a form.
 const AC_SESSION_CLOSED_TEXT = 'Sesja jest zamknięta — zapis nie jest możliwy.';
+// SC-016y (#761): the reason for a closed process is said before this sentence (see closedReason).
+const SESSION_NOT_EDITABLE_TEXT = 'W tej sesji nie można teraz niczego zapisać ani zmienić.';
 const stageTypeLabel = (value: string) => acStageTypes.find(([key]) => key === value)?.[1] ?? value;
 const when = (value: string) => <time dateTime={value}>{polishDateTime(value)}</time>;
 
 export default async function AssessmentCenterSessionPage({ params }: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   if (!assessmentCenterPreviewEnabled()) notFound();
   const route = await params;
-  const { client, company, user, canEdit, editable, recruitment } = await exerciseContext(route.companyId, route.recruitmentId);
+  const { client, company, user, canEdit, editable, recruitment, position } = await exerciseContext(route.companyId, route.recruitmentId);
   if (!canEdit) notFound();
   const { companyId, recruitmentId } = route;
   const recruitmentPath = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
   const isOwner = company.owner_id === user.id;
+  // SC-016y (#761): no candidate is involved here, so the application status is a neutral 'new'; finalists are checked separately.
+  const closedReason = editable ? null : closedProcessReason({ application: { status: 'new' }, recruitment, position });
   const frame = (body: React.ReactNode) => <main className="workspace"><section>
     <Link href={recruitmentPath}>← Rekrutacja</Link>
     <h1>Sesja Assessment Center — {recruitment.name}</h1>
@@ -50,6 +55,8 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const read = await readAcSession(client, recruitmentId);
   if (read.state === 'unavailable') return frame(<p role="status">Sesje Assessment Center nie są jeszcze dostępne w tym środowisku.</p>);
   if (read.state === 'none') {
+    // SC-016y: a closed process refuses any session, so the reason is said for both roles.
+    if (closedReason) return frame(<p role="status">{`Dla tej rekrutacji nie zaplanowano jeszcze sesji. ${closedReason} Nie można teraz zaplanować sesji.`}</p>);
     if (!isOwner || !editable) return frame(<p>Dla tej rekrutacji nie zaplanowano jeszcze sesji. Sesję planuje właściciel firmy.</p>);
     // ROADMAP R3: without the paid package the database refuses the session; say it instead of a form.
     if (await loadAcPackageState(client, companyId) === 'missing') return frame(<p role="status">{AC_PACKAGE_MISSING_TEXT}</p>);
@@ -106,6 +113,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   return frame(<>
     <h2>{session.session.title}</h2>
     <p><strong>{statusLabel[status]}</strong>{session.session.openedAt && <> · otwarta {when(session.session.openedAt)}</>}{session.session.closedAt && <> · zamknięta {when(session.session.closedAt)}</>}</p>
+    {closedReason && status !== 'closed' && <p role="status">{`${closedReason} ${SESSION_NOT_EDITABLE_TEXT}`}</p>}
     <p><a href={`${recruitmentPath}/assessment-center/export`} download>Pobierz CSV</a> — podsumowanie ocen i uzgodnień sesji (bez wyniku ogólnego i rankingu).</p>
 
     <h2>Plan pokrycia kompetencji</h2>
@@ -144,7 +152,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
       {offShortlist.size > 0 && <p role="alert">Poza shortlistą: {Array.from(offShortlist, nameOf).join(', ')}. Po otwarciu sesji nie da się zapisać niczego nowego dla osoby spoza shortlisty ani usunąć jej z sesji. Najpierw dodaj ją z powrotem do shortlisty albo usuń z sesji.</p>}
       {!listed && <p role="alert">Nie wiadomo, czy wszyscy finaliści są nadal na shortliście. Odśwież stronę przed otwarciem sesji.</p>}
       {packageState === 'missing' && <p role="status">{AC_PACKAGE_MISSING_TEXT}</p>}</AcSessionForm>}
-    {isOwner && status === 'open' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'closed')} legend="Zamknięcie sesji"
+    {isOwner && editable && status === 'open' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'closed')} legend="Zamknięcie sesji"
       button="Zamknij sesję" saved="Sesja została zamknięta."><p>Po zamknięciu raport pozostaje dostępny, ale nie można dodawać kolejnych zapisów.</p></AcSessionForm>}
 
     <h2>Raport sesji</h2>
@@ -192,8 +200,11 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
               </AcSessionForm>
               : <p>Do niezależnej oceny potrzeba dwóch asesorów z dostępem do rekrutacji.</p>)}
             {pair.state === 'restricted' && <p>Arkusze tego etapu widzą tylko dwaj przypisani asesorzy i właściciel firmy.</p>}
+            {/* SC-016y: a sheet cannot be submitted outside an open process (ac_lock_application); a closed session keeps the link as before. */}
             {pair.state === 'pending' && <p>{pair.ownSubmitted === false
-              ? <Link href={`${recruitmentPath}/applications/${finalist.applicationId}/exercises/${stage.definitionId}`}>Oddaj swój niezależny arkusz</Link>
+              ? (editable || status === 'closed'
+                ? <Link href={`${recruitmentPath}/applications/${finalist.applicationId}/exercises/${stage.definitionId}`}>Oddaj swój niezależny arkusz</Link>
+                : 'Twój niezależny arkusz nie został oddany.')
               : 'Porównanie arkuszy będzie dostępne po oddaniu obu. Do tego czasu żaden asesor nie widzi arkusza drugiego.'}</p>}
             {pair.state === 'ready' && !pair.reconciliation && (isAssessor && processOpen
               ? <AcSessionForm action={recordAcReconciliation.bind(null, route, pair.pairId)} legend="Uzgodnienie ocen" button="Zapisz uzgodnienie" saved="Zapisano uzgodnienie. Czeka na odpowiedź drugiego asesora.">
