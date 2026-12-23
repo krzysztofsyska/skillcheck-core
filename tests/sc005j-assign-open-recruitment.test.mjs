@@ -48,6 +48,7 @@ function load(file, mocks) {
 
 const count = (html, text) => html.split(text).length - 1;
 const recruitment = (n, name, status) => ({ id: rid(n), company_id: companyId, name, status, position_id: rid('d1'), created_at: '2027-01-01' });
+const position = { id: rid('d1'), company_id: companyId, status: 'active' };
 const candidate = { id: candidateId, company_id: companyId, first_name: 'Anna', last_name: 'Nowak', email: null, phone: null };
 
 // Atrapa klienta: filtry eq działają na wierszach fikcyjnych; zbiory są awaitowalne jak w Supabase.
@@ -72,7 +73,7 @@ function fakeClient(tables, { recruitmentError = false } = {}) {
 
 async function render({ canEdit = true, recruitments = [], applications = [], recruitmentError = false } = {}) {
   const forms = [];
-  const client = fakeClient({ candidates: [candidate], applications, recruitments }, { recruitmentError });
+  const client = fakeClient({ candidates: [candidate], applications, recruitments, positions: [position] }, { recruitmentError });
   const mod = load(PAGE, {
     'next/link': { default: props => createElement('a', { href: props.href }, props.children) },
     'next/navigation': { notFound() { throw new Error('notFound'); } },
@@ -164,7 +165,7 @@ test('błąd odczytu rekrutacji: nadal odrzuca z komunikatem', async () => {
 function actionHarness({ canEdit = true, recruitments = [], recruitmentError = false } = {}) {
   const selects = [];
   const inserts = [];
-  const rows = { candidates: [{ id: candidateId, company_id: companyId }], recruitments };
+  const rows = { candidates: [{ id: candidateId, company_id: companyId }], recruitments, positions: [position] };
   const client = {
     from(table) {
       const filters = [];
@@ -197,7 +198,7 @@ async function assign(harness, recruitment = recruitmentId) {
   return mod.assignCandidate(companyId, candidateId, {}, form);
 }
 
-const row = (status, company = companyId) => ({ id: recruitmentId, company_id: company, status });
+const row = (status, company = companyId) => ({ id: recruitmentId, company_id: company, status, position_id: position.id });
 
 test('akcja: podrobiony identyfikator rekrutacji wstrzymanej lub zamkniętej jest odrzucany bez wstawienia', async () => {
   for (const status of ['paused', 'closed']) {
