@@ -28,6 +28,11 @@ export const dynamic = 'force-dynamic';
 const AC_SESSION_CLOSED_TEXT = 'Sesja jest zamknięta — zapis nie jest możliwy.';
 // SC-016y (#761): the reason for a closed process is said before this sentence (see closedReason).
 const SESSION_NOT_EDITABLE_TEXT = 'W tej sesji nie można teraz niczego zapisać ani zmienić.';
+// SC-016z (#762): the database refuses every write for a finalist whose own application is finished
+// (private.ac_lock_application). Only the application is asked about here, so the process is a neutral open one.
+const FINALIST_FINISHED_TEXT = 'Zgłoszenie tej osoby jest zakończone lub wycofane.';
+const applicationFinished = (application: Parameters<typeof closedProcessReason>[0]['application']) =>
+  closedProcessReason({ application, recruitment: { status: 'open' }, position: { status: 'active' } }) !== null;
 const stageTypeLabel = (value: string) => acStageTypes.find(([key]) => key === value)?.[1] ?? value;
 const when = (value: string) => <time dateTime={value}>{polishDateTime(value)}</time>;
 
@@ -81,7 +86,8 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const report = buildAssessmentCenterSessionReport(session);
   const { status } = session.session;
 
-  const [nameOfFinalist, shortlist, definitions, team, assessorNames, packageState] = await Promise.all([
+  const finalistIds = new Set(session.finalists.map(finalist => finalist.applicationId));
+  const [nameOfFinalist, shortlist, definitions, team, assessorNames, packageState, applicationStatuses] = await Promise.all([
     loadAcFinalistLabels(client, companyId, recruitmentId),
     status !== 'closed' ? client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
       .eq('recruitment_id', recruitmentId).is('removed_at', null) : null,
@@ -90,17 +96,21 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     loadAcTeam(client, companyId),
     loadAcAssessorNames(client, companyId, recruitmentId),
     isOwner && status === 'draft' ? loadAcPackageState(client, companyId) : null,
+    status !== 'closed' && finalistIds.size ? client.from('applications').select('id,status').eq('company_id', companyId)
+      .eq('recruitment_id', recruitmentId).in('id', Array.from(finalistIds)) : null,
   ]);
   // ROADMAP R3: asesor jako „Ty”, nazwa z bazy (R3-AC-NAMES, gdy wolno ją zobaczyć), „Właściciel firmy”
   // albo „Członek zespołu N” — nigdy identyfikator konta.
   const who = acAssessorLabels(user.id, company.owner_id, team, assessorNames);
   if (!nameOfFinalist) return frame(<p role="alert">Nie udało się wczytać zgłoszeń.</p>);
   const nameOf = nameOfFinalist;
-  const finalistIds = new Set(session.finalists.map(finalist => finalist.applicationId));
   // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
   const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
   const available = (listed ?? []).filter(id => !finalistIds.has(id));
   const offShortlist = new Set(listed ? Array.from(finalistIds).filter(id => !listed.includes(id)) : []);
+  // SC-016z: a failed read is unknown — it is said once and never shown as a finished application.
+  const finished = new Set((applicationStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
+  const offShortlistOpen = Array.from(offShortlist).filter(id => !finished.has(id));
   const usedRevisions = new Set(session.stages.map(stage => stage.definitionId));
   const acDefinitions = (definitions?.data ?? []).flatMap(row => {
     try { const definition = parseExerciseDefinition(row.definition); return definition.kind === 'assessment_center' && !usedRevisions.has(row.id) ? [{ id: row.id, version: row.version, title: definition.title }] : []; }
@@ -141,6 +151,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     <p>{report.finalistAdvice.message} Twardy limit: {AC_FINALIST_LIMIT}. Finalistą może być tylko osoba z shortlisty tej rekrutacji.</p>
     {!isOwner && editable && status !== 'closed' && <p>Finalistów dodaje właściciel firmy.</p>}
     {status !== 'closed' && !listed && <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p>}
+    {applicationStatuses?.error && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
     {isOwner && editable && listed && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT && (available.length
       ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z shortlisty" button="Dodaj finalistę" saved="Dodano finalistę.">
         <label>Osoba<select name="application">{available.map(id => <option key={id} value={id}>{nameOf(id)}</option>)}</select></label>
@@ -149,7 +160,8 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
 
     {isOwner && editable && status === 'draft' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'open')} legend="Otwarcie sesji"
       button="Otwórz sesję" saved="Sesja została otwarta."><p>Po otwarciu plan i etapy są zamrożone. Sesja otworzy się tylko wtedy, gdy każda kompetencja ma etap, który ją ocenia.</p>
-      {offShortlist.size > 0 && <p role="alert">Poza shortlistą: {Array.from(offShortlist, nameOf).join(', ')}. Po otwarciu sesji nie da się zapisać niczego nowego dla osoby spoza shortlisty ani usunąć jej z sesji. Najpierw dodaj ją z powrotem do shortlisty albo usuń z sesji.</p>}
+      {finished.size > 0 && <p role="alert">Zakończone lub wycofane zgłoszenie: {Array.from(finished, nameOf).join(', ')}. W otwartej sesji nie da się zapisać dla takiej osoby niczego ani usunąć jej z sesji. Najpierw usuń ją z sesji.</p>}
+      {offShortlistOpen.length > 0 && <p role="alert">Poza shortlistą: {offShortlistOpen.map(nameOf).join(', ')}. Po otwarciu sesji nie da się zapisać niczego nowego dla osoby spoza shortlisty ani usunąć jej z sesji. Najpierw dodaj ją z powrotem do shortlisty albo usuń z sesji.</p>}
       {!listed && <p role="alert">Nie wiadomo, czy wszyscy finaliści są nadal na shortliście. Odśwież stronę przed otwarciem sesji.</p>}
       {packageState === 'missing' && <p role="status">{AC_PACKAGE_MISSING_TEXT}</p>}</AcSessionForm>}
     {isOwner && editable && status === 'open' && <AcSessionForm action={setAcSessionStatus.bind(null, route, 'closed')} legend="Zamknięcie sesji"
@@ -160,9 +172,14 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     {!report.finalists.length && <p>Brak finalistów.</p>}
     {report.finalists.map((finalist, finalistIndex) => {
       const raw = session.finalists[finalistIndex];
+      const isFinished = finished.has(finalist.applicationId);
+      const finalistOpen = processOpen && !isFinished;
       return <article key={finalist.applicationId}>
         <h3>{nameOf(finalist.applicationId)}</h3>
-        {offShortlist.has(finalist.applicationId) && <p className="notice"><strong>Ta osoba nie jest już na shortliście.</strong>{editable && <> {status === 'draft'
+        {isFinished && <p className="notice"><strong>{FINALIST_FINISHED_TEXT}</strong>{editable && ` ${status === 'draft'
+          ? `Przed otwarciem sesji ${isOwner ? 'usuń tę osobę z sesji' : 'poproś właściciela firmy o usunięcie tej osoby z sesji'}.`
+          : 'W tej sesji nie da się zapisać dla niej niczego nowego. Wcześniejsze zapisy zostają.'}`}</p>}
+        {!isFinished && offShortlist.has(finalist.applicationId) && <p className="notice"><strong>Ta osoba nie jest już na shortliście.</strong>{editable && <> {status === 'draft'
           ? `Przed otwarciem sesji dodaj ją z powrotem do shortlisty albo ${isOwner ? 'usuń z sesji' : 'poproś właściciela firmy o usunięcie jej z sesji'}.`
           : 'Dopóki nie wróci na shortlistę, w tej sesji nie da się zapisać dla niej niczego nowego. Wcześniejsze zapisy zostają. Aby pracować dalej, dodaj ją z powrotem do shortlisty.'}
           {' '}<Link href={`${recruitmentPath}/applications/${finalist.applicationId}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></>}</p>}
@@ -193,20 +210,20 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
           const entry = (kind: Parameters<typeof recordAcSessionEntry>[3]) => recordAcSessionEntry.bind(null, route, finalist.applicationId, stage.id, kind);
           return <section key={stage.id}><h5>{stage.title}</h5>
             {pair.state === 'unassigned' && <p>Asesorzy: {AC_NO_DATA} — nie przypisano.</p>}
-            {pair.state === 'unassigned' && isOwner && processOpen && (assessors.length >= 2
+            {pair.state === 'unassigned' && isOwner && finalistOpen && (assessors.length >= 2
               ? <AcSessionForm action={assignAcSessionPair.bind(null, route, stage.id, finalist.applicationId)} legend="Przypisz dwóch niezależnych asesorów" button="Przypisz asesorów" saved="Przypisano asesorów.">
                 {(['first', 'second'] as const).map((name, index) => <label key={name}>Asesor {index + 1}
                   <select name={name} defaultValue={assessors[index]}>{assessors.map(id => <option key={id} value={id}>{who(id)}</option>)}</select></label>)}
               </AcSessionForm>
               : <p>Do niezależnej oceny potrzeba dwóch asesorów z dostępem do rekrutacji.</p>)}
             {pair.state === 'restricted' && <p>Arkusze tego etapu widzą tylko dwaj przypisani asesorzy i właściciel firmy.</p>}
-            {/* SC-016y: a sheet cannot be submitted outside an open process (ac_lock_application); a closed session keeps the link as before. */}
+            {/* SC-016y, SC-016z: a sheet cannot be submitted outside an open process or for a finished application (ac_lock_application); a closed session keeps the link as before. */}
             {pair.state === 'pending' && <p>{pair.ownSubmitted === false
-              ? (editable || status === 'closed'
+              ? ((editable && !isFinished) || status === 'closed'
                 ? <Link href={`${recruitmentPath}/applications/${finalist.applicationId}/exercises/${stage.definitionId}`}>Oddaj swój niezależny arkusz</Link>
                 : 'Twój niezależny arkusz nie został oddany.')
               : 'Porównanie arkuszy będzie dostępne po oddaniu obu. Do tego czasu żaden asesor nie widzi arkusza drugiego.'}</p>}
-            {pair.state === 'ready' && !pair.reconciliation && (isAssessor && processOpen
+            {pair.state === 'ready' && !pair.reconciliation && (isAssessor && finalistOpen
               ? <AcSessionForm action={recordAcReconciliation.bind(null, route, pair.pairId)} legend="Uzgodnienie ocen" button="Zapisz uzgodnienie" saved="Zapisano uzgodnienie. Czeka na odpowiedź drugiego asesora.">
                 <p>Uzgodniona ocena musi być jedną z dwóch oddanych ocen. Jeśli pozostajecie przy różnych ocenach, zapisz rozbieżność — obie oceny zostaną w raporcie.</p>
                 {stage.definition.criteria.map((criterion, index) => {
@@ -220,7 +237,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
                 })}
               </AcSessionForm>
               : <p>Uzgodnienie: {AC_NO_DATA} — zapisuje je jeden z dwóch asesorów tego etapu.</p>)}
-            {pair.state === 'ready' && pair.reconciliation && pair.reconciliation.confirmation === null && isAssessor && pair.reconciliation.recordedBy !== user.id && processOpen
+            {pair.state === 'ready' && pair.reconciliation && pair.reconciliation.confirmation === null && isAssessor && pair.reconciliation.recordedBy !== user.id && finalistOpen
               && <AcSessionForm action={confirmAcReconciliation.bind(null, route, pair.pairId)} legend="Odpowiedź na zapis uzgodnienia" button="Zapisz odpowiedź" saved="Zapisano odpowiedź.">
                 <label>Odpowiedź<select name="verdict"><option value="confirmed">Potwierdzam zapis</option><option value="disputed">Nie zgadzam się z zapisem</option></select></label>
                 <label>Powód niezgody (wymagany przy niezgodzie)<textarea name="note" maxLength={2000} /></label>
@@ -235,13 +252,13 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
               <dt>Dowód zmiany</dt><dd>{attempt.changeProof ? <><strong>{changeLabel(attempt.changeProof.assessment)}</strong>. Co się zmieniło: <span className="cv-text">{attempt.changeProof.changes}</span>
                 {attempt.changeProof.evidence ? <> Dowód: <span className="cv-text">{attempt.changeProof.evidence}</span></> : <> Dowód: {AC_NO_DATA}</>} ({who(attempt.changeProof.authorId)}, {when(attempt.changeProof.createdAt)})</> : withheld}</dd>
             </dl>
-            {processOpen && !attempt.firstAttempt && <AcSessionForm action={entry('first_attempt')} legend="Zapisz pierwszą próbę" button="Zapisz pierwszą próbę" saved="Zapisano pierwszą próbę. Tego zapisu nie można zmienić.">
+            {finalistOpen && !attempt.firstAttempt && <AcSessionForm action={entry('first_attempt')} legend="Zapisz pierwszą próbę" button="Zapisz pierwszą próbę" saved="Zapisano pierwszą próbę. Tego zapisu nie można zmienić.">
               <label>Praca finalisty w pierwszej próbie (co najmniej 20 znaków)<textarea name="work" minLength={20} maxLength={20000} required /></label></AcSessionForm>}
-            {processOpen && !finalist.textHidden && attempt.firstAttempt && !attempt.feedback && isAssessor && <AcSessionForm action={entry('feedback')} legend="Informacja zwrotna asesora" button="Zapisz informację zwrotną" saved="Zapisano informację zwrotną.">
+            {finalistOpen && !finalist.textHidden && attempt.firstAttempt && !attempt.feedback && isAssessor && <AcSessionForm action={entry('feedback')} legend="Informacja zwrotna asesora" button="Zapisz informację zwrotną" saved="Zapisano informację zwrotną.">
               <label>Informacja zwrotna po pierwszej próbie (co najmniej 20 znaków)<textarea name="feedback" minLength={20} maxLength={8000} required /></label></AcSessionForm>}
-            {processOpen && !finalist.textHidden && attempt.feedback && !attempt.revisedAttempt && <AcSessionForm action={entry('revised_attempt')} legend="Zapisz poprawioną pracę" button="Zapisz poprawioną pracę" saved="Zapisano poprawioną pracę. Pierwsza próba pozostaje bez zmian.">
+            {finalistOpen && !finalist.textHidden && attempt.feedback && !attempt.revisedAttempt && <AcSessionForm action={entry('revised_attempt')} legend="Zapisz poprawioną pracę" button="Zapisz poprawioną pracę" saved="Zapisano poprawioną pracę. Pierwsza próba pozostaje bez zmian.">
               <label>Poprawiona praca finalisty (co najmniej 20 znaków)<textarea name="work" minLength={20} maxLength={20000} required /></label></AcSessionForm>}
-            {processOpen && !finalist.textHidden && attempt.revisedAttempt && !attempt.changeProof && isAssessor && <AcSessionForm action={entry('change_proof')} legend="Dowód zmiany" button="Zapisz dowód zmiany" saved="Zapisano dowód zmiany.">
+            {finalistOpen && !finalist.textHidden && attempt.revisedAttempt && !attempt.changeProof && isAssessor && <AcSessionForm action={entry('change_proof')} legend="Dowód zmiany" button="Zapisz dowód zmiany" saved="Zapisano dowód zmiany.">
               <label>Co się zmieniło między pierwszą próbą a poprawioną pracą (co najmniej 20 znaków)<textarea name="changes" minLength={20} maxLength={8000} required /></label>
               <label>Ocena dowodu<select name="assessment">{acChangeAssessments.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
               <label>Dowód zmiany — konkretny fragment pracy (pozostaw pusty przy „Niewystarczające dane”)<textarea name="evidence" maxLength={4000} /></label></AcSessionForm>}
@@ -251,7 +268,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
         <h4>Konsultacja eksperta</h4>
         {!finalist.textHidden && !finalist.expertNotes.length && <p>{AC_NO_DATA}</p>}
         <ul>{finalist.expertNotes.map((note, index) => <li key={index}><span className="cv-text">{note.note}</span> ({who(note.authorId)}, {when(note.createdAt)})</li>)}</ul>
-        {processOpen && <AcSessionForm key={finalist.expertNotes.length} action={recordAcSessionEntry.bind(null, route, finalist.applicationId, null, 'expert_consultation')}
+        {finalistOpen && <AcSessionForm key={finalist.expertNotes.length} action={recordAcSessionEntry.bind(null, route, finalist.applicationId, null, 'expert_consultation')}
           legend="Dodaj notatkę z konsultacji eksperta" button="Dodaj notatkę" saved="Dodano notatkę.">
           <label>Notatka (co najmniej 10 znaków). Wcześniejszych notatek nie można zmienić.<textarea name="note" minLength={10} maxLength={8000} required /></label></AcSessionForm>}
       </article>;

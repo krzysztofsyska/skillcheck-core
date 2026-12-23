@@ -68,8 +68,8 @@ function fakeClient({ status, recruitment, position, role }) {
     recruitments: [{ id: ids.recruitment, company_id: companyId, position_id: positionId, name: 'Rekrutacja syntetyczna', status: recruitment }],
     positions: [{ id: positionId, company_id: companyId, status: position }],
     applications: [
-      { id: ids.applicationA, company_id: companyId, recruitment_id: ids.recruitment, candidate_id: candidateA },
-      { id: ids.applicationB, company_id: companyId, recruitment_id: ids.recruitment, candidate_id: candidateB },
+      { id: ids.applicationA, company_id: companyId, recruitment_id: ids.recruitment, candidate_id: candidateA, status: 'in_progress' },
+      { id: ids.applicationB, company_id: companyId, recruitment_id: ids.recruitment, candidate_id: candidateB, status: 'in_progress' },
     ],
     candidates: [
       { id: candidateA, company_id: companyId, first_name: 'Anna', last_name: 'Syntetyczna' },
