@@ -80,6 +80,9 @@ test('SC-014b komunikaty błędów są po polsku i nie mówią „nic nie zapisa
   for (const code of ['PT404', '42501']) assert.equal(withdrawalError(code), withdrawalMessages.refused);
   assert.equal(withdrawalError('PGRST202'), withdrawalMessages.unavailable);
   for (const code of [undefined, '', '08006']) assert.equal(withdrawalError(code), withdrawalMessages.unknown);
+  // SC-014k: baza odmówiła, bo status jest już końcowy — ten sam komunikat co na ekranie.
+  for (const status of ['hired', 'rejected']) assert.equal(withdrawalError('PT412', status), withdrawal.finishedText(status));
+  for (const details of [undefined, null, '', 'new']) assert.equal(withdrawalError('PT412', details), withdrawalMessages.refresh);
   assert.doesNotMatch(withdrawalMessages.unknown, /Nic nie zapisano/);
   assert.deepEqual(['new', 'in_progress', 'withdrawn', 'rejected', 'hired'].map(withdrawal.withdrawalStage), ['open', 'open', 'withdrawn', 'finished', 'finished']);
 });
