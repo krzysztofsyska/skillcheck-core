@@ -57,7 +57,7 @@ function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
   const table = name => {
     const filters = []; let fields = '*'; let order = ''; let single = false;
     async function execute() {
-      const where = filters.length ? ` where ${filters.map(([key], i) => `${ident(key)} = $${i + 1}`).join(' and ')}` : '';
+      const where = filters.length ? ` where ${filters.map(([key, , many], i) => `${ident(key)} = ${many ? `any($${i + 1})` : `$${i + 1}`}`).join(' and ')}` : '';
       try {
         const rows = (await db.query(`select row_to_json(r) as row from (select ${fields} from public.${ident(name)}${where}${order}) r`, filters.map(f => f[1]))).rows.map(r => r.row);
         // Równoległe żądanie: aplikacja odczytała zgłoszenie tuż przed cudzym zapisem.
@@ -68,6 +68,7 @@ function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
     return {
       select(value = '*') { fields = value === '*' ? '*' : value.split(',').map(item => ident(item.trim())).join(','); return this; },
       eq(key, value) { filters.push([key, value]); return this; },
+      in(key, values) { filters.push([key, values, true]); return this; },
       order(key, options) { order = ` order by ${ident(key)}${options?.ascending === false ? ' desc' : ''}`; return this; },
       maybeSingle() { single = true; return this; },
       then(done, failed) { return execute().then(done, failed); },

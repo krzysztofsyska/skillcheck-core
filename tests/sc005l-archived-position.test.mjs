@@ -62,7 +62,7 @@ function load(file, mocks) {
 
 // Atrapa klienta: filtry eq/in działają na wierszach, select zwraca tylko wymienione kolumny,
 // a każde zapytanie o stanowiska i każde wstawienie jest zapisane.
-function fakeClient(tables, { positionError = false } = {}) {
+function fakeClient(tables, { positionError = false, rowLimit = Infinity } = {}) {
   const positionReads = [];
   const inserts = [];
   const client = {
@@ -73,7 +73,7 @@ function fakeClient(tables, { positionError = false } = {}) {
       if (table === 'positions') positionReads.push(filters);
       const result = () => (table === 'positions' && positionError
         ? { data: null, error: { message: 'syntetyczny błąd' } }
-        : { data: rows.map(row => (columns ? Object.fromEntries(columns.map(c => [c, row[c]])) : row)), error: null });
+        : { data: rows.slice(0, rowLimit).map(row => (columns ? Object.fromEntries(columns.map(c => [c, row[c]])) : row)), error: null });
       const query = {
         select(list) { columns = list === '*' ? null : list.split(',').map(c => c.trim()); return query; },
         order() { return query; },
@@ -112,9 +112,11 @@ const linkMocks = {
 };
 const toHtml = element => renderToStaticMarkup(element).replace(/<!-- -->/g, '');
 
-async function renderCandidate(pairs, { canEdit = true, applications = [], positionError = false } = {}) {
+async function renderCandidate(pairs, { canEdit = true, applications = [], positionError = false, rowLimit, otherPositions = [] } = {}) {
   const forms = [];
-  const fake = fakeClient(tablesOf(pairs, applications), { positionError });
+  const tables = tablesOf(pairs, applications);
+  tables.positions.unshift(...otherPositions);
+  const fake = fakeClient(tables, { positionError, rowLimit });
   const mod = load(CANDIDATE_PAGE, {
     ...linkMocks,
     '../../../../../lib/company-access': { companyAccess: async () => access(fake.client, canEdit) },
@@ -289,4 +291,18 @@ test('strona rekrutacji: nieodczytane stanowisko nie daje linku wgrywania, reszt
     assert.deepEqual(page.notices, canEdit ? [PAGE_UNREAD] : [], role);
     assert.ok(page.batches, role);
   }
+});
+
+// Uwaga z przeglądu #785: Supabase ucina odpowiedź na limicie wierszy bez błędu.
+test('karta kandydata: limit wierszy API nie ukrywa rekrutacji na aktywne stanowisko', async () => {
+  const otherPositions = Array.from({ length: 150 }, (_, i) => ({ id: `inne-${i}`, company_id: companyId, status: 'active' }));
+  const one = await renderCandidate([pair(1, 'open', 'active')], { otherPositions, rowLimit: 100 });
+  assert.deepEqual(one.offered, [uuid('a1')]);
+
+  // Więcej niż jedna partia: 250 rekrutacji, każda na inne stanowisko, co piąte zarchiwizowane.
+  const many = Array.from({ length: 250 }, (_, i) => pair(`-${i}`, 'open', i % 5 ? 'active' : 'archived'));
+  const all = await renderCandidate(many, { rowLimit: 250 });
+  assert.equal(all.positionReads.length, 3);
+  assert.deepEqual(all.offered, many.filter((_, i) => i % 5).map(p => p.recruitment.id));
+  assert.ok(all.html.includes(hiddenSentence(ARCHIVED)));
 });

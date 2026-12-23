@@ -60,6 +60,7 @@ function fakeClient(tables, { recruitmentError = false } = {}) {
         select() { return query; },
         order() { return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
+        in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         then(resolve, reject) {
           const error = table === 'recruitments' && recruitmentError ? { message: 'syntetyczny błąd' } : null;
