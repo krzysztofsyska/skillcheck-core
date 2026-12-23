@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exerciseContext, exerciseUuid } from '../../../../../../lib/exercise-context';
 import { behaviorSchemaMissing } from '../../../../../../lib/behavior-assessment';
+import { exerciseLockedNotice } from '../../../../../../lib/exercise-locked';
 import { randomUUID } from 'node:crypto';
 import { ExerciseGenerationForm } from '../exercise-generation-form';
 import { ExerciseAiAutoReleaseSection } from '../exercise-ai-auto-release-section';
@@ -28,13 +29,14 @@ export default async function Exercises({ params, searchParams }: {
   const result = await query;
   if (result.error && !behaviorSchemaMissing(result.error.code)) throw new Error('Nie udało się wczytać zadań.');
   const rows = result.data?.slice(0,25) ?? [];
+  const notice = exerciseLockedNotice({canEdit, recruitment, position});
   return <main className="workspace"><section>
     <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}`}>← Rekrutacja</Link>
     <h1>Zadania — {recruitment.name}</h1>
     <p>Testy kompetencji i ćwiczenia Assessment Center. Definicja opisuje zadanie i kryteria; nie jest oceną kandydata.</p>
     <ExerciseAiAutoReleaseSection client={client} companyId={companyId} recruitmentId={recruitmentId} canEdit={canEdit} editable={editable}/>
     {result.error ? <p role="status">Moduł zadań nie jest jeszcze dostępny w tym środowisku.</p> : <>
-      {editable && <Link href={`${base}/new`}>Utwórz zadanie</Link>}
+      {notice ? <p role="status">{notice}</p> : editable && <Link href={`${base}/new`}>Utwórz zadanie</Link>}
       {generationEnabled && !company?.error && <details><summary>Przygotuj zadanie z pomocą AI</summary>
         <ExerciseGenerationForm companyId={companyId} recruitmentId={recruitmentId} requestKey={randomUUID()}
           positionStamp={position.updated_at} companyStamp={company?.data?.updated_at??null} autoRelease={autoRelease}/>
