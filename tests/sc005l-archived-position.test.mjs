@@ -122,6 +122,7 @@ async function renderCandidate(pairs, { canEdit = true, applications = [], posit
     '../../../../../lib/company-access': { companyAccess: async () => access(fake.client, canEdit) },
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
+    '../../../../../lib/recruitment-status': recruitmentStatus,
     '../forms': { AssignmentForm: props => { forms.push(props); return null; } },
   });
   const html = toHtml(await mod.default({ params: Promise.resolve({ companyId, candidateId }) }));
