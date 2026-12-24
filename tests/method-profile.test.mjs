@@ -337,6 +337,7 @@ const definitionPaths = {
     run: client => withEnv({ EXERCISE_AI_ENABLED: 'true', OPENAI_API_KEY: 'synthetic-only', AI_GATEWAY_ENABLED: 'false' },
       () => loadModule(`${recruitmentBase}exercise-generation-action.ts`, {
         'next/cache': { revalidatePath: () => {} },
+        [`${lib}action-access`]: actionAccess,
         [`${lib}exercise-context`]: { exerciseUuid: /^[a-f0-9-]{36}$/i, exerciseContext: async () => ({ client, canEdit: true, editable: true,
           position: { id: positionId, updated_at: stamp }, base: '/exercises' }) },
         [`${lib}exercise-ai`]: { ExerciseAiError: class extends Error {} },
