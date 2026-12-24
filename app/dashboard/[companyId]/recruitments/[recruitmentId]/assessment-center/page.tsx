@@ -87,10 +87,15 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const { status } = session.session;
 
   const finalistIds = new Set(session.finalists.map(finalist => finalist.applicationId));
-  const [nameOfFinalist, shortlist, definitions, team, assessorNames, packageState, applicationStatuses] = await Promise.all([
-    loadAcFinalistLabels(client, companyId, recruitmentId),
-    status !== 'closed' ? client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
-      .eq('recruitment_id', recruitmentId).is('removed_at', null) : null,
+  // SC-016ad (#795): the shortlist is read first, so names are read only for the people this screen shows.
+  const shortlist = status !== 'closed' ? await client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
+    .eq('recruitment_id', recruitmentId).is('removed_at', null) : null;
+  // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
+  const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
+  const canAddFinalist = isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT;
+  const notInSession = canAddFinalist ? (listed ?? []).filter(id => !finalistIds.has(id)) : [];
+  const [labels, definitions, team, assessorNames, packageState, applicationStatuses] = await Promise.all([
+    loadAcFinalistLabels(client, companyId, recruitmentId, [...Array.from(finalistIds), ...notInSession]),
     isOwner && status === 'draft' ? client.from('latest_exercise_definitions').select('id,version,definition').eq('company_id', companyId)
       .eq('recruitment_id', recruitmentId).limit(100) : null,
     loadAcTeam(client, companyId),
@@ -102,12 +107,8 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   // ROADMAP R3: asesor jako „Ty”, nazwa z bazy (R3-AC-NAMES, gdy wolno ją zobaczyć), „Właściciel firmy”
   // albo „Członek zespołu N” — nigdy identyfikator konta.
   const who = acAssessorLabels(user.id, company.owner_id, team, assessorNames);
-  if (!nameOfFinalist) return frame(<p role="alert">Nie udało się wczytać zgłoszeń.</p>);
-  const nameOf = nameOfFinalist;
-  // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
-  const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
-  const canAddFinalist = isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT;
-  const notInSession = canAddFinalist ? (listed ?? []).filter(id => !finalistIds.has(id)) : [];
+  if (!labels) return frame(<p role="alert">Nie udało się wczytać zgłoszeń.</p>);
+  const { nameOf, namesComplete } = labels;
   // SC-016aa (#769): the database refuses to add a person whose application is finished, so they are named with
   // the reason instead of being offered. A failed read is unknown: everyone stays on the list.
   const candidateStatuses = notInSession.length ? await client.from('applications').select('id,status').eq('company_id', companyId)
@@ -158,6 +159,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     <p>{report.finalistAdvice.message} Twardy limit: {AC_FINALIST_LIMIT}. Finalistą może być tylko osoba z shortlisty tej rekrutacji.</p>
     {!isOwner && editable && status !== 'closed' && <p>Finalistów dodaje właściciel firmy.</p>}
     {status !== 'closed' && !listed && <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p>}
+    {!namesComplete && <p role="alert">Nie udało się wczytać wszystkich nazwisk. Osoby bez nazwiska są podpisane „Finalista”. Odśwież stronę.</p>}
     {(applicationStatuses?.error || candidateStatuses?.error) && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
     {canAddFinalist && listed && (available.length
       ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z shortlisty" button="Dodaj finalistę" saved="Dodano finalistę.">
