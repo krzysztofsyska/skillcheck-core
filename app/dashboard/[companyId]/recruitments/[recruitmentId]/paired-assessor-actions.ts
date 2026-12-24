@@ -48,7 +48,9 @@ export async function submitAssessmentCenterSheet(route: Route, pairId: string, 
       .eq('recruitment_id', route.recruitmentId).eq('id', route.definitionId).maybeSingle(),
     client.rpc('ac_find_pair', { application: route.applicationId, revision: route.definitionId }),
   ]);
-  if (revision.error || !revision.data || pair.error || pair.data !== pairId) return { error: 'Arkusz jest niedostępny. Odśwież stronę.' };
+  // SC-016aj (#829): nieudany odczyt to nie inna para; bez odświeżania wpisana treść zostaje.
+  if (revision.error || pair.error) return { error: 'Nie zapisano arkusza. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.' };
+  if (!revision.data || pair.data !== pairId) return { error: 'Arkusz jest niedostępny. Odśwież stronę.' };
   let sheet;
   try { sheet = parseAssessmentCenterSheetForm(revision.data.definition, form); }
   catch (error) { return { error: error instanceof Error ? error.message : 'Sprawdź oceny i uzasadnienia.' }; }
