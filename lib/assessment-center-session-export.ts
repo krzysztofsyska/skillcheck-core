@@ -257,7 +257,8 @@ type Client = SupabaseClient<Database>;
 export async function readAcSession(client: Client, recruitmentId: string):
   Promise<{ state: 'unavailable' } | { state: 'none' } | { state: 'error' } | { state: 'invalid' } | { state: 'ok'; session: AssessmentCenterSession }> {
   const found = await client.rpc('ac_session_find', { recruitment: recruitmentId });
-  if (found.error) return { state: 'unavailable' };
+  // SC-016ah (#827): tylko brak funkcji w bazie znaczy „jeszcze niedostępne”; każdy inny błąd może minąć po ponowieniu.
+  if (found.error) return { state: ['PGRST202', '42883'].includes(found.error.code ?? '') ? 'unavailable' : 'error' };
   if (!found.data) return { state: 'none' };
   const read = await client.rpc('ac_session_read', { session: found.data });
   if (read.error) return { state: 'error' };
