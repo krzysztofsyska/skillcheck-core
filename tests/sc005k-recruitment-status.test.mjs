@@ -53,6 +53,7 @@ function fakeClient(tables) {
         select() { return query; },
         order() { return query; },
         limit() { return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
         neq(column, value) { rows = rows.filter(row => row[column] !== value); return query; },
         gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },

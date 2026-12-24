@@ -18,7 +18,7 @@
     "test:white-label-http": "node --experimental-strip-types --test --test-concurrency=1 tests/white-label-isolation-http.test.mjs tests/white-label-two-brands-http.test.mjs",
     "test:http": "node --test tests/http.test.mjs",
     "test:live": "node --env-file-if-exists=.env.local scripts/check-live-supabase.mjs",
-    "test:cv": "node --test tests/cv.test.mjs tests/cv-database.test.mjs tests/cv-pdf.test.mjs tests/cv-docx.test.mjs tests/sc005f-cv-added-time.test.mjs tests/sc005j-assign-open-recruitment.test.mjs tests/sc005k-recruitment-status.test.mjs tests/sc005l-archived-position.test.mjs tests/sc005m-candidate-recruitment-status.test.mjs tests/sc005n-new-recruitment-positions.test.mjs",
+    "test:cv": "node --test tests/cv.test.mjs tests/cv-database.test.mjs tests/cv-pdf.test.mjs tests/cv-docx.test.mjs tests/sc005f-cv-added-time.test.mjs tests/sc005j-assign-open-recruitment.test.mjs tests/sc005k-recruitment-status.test.mjs tests/sc005l-archived-position.test.mjs tests/sc005m-candidate-recruitment-status.test.mjs tests/sc005n-new-recruitment-positions.test.mjs tests/sc005o-company-panel-pages.test.mjs",
     "test:cv-bulk": "node --experimental-strip-types --test tests/cv-bulk.test.mjs tests/cv-bulk-actions.test.mjs tests/cv-bulk-close-ux.test.mjs tests/cv-bulk-poll.test.mjs tests/sc005i-bulk-archived-position.test.mjs",
     "test:cv-bulk-db": "node --experimental-strip-types --test --test-concurrency=1 tests/cv-bulk-database.test.mjs",
     "test:pdf-bundle": "node scripts/check-pdf-bundle.mjs",

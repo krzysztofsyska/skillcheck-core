@@ -88,6 +88,7 @@ function query(result) {
     neq() { return builder; },
     order() { return builder; },
     limit() { return builder; },
+    range() { return builder; },
     maybeSingle: async () => result,
     then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
   };
