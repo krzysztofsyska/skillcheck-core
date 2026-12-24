@@ -22,8 +22,9 @@ export async function issueErasureTicket(companyId:string,candidateId:string,_st
  if(result.error)return {error:lifecycleFailure(result.error.code)};
  try{return {ticket:parseTicket(result.data)}}catch{return {error:'Nie otrzymano poprawnego podglądu. Przygotuj go ponownie.'}}
 }
+const changeTemporary='Nic nie zmieniono z powodu chwilowego błędu. Spróbuj ponownie.';
 export async function authorizeErasure(companyId:string,_state:LifecycleState,form:FormData):Promise<LifecycleState>{
- let client;try{client=await owner(companyId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await owner(companyId)}catch(e){return {error:companyReadFailed(e,companyId)?changeTemporary:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
  if(form.get('confirmed')!=='on')return {error:'Potwierdź zakres i wstrzymanie zmian.'};
  let ticket,key;try{ticket=uuid(form.get('preview_ticket_id'));key=requestKey(form)}catch{return {error:'Nieprawidłowe żądanie. Przygotuj nowy podgląd.'}}
  const result=await client.rpc('request_candidate_erasure',{preview_ticket_id:ticket,request_key:key});
@@ -31,7 +32,7 @@ export async function authorizeErasure(companyId:string,_state:LifecycleState,fo
  return {requestId:result.data,saved:'Zatwierdzono żądanie i wstrzymano zmiany danych. Nie wykonano usunięcia.'};
 }
 export async function cancelErasure(companyId:string,_state:LifecycleState,form:FormData):Promise<LifecycleState>{
- let client;try{client=await owner(companyId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await owner(companyId)}catch(e){return {error:companyReadFailed(e,companyId)?changeTemporary:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
  if(form.get('confirmed')!=='on')return {error:'Potwierdź anulowanie żądania.'};
  let id,generation,key;try{id=uuid(form.get('request_id'));generation=revision(form.get('generation'));key=requestKey(form)}catch{return {error:'Odśwież listę żądań i spróbuj ponownie.'}}
  const result=await client.rpc('cancel_candidate_erasure',{target_request:id,expected_generation:generation,request_key:key});
