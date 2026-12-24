@@ -8,12 +8,16 @@ import type { EditorState } from '../../../../../lib/position-fields';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Sprawdź formularz.';
+// SC-015m (#843): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
+const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
+const readFailed = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.';
 
 async function editor(companyId: string, recruitmentId: string) {
   const access = await companyAccess(companyId);
   if (!access.canEdit) throw new Error('Masz dostęp tylko do odczytu.');
   const { data, error } = await access.client.from('recruitments').select('id')
     .eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
+  if (temporary(error)) throw new Error(readFailed);
   if (error || !data) throw new Error('Nie znaleziono rekrutacji w tej firmie.');
   return access.client;
 }
@@ -107,6 +111,7 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
       client.from('applications').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
       client.from('assessment_stages').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).maybeSingle(),
     ]);
+    if (temporary(application.error) || temporary(stage.error)) throw new Error(readFailed);
     if (application.error || stage.error || !application.data || !stage.data) throw new Error('Nie znaleziono etapu ani zgłoszenia.');
     const current = await client.from('candidate_assessments').select('id,updated_at,status')
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId).maybeSingle();
