@@ -18,9 +18,11 @@ export default async function BulkUploadPage({ params }: { params: Promise<{ com
   if (positionError) throw new Error('Nie udało się wczytać stanowiska.');
   if (!position) notFound();
   const balance = await client.rpc('sc19_get_balance', { target_company: companyId });
-  const available = balance.error ? 0 : (balance.data?.[0]?.available ?? 0);
+  // No row = a company without a package yet (a real 0); lack of access is an error (42501), never an empty answer.
+  const available = balance.error || !balance.data ? null : (balance.data[0]?.available ?? 0);
   const batches = await client.rpc('cv_bulk_recruitment_batches', { target_recruitment: recruitmentId });
-  const list = (batches.data ?? []) as { id: string; status: string; declared_files: number; done: number; errors: number; pending: number; created_at: string }[];
+  const batchesFailed = Boolean(batches.error) || !batches.data;
+  const list = (batchesFailed ? [] : batches.data) as { id: string; status: string; declared_files: number; done: number; errors: number; pending: number; created_at: string }[];
   const back = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
   const blocked = bulkIntakeBlocked(screeningAiUserEnabled());
   return <main className="workspace"><section>
@@ -30,10 +32,11 @@ export default async function BulkUploadPage({ params }: { params: Promise<{ com
       ? <p role="alert">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>
       : position.status === 'archived' ? <p role="alert">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>
       : blocked ? <p role="alert">{blocked}</p>
+      : available === null ? <p role="alert">Nie udało się odczytać stanu pakietu, więc nie można teraz wgrać CV — odśwież stronę.</p>
       : <BulkUploader companyId={companyId} recruitmentId={recruitmentId} recruitmentName={recruitment.name} available={available}
           maxFiles={BULK_MAX_FILES} maxFileBytes={BULK_MAX_FILE_BYTES} billingHref={`/dashboard/${companyId}/billing`} />}
     <h2>Wcześniejsze paczki</h2>
-    {list.length ? <ul>{list.map(b => <li key={b.id}><Link href={`${back}/bulk/${b.id}`}>
+    {batchesFailed ? <p role="alert">Nie udało się wczytać wcześniejszych paczek — odśwież stronę.</p> : list.length ? <ul>{list.map(b => <li key={b.id}><Link href={`${back}/bulk/${b.id}`}>
       Paczka z {polishDateTime(b.created_at)}</Link> — plików: {b.declared_files}, gotowe: {b.done}, błędy: {b.errors}, w toku: {b.pending}
       {b.status === 'completed' ? ' · zakończona' : ''}</li>)}</ul> : <p>Brak paczek w tej rekrutacji.</p>}
   </section></main>;
