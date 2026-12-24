@@ -68,6 +68,7 @@ function fakeClient(tables, { positionError = false, rowLimit = Infinity } = {})
   const client = {
     from(table) {
       let rows = [...(tables[table] ?? [])];
+      const orders = [];
       let columns = null;
       const filters = {};
       if (table === 'positions') positionReads.push(filters);
@@ -77,11 +78,15 @@ function fakeClient(tables, { positionError = false, rowLimit = Infinity } = {})
       const query = {
         select(list) { columns = list === '*' ? null : list.split(',').map(c => c.trim()); return query; },
         order(column, options) {
-          const sign = options?.ascending === false ? -1 : 1;
-          rows.sort((a, b) => (a[column] === b[column] ? 0 : a[column] < b[column] ? -sign : sign));
+          orders.push([column, options?.ascending === false ? -1 : 1]);
+          rows.sort((a, b) => {
+            for (const [key, sign] of orders) if (a[key] !== b[key]) return a[key] < b[key] ? -sign : sign;
+            return 0;
+          });
           return query;
         },
         limit(n) { rows = rows.slice(0, n); return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
         gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { filters[column] = value; rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
@@ -308,6 +313,8 @@ test('karta kandydata: limit wierszy API nie ukrywa rekrutacji na aktywne stanow
 
   // Więcej niż jedna partia: 250 rekrutacji, każda na inne stanowisko, co piąte zarchiwizowane.
   const many = Array.from({ length: 250 }, (_, i) => pair(`-${i}`, 'open', i % 5 ? 'active' : 'archived'));
+  // Od najnowszej, żeby oczekiwana kolejność nie zależała od rozstrzygania remisów po id.
+  many.forEach((p, i) => { p.recruitment.created_at = new Date(Date.UTC(2027, 0, 1) - i * 1000).toISOString(); });
   const all = await renderCandidate(many, { rowLimit: 250 });
   assert.equal(all.positionReads.length, 3);
   assert.deepEqual(all.offered, many.filter((_, i) => i % 5).map(p => p.recruitment.id));

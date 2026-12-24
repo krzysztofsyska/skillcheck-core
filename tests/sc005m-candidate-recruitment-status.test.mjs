@@ -52,13 +52,24 @@ function fakeClient(tables, { failTable = null } = {}) {
   return {
     from(table) {
       let rows = [...(tables[table] ?? [])];
+      const orders = [];
       let columns = null;
       const result = () => (table === failTable
         ? { data: null, error: { message: 'syntetyczny błąd' } }
         : { data: rows.map(row => (columns ? Object.fromEntries(columns.map(c => [c, row[c]])) : row)), error: null });
       const query = {
         select(list) { columns = list === '*' ? null : list.split(',').map(c => c.trim()); return query; },
-        order() { return query; },
+        order(column, options) {
+          orders.push([column, options?.ascending === false ? -1 : 1]);
+          rows.sort((a, b) => {
+            for (const [key, sign] of orders) if (a[key] !== b[key]) return a[key] < b[key] ? -sign : sign;
+            return 0;
+          });
+          return query;
+        },
+        limit(n) { rows = rows.slice(0, n); return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         async maybeSingle() { const { data, error } = result(); return { data: data?.[0] ?? null, error }; },

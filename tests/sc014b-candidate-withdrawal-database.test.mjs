@@ -55,11 +55,11 @@ const bind = value => (value !== null && typeof value === 'object' ? JSON.string
 /** Klient Data API jako SQL pod rolą ustawioną w bazie. `calls` zapisuje, co aplikacja wysłała do funkcji. */
 function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
   const table = name => {
-    const filters = []; let fields = '*'; let order = ''; let single = false;
+    const filters = []; const orders = []; let fields = '*'; let page = ''; let single = false;
     async function execute() {
-      const where = filters.length ? ` where ${filters.map(([key, , many], i) => `${ident(key)} = ${many ? `any($${i + 1})` : `$${i + 1}`}`).join(' and ')}` : '';
+      const where = filters.length ? ` where ${filters.map(([key, , op], i) => `${ident(key)} ${op === 'in' ? `= any($${i + 1})` : `${op} $${i + 1}`}`).join(' and ')}` : '';
       try {
-        const rows = (await db.query(`select row_to_json(r) as row from (select ${fields} from public.${ident(name)}${where}${order}) r`, filters.map(f => f[1]))).rows.map(r => r.row);
+        const rows = (await db.query(`select row_to_json(r) as row from (select ${fields} from public.${ident(name)}${where}${orders.length ? ` order by ${orders.join(',')}` : ''}${page}) r`, filters.map(f => f[1]))).rows.map(r => r.row);
         // Równoległe żądanie: aplikacja odczytała zgłoszenie tuż przed cudzym zapisem.
         if (staleStatus && name === 'applications') for (const row of rows) row.status = staleStatus;
         return { data: single ? rows[0] ?? null : rows, error: null };
@@ -67,9 +67,12 @@ function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
     }
     return {
       select(value = '*') { fields = value === '*' ? '*' : value.split(',').map(item => ident(item.trim())).join(','); return this; },
-      eq(key, value) { filters.push([key, value]); return this; },
-      in(key, values) { filters.push([key, values, true]); return this; },
-      order(key, options) { order = ` order by ${ident(key)}${options?.ascending === false ? ' desc' : ''}`; return this; },
+      eq(key, value) { filters.push([key, value, '=']); return this; },
+      gt(key, value) { filters.push([key, value, '>']); return this; },
+      in(key, values) { filters.push([key, values, 'in']); return this; },
+      order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ''}`); return this; },
+      limit(n) { page = ` limit ${Number(n)}`; return this; },
+      range(from, to) { page = ` limit ${to - from + 1} offset ${Number(from)}`; return this; },
       maybeSingle() { single = true; return this; },
       then(done, failed) { return execute().then(done, failed); },
     };
