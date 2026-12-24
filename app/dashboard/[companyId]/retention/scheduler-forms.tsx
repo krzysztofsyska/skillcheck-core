@@ -1,6 +1,6 @@
 'use client';
 import {useActionState,useEffect,useRef,useState} from 'react';
-import {useRouter} from 'next/navigation';
+import {unstable_rethrow,useRouter} from 'next/navigation';
 import {configureSchedule,revokeSchedule} from './scheduler-actions';
 import {stableRequestKey,retentionClasses} from '../../../../lib/erasure-preview';
 import {schedulerClasses,type RetentionMode,type RetentionSchedule,type SchedulerActionState} from '../../../../lib/retention-scheduler';
@@ -8,7 +8,9 @@ export function useSchedulerAction(action:(state:SchedulerActionState,form:FormD
  const previous=useRef<{payload:string;key:string}|null>(null);
  return useActionState(async(state:SchedulerActionState,form:FormData)=>{
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());form.set('request_key',previous.current.key);
-  try{return await action(state,form)}catch{return {error:'Nie otrzymano potwierdzenia. Sprawdź monitor lub ponów bez zmiany formularza.'}}
+  try{return await action(state,form)}
+  // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
+  catch(error){unstable_rethrow(error);return {error:'Nie otrzymano potwierdzenia. Sprawdź monitor lub ponów bez zmiany formularza.'}}
  },{} as SchedulerActionState);
 }
 function Feedback({state}:{state:SchedulerActionState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}

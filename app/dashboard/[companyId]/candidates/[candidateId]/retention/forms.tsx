@@ -1,6 +1,7 @@
 'use client';
 import {ErasureAuthorization} from '../../../retention/forms';
 import {useActionState,useState,useEffect,useRef} from 'react';
+import {unstable_rethrow} from 'next/navigation';
 import {saveRetentionPolicy,confirmSubject,previewErasure,searchSubjectCandidates} from './actions';
 import {stableRequestKey,retentionClasses,retentionTriggers,blockerLabel,previewCountLabels,type RetentionRule,type RetentionState} from '../../../../../../lib/erasure-preview';
 function Status({state}:{state:RetentionState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}
@@ -17,7 +18,9 @@ function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promi
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());
   // Set on the actual FormData passed to the server, independent of DOM event ordering.
   form.set('request_key',previous.current.key);
-  try{const result=await serverAction(state,form);return result.error?{...result,revision:result.revision??state.revision}:result}catch{return {revision:state.revision,error:'Nie otrzymano potwierdzenia zapisu. Ponów bez zmiany formularza.'}};
+  try{const result=await serverAction(state,form);return result.error?{...result,revision:result.revision??state.revision}:result}
+  // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
+  catch(error){unstable_rethrow(error);return {revision:state.revision,error:'Nie otrzymano potwierdzenia zapisu. Ponów bez zmiany formularza.'}};
  },{} as RetentionState);
 }
 export function SubjectForm({companyId,candidateId,revision,candidates=[],selectedIds=[],onSaved}:{companyId:string;candidateId:string;revision:number;candidates?:CandidateOption[];selectedIds?:string[];onSaved?:()=>void}){
