@@ -79,6 +79,7 @@ function setup({
   const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/screening/actions.ts', {
     'next/cache': { revalidatePath: (...args) => revalidated.push(args) },
     [lib + 'screening-evidence']: evidence,
+    [lib + 'action-access']: load('lib/action-access.ts', {}),
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'screening-flow']: { loadScreeningContext: async () => ({}), runScreeningCommand: async () => assert.fail('unexpected command') },
     [lib + 'screening-dispatch']: { dispatchScreeningWorker: async () => assert.fail('unexpected dispatch'), screeningAiUserEnabled: () => false },

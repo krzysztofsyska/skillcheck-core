@@ -8,12 +8,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
+import navigation from 'next/navigation.js';
 import * as evidence from '../lib/screening-evidence.ts';
 import * as screeningUi from '../lib/screening-ui.ts';
 import * as shortlist from '../lib/screening-shortlist.ts';
 import * as flow from '../lib/screening-flow.ts';
 import { prepareScreening } from '../lib/screening.ts';
 
+const { notFound, redirect } = navigation;
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const route = { companyId: uuid(1), recruitmentId: uuid(2), applicationId: uuid(3) };
 const ids = { analysis: uuid(4), criterion: uuid(5), review: uuid(6), entry: uuid(7), candidate: uuid(8),
@@ -86,6 +88,7 @@ function setup({ reads = {}, access } = {}) {
   const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/screening/actions.ts', {
     'next/cache': { revalidatePath: (...args) => revalidated.push(args) },
     [lib + 'screening-evidence']: evidence,
+    [lib + 'action-access']: load('lib/action-access.ts', {}),
     [lib + 'company-access']: { companyAccess: access ?? (async () => ({ client, canEdit: true })) },
     [lib + 'screening-flow']: flow,
     [lib + 'screening-dispatch']: {
@@ -169,9 +172,11 @@ for (const action of actionsUnderTest) {
     refused(await call(action, { reads: { applications: noRead } }, { ...route, applicationId: 'x' }),
       action.malformed ?? NO_APPLICATION);
   });
-  for (const signal of ['NEXT_REDIRECT', 'NEXT_NOT_FOUND']) {
+  // Prawdziwe wyjątki Next.js: accessForSave rozpoznaje je przez unstable_rethrow, atrapy z samym digest nie.
+  for (const [signal, raise] of [['NEXT_REDIRECT', () => redirect('/login')], ['NEXT_NOT_FOUND', () => notFound()]]) {
     test(`${action.name}: ${signal} z kontroli dostępu przechodzi dalej`, async () => {
-      const thrown = Object.assign(new Error(signal), { digest: signal });
+      let thrown;
+      try { raise(); } catch (error) { thrown = error; }
       const run = setup({ access: async () => { throw thrown; } });
       await assert.rejects(action.run(run.actions), error => error === thrown);
       assert.deepEqual(run.calls, []);
