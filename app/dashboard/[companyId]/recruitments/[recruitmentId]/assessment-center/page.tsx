@@ -36,6 +36,23 @@ const applicationFinished = (application: Parameters<typeof closedProcessReason>
 const stageTypeLabel = (value: string) => acStageTypes.find(([key]) => key === value)?.[1] ?? value;
 const when = (value: string) => <time dateTime={value}>{polishDateTime(value)}</time>;
 
+type Client = Awaited<ReturnType<typeof exerciseContext>>['client'];
+// SC-016ae (#799): every current exercise of the recruitment, in the order of the view (exercise_id). The API may cut
+// a page without an error, so only an empty page is the end. After a failed read the rows read so far are kept.
+async function sessionExercises(client: Client, companyId: string, recruitmentId: string) {
+  const rows: { id: string; version: number; definition: unknown }[] = [];
+  for (let after = ''; ;) {
+    let query = client.from('latest_exercise_definitions').select('id,exercise_id,version,definition').eq('company_id', companyId)
+      .eq('recruitment_id', recruitmentId);
+    if (after) query = query.gt('exercise_id', after);
+    const { data, error } = await query.order('exercise_id').limit(100);
+    if (error || !data) return { rows, failed: true };
+    if (!data.length) return { rows, failed: false };
+    rows.push(...data);
+    after = data[data.length - 1].exercise_id;
+  }
+}
+
 export default async function AssessmentCenterSessionPage({ params }: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   if (!assessmentCenterPreviewEnabled()) notFound();
   const route = await params;
@@ -94,10 +111,10 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
   const canAddFinalist = isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT;
   const notInSession = canAddFinalist ? (listed ?? []).filter(id => !finalistIds.has(id)) : [];
-  const [labels, definitions, team, assessorNames, packageState, applicationStatuses] = await Promise.all([
+  const canAddStage = isOwner && editable && status === 'draft' && session.stages.length < AC_STAGE_LIMIT;
+  const [labels, exercises, team, assessorNames, packageState, applicationStatuses] = await Promise.all([
     loadAcFinalistLabels(client, companyId, recruitmentId, [...Array.from(finalistIds), ...notInSession]),
-    isOwner && status === 'draft' ? client.from('latest_exercise_definitions').select('id,version,definition').eq('company_id', companyId)
-      .eq('recruitment_id', recruitmentId).limit(100) : null,
+    canAddStage ? sessionExercises(client, companyId, recruitmentId) : null,
     loadAcTeam(client, companyId),
     loadAcAssessorNames(client, companyId, recruitmentId),
     isOwner && status === 'draft' ? loadAcPackageState(client, companyId) : null,
@@ -120,9 +137,11 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   const finished = new Set((applicationStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
   const offShortlistOpen = Array.from(offShortlist).filter(id => !finished.has(id));
   const usedRevisions = new Set(session.stages.map(stage => stage.definitionId));
-  const acDefinitions = (definitions?.data ?? []).flatMap(row => {
-    try { const definition = parseExerciseDefinition(row.definition); return definition.kind === 'assessment_center' && !usedRevisions.has(row.id) ? [{ id: row.id, version: row.version, title: definition.title }] : []; }
-    catch { return []; }
+  // SC-016ae: an exercise that cannot be parsed is said, unless it is plainly a competency test (never on this list).
+  let unreadableExercise = false;
+  const acDefinitions = (exercises?.rows ?? []).filter(row => !usedRevisions.has(row.id)).flatMap(row => {
+    try { const definition = parseExerciseDefinition(row.definition); return definition.kind === 'assessment_center' ? [{ id: row.id, version: row.version, title: definition.title }] : []; }
+    catch { if ((row.definition as { kind?: unknown } | null)?.kind !== 'competency_test') unreadableExercise = true; return []; }
   });
   const assessors = isOwner && status === 'open'
     ? Array.from(new Set([company.owner_id, ...(team ?? []).filter(row => row.role === 'recruiter').map(row => row.user_id)])) : [];
@@ -143,14 +162,16 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     {!report.stages.length && <p>Brak etapów.</p>}
     <ol>{report.stages.map(stage => <li key={stage.id}><strong>{stage.title}</strong> — {stageTypeLabel(stage.type)}; ćwiczenie: {stage.exerciseTitle}
       {stage.counterpartBrief && <p className="cv-text">Rola rozmówcy: {stage.counterpartBrief}</p>}</li>)}</ol>
-    {isOwner && editable && status === 'draft' && report.stages.length < AC_STAGE_LIMIT && (acDefinitions.length
+    {exercises?.failed && <p role="alert">Nie udało się wczytać wszystkich ćwiczeń Assessment Center. Odśwież stronę.</p>}
+    {unreadableExercise && <p role="alert">Co najmniej jednego ćwiczenia nie da się odczytać, więc nie można go tu wybrać. <Link href={`${recruitmentPath}/exercises`}>Zobacz zadania tej rekrutacji</Link></p>}
+    {canAddStage && (acDefinitions.length
       ? <AcSessionForm action={addAcSessionStage.bind(null, route)} legend="Dodaj etap" button="Dodaj etap" saved="Dodano etap.">
         <label>Rodzaj<select name="kind">{acStageTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label>Nazwa etapu<input name="title" maxLength={200} required /></label>
         <label>Ćwiczenie Assessment Center (dokładna wersja)<select name="revision">{acDefinitions.map(row => <option key={row.id} value={row.id}>{row.title} — wersja {row.version}</option>)}</select></label>
         <label>Rola człowieka w symulacji (tylko dla symulacji, co najmniej 10 znaków)<textarea name="counterpart" maxLength={2000} /></label>
       </AcSessionForm>
-      : <p>Aby dodać etap, najpierw <Link href={`${recruitmentPath}/exercises/new`}>utwórz ćwiczenie Assessment Center</Link> z kryteriami oceny.</p>)}
+      : !exercises?.failed && !unreadableExercise && <p>Aby dodać etap, najpierw <Link href={`${recruitmentPath}/exercises/new`}>utwórz ćwiczenie Assessment Center</Link> z kryteriami oceny.</p>)}
 
     {isOwner && editable && status === 'draft' && report.stages.length > 0 && <AcSessionForm key={report.stages.length} action={removeLastAcSessionStage.bind(null, route)}
       legend="Korekta planu" button="Usuń ostatni etap" saved="Usunięto ostatni etap."><p>Etapów nie edytuje się w miejscu. Przed otwarciem sesji można cofnąć ostatnio dodany etap i dodać go ponownie.</p></AcSessionForm>}
