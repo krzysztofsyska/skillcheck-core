@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { isBehaviorAreaKey } from '../../../../../lib/position-fields';
 import type { EditorState } from '../../../../../lib/position-fields';
@@ -8,7 +9,9 @@ import { parseBehaviorAssessment, behaviorSaveError } from '../../../../../lib/b
 export async function saveBehaviorAssessment(companyId: string, recruitmentId: string, applicationId: string,
   areaKey: string, expectedVersion: number, positionId: string, positionUpdatedAt: string,
   _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isBehaviorAreaKey(areaKey) || !Number.isInteger(expectedVersion) || expectedVersion < 0 || expectedVersion > 2147483647
     || ![applicationId, recruitmentId, positionId].every(id => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
