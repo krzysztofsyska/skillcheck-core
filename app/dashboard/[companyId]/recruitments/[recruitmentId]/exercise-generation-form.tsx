@@ -21,7 +21,7 @@ function GenerationAttempt({companyId,recruitmentId,requestKey,positionStamp,com
   // Wynik poprzedniej, udanej próby zostaje (strona jest odświeżana po generowaniu), bez zmiany treści linku.
   if(autoRelease===null) return state.exerciseId
     ? <p role="status">Propozycja jest gotowa. <Link href={`${exercisesHref}/${state.exerciseId}`}>Zobacz zadanie</Link></p>
-    : <p role="alert">Nie udało się odczytać trybu zatwierdzania, dlatego propozycji AI nie można teraz przygotować. <Link href={exercisesHref}>Spróbuj ponownie</Link></p>;
+    : <p role="alert">Nie udało się odczytać trybu zatwierdzania, dlatego propozycji AI nie można teraz przygotować. <a href={exercisesHref}>Spróbuj ponownie</a></p>;
   return <form action={action}>
     <p>AI przygotuje zadanie na podstawie profilu firmy i stanowiska. Dane kandydatów nie są przekazywane.
       {autoRelease

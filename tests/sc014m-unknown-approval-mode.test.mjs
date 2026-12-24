@@ -108,8 +108,8 @@ async function render({ mode = 'manual', enabled = true, editable = true, canEdi
     position: { id: ids.exercise, status: 'active', updated_at: WINTER },
   };
   const libs = {};
-  for (const depth of [6]) {
-    const up = '../'.repeat(depth) + 'lib/';
+  {
+    const up = '../'.repeat(6) + 'lib/';
     Object.assign(libs, {
       [up + 'exercise-context']: { exerciseUuid: /^[0-9a-f-]{36}$/i, exerciseContext: async () => context },
       [up + 'behavior-assessment']: behavior,
