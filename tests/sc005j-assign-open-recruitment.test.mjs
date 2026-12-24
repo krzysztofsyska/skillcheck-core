@@ -245,9 +245,10 @@ test('akcja: widok tylko do odczytu nie wstawia zgłoszenia', async () => {
   assert.deepEqual(harness.inserts, []);
 });
 
-test('akcja: błąd odczytu rekrutacji zwraca dotychczasowy komunikat i nie wstawia', async () => {
+test('akcja: chwilowy błąd odczytu rekrutacji ma osobny komunikat i nie wstawia', async () => {
   const harness = actionHarness({ recruitments: [row('open')], recruitmentError: true });
-  assert.deepEqual(await assign(harness), { error: NOT_CHOSEN });
+  // SC-005v (#835): błąd odczytu nie brzmi już jak brak wiersza.
+  assert.deepEqual(await assign(harness), { error: 'Nie przypisano kandydata z powodu chwilowego błędu. Spróbuj ponownie.' });
   assert.deepEqual(harness.inserts, []);
 });
 
