@@ -13,6 +13,7 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as preview from '../lib/erasure-preview.ts';
+import * as polishDates from '../lib/polish-date-time.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const companyId = uuid(1), ownerId = uuid(3), memberId = uuid(4), otherCompanyId = uuid(9);
@@ -33,7 +34,7 @@ function load(file, mocks) {
   const req = createRequire(absolute);
   mod.filename = absolute;
   mod.paths = Module._nodeModulePaths(root);
-  mod.require = id => (Object.hasOwn(mocks, id) ? mocks[id] : req(id));
+  mod.require = id => (id.endsWith('/lib/polish-date-time') ? polishDates : Object.hasOwn(mocks, id) ? mocks[id] : req(id));
   mod._compile(ts.transpileModule(readFileSync(absolute, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, absolute);
