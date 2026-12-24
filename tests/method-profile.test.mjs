@@ -294,7 +294,9 @@ function loadModule(file, mocks) {
 }
 const aiContext = { recruitmentId, exerciseId, definitionId, positionUpdatedAt: stamp };
 const lib = '../../../../../lib/';
+const actionAccess = { accessForSave: load => load, accessReadFailed: 'test' };
 const aiMocks = client => ({
+  [`${lib}action-access`]: actionAccess,
   'next/cache': { revalidatePath: () => {} },
   [`${lib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, editable: true, base: '/exercises' }) },
   [`${lib}exercise-ai-review`]: { validExerciseAiApprovalContext: () => true, exerciseAiApprovalError: code => `ai:${code}` },
@@ -314,6 +316,7 @@ const definitionPaths = {
     run: client => loadModule(`${recruitmentBase}exercise-actions.ts`, {
       'next/cache': { revalidatePath: () => {} },
       [`${lib}company-access`]: { companyAccess: async () => ({ client, canEdit: true }) },
+      [`${lib}action-access`]: actionAccess,
       [`${lib}exercise-definition`]: { parseExerciseFormData: () => ({ kind: 'competency_test' }) },
       [`${lib}exercise-editor`]: { validExerciseEditorContext: () => true, exerciseSaveError: code => `save:${code}` },
       [`${lib}method-binding`]: binding,
