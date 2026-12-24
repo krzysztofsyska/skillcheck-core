@@ -22,7 +22,17 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   const screen = await competencyScreenAccess(mode, client, route.companyId);
   const staffPreview = canEdit && screen.allowed;
   const packageRefusal = screen.refusal;
-  if (attempt && (!staffPreview || !exerciseUuid.test(attempt))) notFound();
+  const base=`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}`;
+  // SC-014n (#812): nieudany odczyt oddanego testu to nie brak strony. PT404 z bazy (brak próby, brak dostępu,
+  // wycofanie, nieoddana) to nadal „nie znaleziono”.
+  const readFailed=()=><main className="workspace"><section><Link href={`${base}/assessments`}>← Etapy oceny</Link>
+    <h1>Wykonanie zadań — {candidate.first_name} {candidate.last_name}</h1>
+    <p role="alert">Nie udało się wczytać oddanego testu. <a href={`${base}/exercises?attempt=${attempt}`}>Spróbuj ponownie</a></p>
+  </section></main>;
+  if (attempt && !exerciseUuid.test(attempt)) notFound();
+  // Nieudane sprawdzenie pakietu też jest nieudanym odczytem; brak pakietu i brak uprawnień — nie.
+  if (attempt && screen.checkFailed) return readFailed();
+  if (attempt && !staffPreview) notFound();
   // Both RPCs lock the same application. Keep separate requests sequential.
   const attempts=staffPreview?await client.rpc('list_competency_test_attempts',{target:route.applicationId}):null;
   const accessResult=staffPreview?await client.rpc('list_competency_test_access',{target:route.applicationId}):null;
@@ -38,13 +48,17 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   let reportDefinition:ExerciseDefinition|null=null;
   let reportVersion:number|null=null;
   if (attempt) {
+    if (attempts?.error && attempts.error.code !== 'PT404') return readFailed();
     if (!submitted.some(row => row.id === attempt)) notFound();
     const response = await client.rpc('read_competency_test_response',{target:attempt});
+    if (response.error && response.error.code !== 'PT404') return readFailed();
     if (response.error) notFound();
     answer = staffWorkSample(response.data,route,attempt);
     if(!response.data||typeof response.data!=='object'||Array.isArray(response.data)||typeof response.data.definitionId!=='string')notFound();
     const exact=await client.from('exercise_definition_entries').select('id,version,definition').eq('company_id',route.companyId)
       .eq('recruitment_id',route.recruitmentId).eq('id',response.data.definitionId).maybeSingle();
+    // 22P02 to błędne dane z odpowiedzi, nie chwilowa awaria: zostaje „nie znaleziono”.
+    if(exact.error&&exact.error.code!=='22P02')return readFailed();
     if(exact.error||!exact.data)notFound();
     report=competencyReport(response.data,route,attempt,exact.data.id,exact.data.definition);reportDefinition=exact.data.definition;reportVersion=exact.data.version;
   }
@@ -53,7 +67,6 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   if(after)query=query.gt('id',after);
   const result=await query;
   if(result.error&&!behaviorSchemaMissing(result.error.code))throw new Error('Nie udało się wczytać zadań.');
-  const base=`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}`;
   const rows=result.data?.slice(0,25)??[];
   // R1 / C6: tylko do odczytu, za flagą EXERCISE_AI_ENABLED i dla właściciela lub rekrutera.
   const individual=await loadCandidateIndividualQuestions(client,{...route,canEdit,flag:process.env.EXERCISE_AI_ENABLED});
