@@ -20,7 +20,7 @@ const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), stage: id('d'), user: id('5'), owner: id('6') };
 const NEXT_STAMP = '2026-12-24T11:00:00.000Z';
 const RAW = 'synthetic raw database message';
-const SESSION = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
+const SESSION = 'Sesja wygasła. Nic nie zapisano: notatka i wybrany status zostają w formularzu. '
   + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
 const SAVE = 'Nie zapisano z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.';
 const READ_ONLY = 'Masz dostęp tylko do odczytu.';

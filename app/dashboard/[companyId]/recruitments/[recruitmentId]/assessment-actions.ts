@@ -1,11 +1,13 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { accessForSave, accessReadFailed, isLoginRedirect, sessionExpiredNote } from '../../../../../lib/action-access';
+import { accessForSave, accessReadFailed, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseAssessmentStage, parseAssessmentProgress } from '../../../../../lib/assessment-fields';
 import type { EditorState } from '../../../../../lib/position-fields';
 
 const path = (companyId: string, recruitmentId: string) => `/dashboard/${companyId}/recruitments/${recruitmentId}`;
+const sessionExpired = 'Sesja wygasła. Nic nie zapisano: notatka i wybrany status zostają w formularzu. '
+  + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
 const conflict = 'Dane zmieniły się w innym oknie. Skopiuj notatkę, odśwież stronę i porównaj wersje.';
 // SC-015l (#836): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
 const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
@@ -37,7 +39,7 @@ export async function saveAssessmentProgress(companyId: string, recruitmentId: s
     if (isLoginRedirect(error)) return 'login' as const;
     throw error;
   });
-  if (access === 'login') return { error: sessionExpiredNote };
+  if (access === 'login') return { error: sessionExpired };
   if (!access) return { error: accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };

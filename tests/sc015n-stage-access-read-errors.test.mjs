@@ -133,7 +133,7 @@ for (const item of cases) {
   if (item.name === 'saveAssessmentProgress') test(`${item.name}: brak sesji zostaje w formularzu i mówi, że nic nie zapisano`, async () => {
     const run = await perform(item, { user: null });
     assert.equal(run.thrown, undefined);
-    assert.deepEqual(run.result, { error: 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
+    assert.deepEqual(run.result, { error: 'Sesja wygasła. Nic nie zapisano: notatka i wybrany status zostają w formularzu. '
       + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.' });
     untouched(run);
   });

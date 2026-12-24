@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
-import { accessForSave, isLoginRedirect, sessionExpiredNote } from '../../../../../lib/action-access';
+import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
@@ -17,6 +17,8 @@ const errorMessage = (error: unknown) => {
 // SC-015m (#843): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
 const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
 const readFailed = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.';
+const noteSessionExpired = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
+  + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
 const noteNoAccess = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapisana, ale zostaje w formularzu. '
   + 'Skopiuj ją, zanim opuścisz stronę.';
 const digest = (error: unknown) => String((error as { digest?: unknown } | null)?.digest);
@@ -144,7 +146,7 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
   } catch (error) {
     // Autozapis działa w tle: przejście do logowania zabrałoby notatkę, której jeszcze nie zapisano,
     // a notFound() odrzuciłoby wywołanie bez żadnego komunikatu na stronie.
-    if (isLoginRedirect(error)) return { error: sessionExpiredNote };
+    if (isLoginRedirect(error)) return { error: noteSessionExpired };
     if (digest(error) === 'NEXT_HTTP_ERROR_FALLBACK;404') return { error: noteNoAccess };
     return { error: errorMessage(error) };
   }

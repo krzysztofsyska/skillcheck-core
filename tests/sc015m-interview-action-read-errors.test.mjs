@@ -36,7 +36,7 @@ function load(mocks, path = file) {
   }).outputText, absolute);
   return mod.exports;
 }
-// SC-015q (#899): prawdziwe pomocnicze wyjątki (isLoginRedirect, sessionExpiredNote); stub zastępuje tylko accessForSave.
+// SC-015q (#899): prawdziwe pomocnicze wyjątki (isLoginRedirect); stub zastępuje tylko accessForSave.
 const realAccess = load({ 'next/navigation': createRequire(import.meta.url)('next/navigation') }, 'lib/action-access.ts');
 
 const rows = {
