@@ -51,6 +51,7 @@ function browserBundle() {
   const render=props=>mounted.render(React.createElement(require('forms')[name],props));
   window.calls=[];window.replies={status:[],move:[],autosave:[]};window.resets=0;window.errors=[];
   window.addEventListener('error',event=>window.errors.push(event.message));
+  window.addEventListener('unhandledrejection',event=>window.errors.push(String(event.reason)));
   document.addEventListener('reset',()=>window.resets++,true);
   window.mount=(component,props)=>{name=component;mounted=require('react-dom/client').createRoot(document.getElementById('root'));render(props);};
   window.refresh=render;
@@ -59,6 +60,7 @@ function browserBundle() {
     const reply=window.replies[kind].shift();
     if(!reply)throw new Error('Unexpected server call: '+kind);
     await new Promise(resolve=>setTimeout(resolve,20));
+    if(reply.fails)throw new Error('Synthetic connection error');
     // A revalidated page arrives in a transition together with the action result.
     if(reply.refresh)React.startTransition(()=>render(reply.refresh));
     return reply.result;
@@ -200,6 +202,28 @@ test('stage status: after a successful save the select shows the saved status', 
   assert.deepEqual(await page.calls('autosave'), [], 'the status save already stored the note');
   await page.close();
 });
+
+// SC-015p (#881): autosave runs in the background, so nothing else tells the user that it failed.
+for (const [name, reply, sentence] of [
+  ['a rejected call (connection error)', { fails: true }, 'Nie zapisano notatki.'],
+  ['a refusal without access', { result: { error: 'Syntetyczna odmowa.' } }, 'Syntetyczna odmowa.'],
+]) {
+  test(`note autosave: ${name} says so, keeps the note and the next save works`, { timeout: 30_000 }, async () => {
+    const page = await open('AssessmentForm', { ...route, stageId: 'stage-1' });
+    await page.reply('autosave', reply);
+    await page.type('notes', note);
+    const status = 'document.querySelector("form p[role=status]").textContent';
+    await page.until(`${status}===${JSON.stringify(sentence)}`);
+    assert.equal(await page.value('notes'), note);
+    await page.until('!document.querySelector("button[type=submit]").disabled');
+
+    await page.reply('autosave', { result: { saved: true, updatedAt: 'version-1' } });
+    await page.type('notes', ' Dalej.');
+    await page.until(`${status}==="Notatka zapisana."`);
+    assert.deepEqual(await page.calls('autosave'), [{ note, version: null }, { note: note + ' Dalej.', version: null }]);
+    await page.close();
+  });
+}
 
 test('candidate stage: a refused save keeps the chosen stage and the retry sends it', { timeout: 30_000 }, async () => {
   const page = await open('CandidateStageForm', { ...route, currentStageId: null, stages });

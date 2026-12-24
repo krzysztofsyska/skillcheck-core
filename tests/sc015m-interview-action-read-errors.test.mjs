@@ -67,6 +67,7 @@ async function run(action, reads = {}) {
   };
   const result = await action(load({
     'next/cache': { revalidatePath: path => revalidated.push(path) },
+    [lib + 'action-access']: { accessForSave: load => load },
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'interview-decision']: interviewDecision,
     [lib + 'step4-database']: { step4Client: value => value },

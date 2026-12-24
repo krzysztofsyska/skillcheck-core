@@ -110,6 +110,7 @@ SC-015l: dodanie etapu, zapis postępu etapu i ocena zachowania przy chwilowym b
 SC-015m: zmiana nazwy, kolejności i usunięcie etapu, przesunięcie kandydata, decyzja człowieka i autozapis notatki przy chwilowym błędzie odczytu mówią, że nic nie zapisano i można spróbować ponownie, zamiast „nie znaleziono” — ZROBIONE (issue #843, PR #880).
 SC-015o: po odmowie zapisu status etapu i wybrany etap kandydata zostają na wybranej pozycji — ZROBIONE (issue #859, PR #868).
 SC-015n: gdy przy dodaniu etapu, zapisie postępu etapu lub ocenie zachowania chwilowo nie da się sprawdzić dostępu, wpisana treść zostaje w formularzu i można spróbować ponownie, zamiast ekranu błędu — ZROBIONE (issue #850, PR #884).
+SC-015p: gdy logowanie wygasło, zmiana etapów i decyzja prowadzą do logowania zamiast pokazywać kod techniczny, a autozapis notatki mówi, że notatka nie jest zapisana i zostaje w formularzu — ZROBIONE (issue #881, PR #898).
 
 | Krok | Status | Dowód |
 |---|---|---|
