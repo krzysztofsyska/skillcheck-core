@@ -203,6 +203,7 @@ async function assign(harness, recruitment = recruitmentId) {
   const mod = load(ACTION, {
     'next/cache': { revalidatePath() {} },
     'next/navigation': { redirect() { throw new Error('redirect'); } },
+    '../../../../lib/action-access': load('lib/action-access.ts', {}),
     '../../../../lib/company-access': { companyAccess: async () => ({ client: harness.client, canEdit: harness.canEdit }) },
     '../../../../lib/candidate-fields': { parseCandidate() { throw new Error('unused'); } },
     '../../../../lib/screening-closed': screeningClosed,
