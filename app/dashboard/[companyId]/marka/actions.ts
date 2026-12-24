@@ -54,6 +54,14 @@ export async function saveBrandDraft(_state: BrandDraftState, form: FormData): P
   return back('draft_saved');
 }
 
+/** SC-020f: odmowa polityki Storage → limit; odrzucenie samego pliku (413/415) → plik; reszta (timeout, połączenie, 429, 5xx) → chwilowy błąd. */
+function storageRefusal(error: { message: string; status?: number; statusCode?: string }) {
+  const code = error.statusCode ?? '';
+  if (/row-level security|policy|403|unauthorized/i.test(`${error.message} ${code}`)) return 'asset_limit';
+  if ([413, 415].includes(Number(error.status)) || code === '413' || code === '415') return 'asset_invalid';
+  return 'asset_retry';
+}
+
 export async function uploadBrandAsset(form: FormData) {
   const { client, companyId, back } = await ownerContextOrBack(form);
   const kind = field(form, 'kind') as BrandAssetKind;
@@ -75,7 +83,7 @@ export async function uploadBrandAsset(form: FormData) {
   });
   // Właściciel jest już sprawdzony, więc odmowa polityki Storage oznacza w praktyce
   // limit 60 obiektów firmy w koszyku.
-  if (stored.error) back(/row-level security|policy|403|unauthorized/i.test(`${stored.error.message} ${(stored.error as { statusCode?: string }).statusCode ?? ''}`) ? 'asset_limit' : 'asset_invalid');
+  if (stored.error) back(storageRefusal(stored.error));
   const { error } = await client.rpc('brand_register_asset', {
     target_company: companyId, asset_kind: kind, object_path: path, asset_mime: checked.value.mime,
     asset_size: bytes.length, asset_sha256: createHash('sha256').update(bytes).digest('hex'),

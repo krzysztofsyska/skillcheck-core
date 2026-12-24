@@ -12,6 +12,8 @@ import { format } from 'node:util';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+// SC-020f (issue #905): prawdziwe klasy błędów Storage (transitywna zależność supabase-js, ta sama wersja co w aplikacji).
+import { StorageApiError, StorageUnknownError } from '@supabase/storage-js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const companyId = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -60,7 +62,8 @@ const rows = {
 };
 
 // `reads` nadpisuje wynik odczytu tabeli; `rpcError` to błąd zapisu w bazie.
-function setup({ reads = {}, user = { id: ownerId }, rpcError = null } = {}) {
+// `storageError` to błąd zapisu pliku w Storage (SC-020f).
+function setup({ reads = {}, user = { id: ownerId }, rpcError = null, storageError = null } = {}) {
   const writes = [], revalidated = [];
   const client = {
     auth: { getUser: async () => ({ data: { user } }) },
@@ -69,7 +72,7 @@ function setup({ reads = {}, user = { id: ownerId }, rpcError = null } = {}) {
         maybeSingle: async () => reads[table] ?? { data: rows[table], error: null } };
       return query;
     },
-    storage: { from: () => ({ upload: async () => { writes.push('storage.upload'); return { error: null }; } }) },
+    storage: { from: () => ({ upload: async () => { writes.push('storage.upload'); return { data: null, error: storageError }; } }) },
     async rpc(name) {
       if (name === 'brand_editor_state') return { data: { draft: null, versions: [], assets: [], events: [] }, error: null };
       writes.push(name);
@@ -156,4 +159,42 @@ test('strona marki pokazuje jedno zdanie, że nic nie zmieniono', async () => {
     params: Promise.resolve({ companyId }), searchParams: Promise.resolve({ status: 'access_retry' }) })));
   assert.ok(html.includes(`<p class="notice" role="status">${NOTICE}</p>`));
   assert.doesNotMatch(html, /Plik zapisany|Marka opublikowana|Przywrócono wcześniejszą|pozostaje w formularzu/);
+});
+
+// SC-020f (issue #905): błąd zapisu pliku w Storage. Odmowa polityki → limit, odrzucenie pliku → plik,
+// każdy inny błąd (timeout, połączenie, 429, 5xx, nieznany) → chwilowy błąd, bez wywołania brand_register_asset.
+const ASSET_RETRY = 'Plik nie został zapisany z powodu chwilowego błędu. Spróbuj ponownie.';
+const RLS = 'new row violates row-level security policy for table "objects"';
+const storageCases = [
+  ['timeout (504)', new StorageApiError(RAW, 504, '504'), 'asset_retry'],
+  ['błąd połączenia (bez statusu)', new StorageUnknownError(RAW, new TypeError('fetch failed')), 'asset_retry'],
+  ['limit zapytań (429)', new StorageApiError(RAW, 429, '429'), 'asset_retry'],
+  ['błąd serwera (500)', new StorageApiError(RAW, 500, '500'), 'asset_retry'],
+  ['błąd bramy (502)', new StorageApiError(RAW, 502, 'Bad Gateway'), 'asset_retry'],
+  ['odmowa polityki (403)', new StorageApiError(RAW, 403, '403'), 'asset_limit'],
+  ['odmowa polityki (tekst RLS)', new StorageApiError(RLS, 400, 'Unauthorized'), 'asset_limit'],
+  ['plik za duży (413)', new StorageApiError(RAW, 413, '413'), 'asset_invalid'],
+  ['plik za duży (HTTP 400, kod "413")', new StorageApiError(RAW, 400, '413'), 'asset_invalid'],
+  ['zły typ pliku (415)', new StorageApiError(RAW, 415, '415'), 'asset_invalid'],
+  ['zły typ pliku (HTTP 400, kod "415")', new StorageApiError(RAW, 400, '415'), 'asset_invalid'],
+];
+for (const [label, storageError, status] of storageCases)
+  test(`uploadBrandAsset SC-020f: ${label} → ${status}, bez zapisu rejestru`, async () => {
+    const run = await act('uploadBrandAsset', { storageError });
+    assert.equal(run.url, `${marka}?status=${status}`, String(run.thrown));
+    assert.deepEqual(run.writes, ['storage.upload']);
+  });
+
+test('uploadBrandAsset SC-020f: udany zapis w Storage nadal rejestruje plik', async () => {
+  const run = await act('uploadBrandAsset');
+  assert.equal(run.url, `${marka}?status=asset_saved`);
+  assert.deepEqual(run.writes, ['storage.upload', 'brand_register_asset']);
+});
+
+test('strona marki SC-020f pokazuje zdanie o chwilowym błędzie zapisu pliku', async () => {
+  const run = setup();
+  const html = await withEnvironment(run, 'true', async () => renderToStaticMarkup(await run.file('page.tsx').default({
+    params: Promise.resolve({ companyId }), searchParams: Promise.resolve({ status: 'asset_retry' }) })));
+  assert.ok(html.includes(`<p class="notice" role="status">${ASSET_RETRY}</p>`));
+  assert.doesNotMatch(html, new RegExp(RAW));
 });
