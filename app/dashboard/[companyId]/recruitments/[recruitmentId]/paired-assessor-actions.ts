@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/behavior-context';
 import { assessmentCenterPairAssignError, parseAssessmentCenterSheetForm } from '../../../../../lib/assessment-center-pair';
 import { AC_NOT_SHORTLISTED_TEXT, acNotShortlisted } from '../../../../../lib/assessment-center-session';
@@ -23,7 +24,10 @@ function path(route: Route) {
 
 export async function assignAssessmentCenterPair(route: Route, _previous: PairedAssessorActionState, form: FormData): Promise<PairedAssessorActionState> {
   if (!assessmentCenterPreviewEnabled()) return { error: 'Arkusze są niedostępne.' };
-  const { client, company, user, canEdit } = await loadBehaviorContext(route);
+  const access = await accessForSave(loadBehaviorContext(route));
+  // SC-016al (#851): ten formularz ma tylko listy wyboru, więc zdanie nie mówi o wpisanej treści.
+  if (!access) return { error: 'Nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, company, user, canEdit } = access;
   if (!canEdit || company.owner_id !== user.id || !uuid.test(route.definitionId)) return { error: 'Brak dostępu do przypisania asesorów.' };
   const first = form.get('first'), second = form.get('second');
   if (typeof first !== 'string' || typeof second !== 'string' || !uuid.test(first) || !uuid.test(second) || first === second) {
@@ -39,7 +43,9 @@ export async function assignAssessmentCenterPair(route: Route, _previous: Paired
 
 export async function submitAssessmentCenterSheet(route: Route, pairId: string, _previous: PairedAssessorActionState, form: FormData): Promise<PairedAssessorActionState> {
   if (!assessmentCenterPreviewEnabled()) return { error: 'Arkusze są niedostępne.' };
-  const { client, canEdit } = await loadBehaviorContext(route);
+  const access = await accessForSave(loadBehaviorContext(route));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit || !uuid.test(pairId) || !uuid.test(route.definitionId)) return { error: 'Brak dostępu do oceny.' };
   const refusal = await packageRefusal(client, route.companyId);
   if (refusal) return { error: refusal };

@@ -47,6 +47,7 @@ function setup({ find = { data: ids.session, error: null }, writeError = null } 
   const UP = '../../../../../../lib/';
   const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/assessment-center/actions.ts', {
     'next/cache': { revalidatePath: path => revalidated.push(path) },
+    [UP + 'action-access']: { accessForSave: load => load, accessReadFailed: 'unused' },
     [UP + 'exercise-context']: { exerciseContext: async () => ({ client, canEdit: true, company: { id: companyId, owner_id: ids.owner }, user: { id: ids.owner }, position: {} }) },
     [UP + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },
     [UP + 'assessment-center-package']: { loadAcPackageState: async () => 'active' },
