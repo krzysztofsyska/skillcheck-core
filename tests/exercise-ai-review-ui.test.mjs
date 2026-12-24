@@ -165,6 +165,7 @@ async function autoReleaseAction(options={},mode='auto') {
  const {calls,client}=switchClient(options.result??{data:mode==='auto',error:null}),revalidated=[];
  const mod=load(basePath+'exercise-ai-auto-release-action.ts',{
  'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>({client,canEdit:options.canEdit??true,editable:options.editable??true})},
  '../../../../../lib/exercise-ai-review':reviewHelpers,
  });

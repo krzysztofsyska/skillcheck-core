@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave } from '../../../../../lib/action-access';
 import { exerciseContext, exerciseUuid } from '../../../../../lib/exercise-context';
 import { ExerciseAiError } from '../../../../../lib/exercise-ai';
 import { generateExerciseDraft, type ExerciseGenerationResult, type GenerationReservation } from '../../../../../lib/exercise-ai-generation';
@@ -15,7 +16,10 @@ export async function generateExerciseProposal(companyId:string,recruitmentId:st
   if(process.env.EXERCISE_AI_ENABLED!=='true') return {error:'Propozycje AI są wyłączone.'};
   if(!exerciseUuid.test(requestKey) || form.getAll('confirm').length!==1 || form.get('confirm')!=='yes')
     return {error:'Potwierdź przekazanie profilu firmy i stanowiska do przygotowania propozycji.'};
-  const {client,canEdit,editable,position,base}=await exerciseContext(companyId,recruitmentId);
+  const access=await accessForSave(exerciseContext(companyId,recruitmentId));
+  // Bez terminalFailure: nic nie zostało zarezerwowane, więc ten sam klucz żądania jest nadal ważny.
+  if(!access) return {error:'Nie rozpoczęto przygotowania zadania z powodu chwilowego błędu. Spróbuj ponownie.'};
+  const {client,canEdit,editable,position,base}=access;
   if(!canEdit || !editable) return {error:'Nie można teraz przygotować zadania w tej rekrutacji.'};
   const company=await client.from('company_profiles').select('*').eq('company_id',companyId).maybeSingle();
   if(company.error) return {error:'Nie udało się wczytać profilu firmy.'};
