@@ -18,5 +18,7 @@ export const domainNotices = {
   deactivated: 'Domena wyłączona.',
   revoked: 'Domena odwołana. Ponowne użycie wymaga nowej weryfikacji.',
   failed: 'Nie udało się wykonać operacji. Spróbuj ponownie.',
+  // SC-020c: dostęp nie dał się sprawdzić, więc akcja nic nie zrobiła.
+  access_retry: 'Z powodu chwilowego błędu nic nie zmieniono — spróbuj ponownie.',
 } as const;
 export type DomainNotice = keyof typeof domainNotices;
