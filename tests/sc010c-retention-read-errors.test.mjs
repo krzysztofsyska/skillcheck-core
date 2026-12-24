@@ -12,6 +12,7 @@ import ts from 'typescript';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as helpers from '../lib/erasure-preview.ts';
+import * as polishDates from '../lib/polish-date-time.ts';
 
 const DIR = 'app/dashboard/[companyId]/candidates/[candidateId]/retention/';
 const LIB = '../../../../../../lib/';
@@ -41,7 +42,7 @@ function load(file, mocks) {
   const req = createRequire(absolute);
   mod.filename = absolute;
   mod.paths = Module._nodeModulePaths(root);
-  mod.require = id => (Object.hasOwn(mocks, id) ? mocks[id] : req(id));
+  mod.require = id => (id.endsWith('/lib/polish-date-time') ? polishDates : Object.hasOwn(mocks, id) ? mocks[id] : req(id));
   mod._compile(ts.transpileModule(readFileSync(absolute, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText, absolute);
