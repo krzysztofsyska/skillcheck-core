@@ -144,6 +144,7 @@ function billingAction(access) {
     'next/cache': { revalidatePath() {} },
     'next/navigation': { redirect },
     '../../../../lib/company-access': access,
+    '../../../../lib/action-access': { accessForSave: load => load },
     '../../../../lib/sc19-trial-auto-server': { activateFreeWithWhitelist: flow.activateFreeWithWhitelist, trialStore: flow.trialStore },
   }).activateSc19Free;
 }
