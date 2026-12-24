@@ -32,6 +32,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ com
   if (!company.data) return Response.json({ error: 'not_found' }, { status: 404, headers });
   if (company.data.owner_id !== user.id && membership.data?.role !== 'recruiter') return Response.json({ error: 'forbidden' }, { status: 403, headers });
   const status = await client.rpc('cv_bulk_batch_status', { target_batch: batchId });
+  // SC-005x (#841): cv_bulk_batch_status reports a missing batch or no access as PT404/42501. Any other error is a
+  // failed read: 503 lets the uploader retry instead of giving the file up as gone.
+  if (status.error && !['PT404', '42501'].includes(status.error.code)) return Response.json({ error: 'unavailable' }, { status: 503, headers });
   const batchRecruitment = (status.data as { batch?: { recruitment_id?: string } } | null)?.batch?.recruitment_id;
   const items = ((status.data as { items?: Item[] } | null)?.items ?? []);
   const item = items.find(i => i.id === itemId);
