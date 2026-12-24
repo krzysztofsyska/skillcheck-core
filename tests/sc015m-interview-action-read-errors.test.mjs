@@ -25,8 +25,8 @@ const RAW = 'synthetic raw database message';
 
 const file = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/interview-actions.ts', lib = '../../../../../lib/';
 
-function load(mocks) {
-  const absolute = fileURLToPath(new URL('../' + file, import.meta.url));
+function load(mocks, path = file) {
+  const absolute = fileURLToPath(new URL('../' + path, import.meta.url));
   const mod = new Module(absolute);
   const req = createRequire(absolute);
   mod.filename = absolute;
@@ -36,6 +36,8 @@ function load(mocks) {
   }).outputText, absolute);
   return mod.exports;
 }
+// SC-015q (#899): prawdziwe pomocnicze wyjątki (isLoginRedirect, sessionExpiredNote); stub zastępuje tylko accessForSave.
+const realAccess = load({ 'next/navigation': createRequire(import.meta.url)('next/navigation') }, 'lib/action-access.ts');
 
 const rows = {
   recruitments: { id: ids.recruitment },
@@ -67,7 +69,7 @@ async function run(action, reads = {}) {
   };
   const result = await action(load({
     'next/cache': { revalidatePath: path => revalidated.push(path) },
-    [lib + 'action-access']: { accessForSave: load => load },
+    [lib + 'action-access']: { ...realAccess, accessForSave: load => load },
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'interview-decision']: interviewDecision,
     [lib + 'step4-database']: { step4Client: value => value },

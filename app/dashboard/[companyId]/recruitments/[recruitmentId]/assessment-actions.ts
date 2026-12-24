@@ -1,6 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
+import { accessForSave, accessReadFailed, isLoginRedirect, sessionExpiredNote } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseAssessmentStage, parseAssessmentProgress } from '../../../../../lib/assessment-fields';
 import type { EditorState } from '../../../../../lib/position-fields';
@@ -32,7 +32,12 @@ export async function addAssessmentStage(companyId: string, recruitmentId: strin
 export async function saveAssessmentProgress(companyId: string, recruitmentId: string, applicationId: string, stageId: string,
   _state: AssessmentProgressState, form: FormData): Promise<AssessmentProgressState> {
   const expectedUpdatedAt = String(form.get('expectedUpdatedAt') ?? '') || null;
-  const access = await accessForSave(companyAccess(companyId));
+  // SC-015q (#899): bez sesji nie wolno przekierować, bo ekran logowania zastąpi wpisaną notatkę.
+  const access = await accessForSave(companyAccess(companyId)).catch(error => {
+    if (isLoginRedirect(error)) return 'login' as const;
+    throw error;
+  });
+  if (access === 'login') return { error: sessionExpiredNote };
   if (!access) return { error: accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };

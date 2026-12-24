@@ -111,6 +111,7 @@ SC-015m: zmiana nazwy, kolejności i usunięcie etapu, przesunięcie kandydata, 
 SC-015o: po odmowie zapisu status etapu i wybrany etap kandydata zostają na wybranej pozycji — ZROBIONE (issue #859, PR #868).
 SC-015n: gdy przy dodaniu etapu, zapisie postępu etapu lub ocenie zachowania chwilowo nie da się sprawdzić dostępu, wpisana treść zostaje w formularzu i można spróbować ponownie, zamiast ekranu błędu — ZROBIONE (issue #850, PR #884).
 SC-015p: gdy logowanie wygasło, zmiana etapów i decyzja prowadzą do logowania zamiast pokazywać kod techniczny, a autozapis notatki mówi, że notatka nie jest zapisana i zostaje w formularzu — ZROBIONE (issue #881, PR #898).
+SC-015q: gdy wygasło logowanie, zapis statusu etapu nie prowadzi do logowania; notatka i wybrany status zostają w formularzu, a komunikat mówi, że nic nie zapisano i żeby zalogować się w innej karcie — ZROBIONE (issue #899, PR #PRNUM).
 
 | Krok | Status | Dowód |
 |---|---|---|
