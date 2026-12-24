@@ -133,6 +133,10 @@ function supabaseStub(databaseUrl, objects, state) {
             limit = ` limit ${Math.min(Number(value) || 0, 1000)}`;
           } else if (IDENT.test(key) && value.startsWith('eq.')) {
             values.push(value.slice(3)); where.push(`"${key}"::text = $${values.length}`);
+          } else if (IDENT.test(key) && /^(neq|gt)\./.test(value)) {
+            // SC-005n: typed comparison by the real column type, as PostgREST does.
+            const [operator, ...rest] = value.split('.');
+            values.push(rest.join('.')); where.push(`"${key}" ${operator === 'gt' ? '>' : '<>'} $${values.length}`);
           } else throw Object.assign(new Error(`unsupported filter ${key}=${value}`), { status: 400 });
         }
         const sql = `select ${columns} from public."${table}"${where.length ? ' where ' + where.join(' and ') : ''}`;

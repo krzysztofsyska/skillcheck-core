@@ -140,6 +140,10 @@ function supabaseStub(databaseUrl, objects, state) {
           if (['select', 'order', 'limit', 'offset'].includes(key)) continue;
           if (IDENT.test(key) && value.startsWith('eq.')) {
             values.push(value.slice(3)); where.push(`"${key}"::text = $${values.length}`);
+          } else if (IDENT.test(key) && /^(neq|gt)\./.test(value)) {
+            // SC-005n: typed comparison by the real column type, as PostgREST does.
+            const [operator, ...rest] = value.split('.');
+            values.push(rest.join('.')); where.push(`"${key}" ${operator === 'gt' ? '>' : '<>'} $${values.length}`);
           } else if (IDENT.test(key) && /^in\.\(.*\)$/.test(value)) {
             const list = value.slice(4, -1).split(',').map(item => item.replace(/^"|"$/g, ''));
             if (!list.every(item => UUID.test(item))) throw Object.assign(new Error(`unsupported in-list ${key}`), { status: 400 });
