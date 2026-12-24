@@ -76,7 +76,13 @@ function fakeClient(tables, { positionError = false, rowLimit = Infinity } = {})
         : { data: rows.slice(0, rowLimit).map(row => (columns ? Object.fromEntries(columns.map(c => [c, row[c]])) : row)), error: null });
       const query = {
         select(list) { columns = list === '*' ? null : list.split(',').map(c => c.trim()); return query; },
-        order() { return query; },
+        order(column, options) {
+          const sign = options?.ascending === false ? -1 : 1;
+          rows.sort((a, b) => (a[column] === b[column] ? 0 : a[column] < b[column] ? -sign : sign));
+          return query;
+        },
+        limit(n) { rows = rows.slice(0, n); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { filters[column] = value; rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         async maybeSingle() { const { data, error } = result(); return { data: data?.[0] ?? null, error }; },
