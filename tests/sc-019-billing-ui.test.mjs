@@ -85,6 +85,7 @@ function query(result) {
   const builder = {
     select() { return builder; },
     eq() { return builder; },
+    neq() { return builder; },
     order() { return builder; },
     limit() { return builder; },
     maybeSingle: async () => result,

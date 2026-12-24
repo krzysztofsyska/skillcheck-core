@@ -44,7 +44,7 @@ function load(file, mocks) {
   return mod.exports;
 }
 
-// Atrapa klienta: filtry eq działają na wierszach fikcyjnych, select zwraca wszystkie kolumny.
+// Atrapa klienta: filtry działają na wierszach fikcyjnych, select zwraca wszystkie kolumny.
 function fakeClient(tables) {
   return {
     from(name) {
@@ -54,6 +54,8 @@ function fakeClient(tables) {
         order() { return query; },
         limit() { return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
+        neq(column, value) { rows = rows.filter(row => row[column] !== value); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         then(resolve, reject) { return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject); },
