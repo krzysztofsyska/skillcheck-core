@@ -47,14 +47,16 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
   const stages = await client.from('assessment_stages').select('*').eq('company_id',companyId).eq('recruitment_id',recruitmentId).order('sequence');
   if(stages.error) throw new Error('Nie udało się wczytać etapów.');
   const groups = await client.rpc('get_preselection_groups',{target_recruitment:recruitmentId});
+  // SC-005s (#807): funkcja dla braku grup zwraca '[]', więc błąd albo null to nieudany odczyt, a nie pusta lista.
+  const groupsFailed = !!groups.error || groups.data === null;
   // Same currency rule as the report: a group is current only for the analysis the ranking uses now.
   // If the ranking cannot be read, every group is shown as outdated (fail closed).
   // Every ranking page is read; any failed page marks every group outdated (fail closed).
-  const rankingById = groups.error ? null : await loadCurrentRanking(client, recruitmentId);
+  const rankingById = groupsFailed ? null : await loadCurrentRanking(client, recruitmentId);
   // Reuse the batch/report currency rule: PostgreSQL UUIDs are case-insensitive,
   // while the ranking map uses normalized keys. A missing link still means stale.
   const groupRows: GroupRow[] = (await withClosedNotice(client, companyId, recruitment, withGroupCurrency(
-    groups.error ? [] : (groups.data ?? []) as (Omit<GroupRow,'stale'|'unreviewed'> & {analysis_id?:unknown})[],
+    groupsFailed ? [] : groups.data as (Omit<GroupRow,'stale'|'unreviewed'> & {analysis_id?:unknown})[],
     rankingById,
   ))).map(({group_current: _current, group_state, ...row})=>({...row, stale: group_state === 'stale', unreviewed: group_state === 'unreviewed'}));
   // SC-005k (#776): status rekrutacji; nieznany status nie dostaje etykiety, zdania ani linku wgrywania CV.
@@ -69,7 +71,7 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
     <p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/diagnostyka`}>Mało CV? Diagnostyka rekrutacji i wskaźniki czasu</Link></p>
     {process.env.SC19_PACKAGES_ENABLED === 'true' && <p className="lead"><Link href={`/dashboard/${companyId}/billing?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Pakiet i pozostałe analizy CV</Link> · <Link href={`/dashboard/${companyId}/billing/checkout?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Kup kolejną PRESELEKCJĘ</Link></p>}{closedForCv && <p role="status">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>}{positionStatus === 'archived' && <p role="status">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>}{canEdit && usable && !positionStatus && <p role="status">Nie udało się wczytać stanowiska, więc nie można teraz dodawać CV. Odśwież stronę.</p>}<p>{uploadCv && <><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}><strong>Wgraj wiele CV</strong></Link>{' — '}</>}<Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}>paczki CV i postęp przetwarzania</Link></p>
     <h2 id="preselekcja">Wyniki preselekcji (grupy)</h2>
-    <PreselectionGroups companyId={companyId} recruitmentId={recruitmentId} rows={groupRows} canEdit={canEdit}/>
+    {groupsFailed ? <p role="alert">Nie udało się wczytać wyników preselekcji — odśwież stronę.</p> : <PreselectionGroups companyId={companyId} recruitmentId={recruitmentId} rows={groupRows} canEdit={canEdit}/>}
     <h2 id="candidates">Kandydaci w rekrutacji</h2>
     {candidates.length ? <ul>{candidates.map(({application:a,person:c})=><li key={a.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> — {applicationStatuses[a.status]} · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/screening`}>Preselekcja AI</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/interview`}>Pytania na rozmowę</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/assessments`}>Etapy oceny</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/report`}>Raport kandydata</Link></li>)}</ul> : <p>Brak przypisanych kandydatów.</p>}
     <p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/report`}>Raport preselekcji i eksport</Link></p>
