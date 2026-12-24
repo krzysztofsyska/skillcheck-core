@@ -59,7 +59,7 @@ const actions = {
 const forms = load(pageDir + 'forms.tsx', { './actions': {} });
 
 /**
- * Klient: filtry eq/in/is/gt, order('id'), limit; najwyżej `rowLimit` wierszy zgłoszeń i kandydatów w odpowiedzi;
+ * Klient: filtry eq/in/is/gt, order, limit; najwyżej `rowLimit` wierszy zgłoszeń i kandydatów w odpowiedzi;
  * lista dłuższa niż MAX_IDS = błąd. `fail` zwraca true dla zapytania, które ma się nie udać.
  */
 function fakeClient({ people, listed, finalists, role = 'owner', state = 'open', rowLimit = 1000, fail = () => false, foreign = [] }) {
@@ -78,17 +78,17 @@ function fakeClient({ people, listed, finalists, role = 'owner', state = 'open',
   const reads = [], audits = [];
   const query = table => {
     const read = { table, columns: '', filters: {} }, tests = [];
-    let ordered = false, limit = Infinity;
+    let order = null, limit = Infinity;
     const result = () => {
       reads.push(read);
       if ((read.filters.id?.length > MAX_IDS && Array.isArray(read.filters.id)) || fail(read)) return { data: null, error: { code: 'XX000', message: 'read failed' } };
       const rows = data[table].filter(row => tests.every(check => check(row)));
-      if (ordered) rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+      if (order) rows.sort((a, b) => (a[order] < b[order] ? -1 : 1));
       return { data: rows.slice(0, Math.min(limit, ['applications', 'candidates'].includes(table) ? rowLimit : Infinity)), error: null };
     };
     const builder = {
       select: columns => { read.columns = columns; return builder; },
-      order: column => { ordered = column === 'id'; return builder; },
+      order: column => { order = column; return builder; },
       limit: value => { limit = value; return builder; },
       gt: (column, value) => { tests.push(row => row[column] > value); return builder; },
       eq: (column, value) => { read.filters[column] = value; tests.push(row => row[column] === value); return builder; },

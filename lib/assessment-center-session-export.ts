@@ -269,7 +269,7 @@ export async function readAcSession(client: Client, recruitmentId: string):
  * Wiersze o podanych id: krótkie listy (adres zapytania), a o wiersze ucięte limitem API pyta ponownie.
  * `complete: false` = błąd odczytu albo brak wiersza.
  */
-async function rowsByIds<T extends { id: string }>(ids: string[], read: (ids: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+export async function rowsByIds<T extends { id: string }>(ids: string[], read: (ids: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>) {
   const rows: T[] = [];
   let complete = true;
   for (let offset = 0; offset < ids.length; offset += 50) {
