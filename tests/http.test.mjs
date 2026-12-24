@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { readFileSync } from 'node:fs';
+
+// SC-005ae: ekran firmy wraca po logowaniu; pozostałe strony prowadzą do zwykłego logowania.
+const loginFrom = path => path.startsWith('/dashboard/') ? `/login?next=${encodeURIComponent(path)}` : '/login';
 
 test('production app serves forms and rejects unauthenticated tenant routes', async (t) => {
   const reservation = createServer();
@@ -44,29 +48,48 @@ test('production app serves forms and rejects unauthenticated tenant routes', as
   for (const path of ['/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002/applications/00000000-0000-0000-0000-000000000003/assessments','/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002/applications/00000000-0000-0000-0000-000000000003/screening','/dashboard','/onboarding','/dashboard/00000000-0000-0000-0000-000000000001','/dashboard/00000000-0000-0000-0000-000000000001/positions/new','/dashboard/00000000-0000-0000-0000-000000000001/candidates','/dashboard/00000000-0000-0000-0000-000000000001/candidates/00000000-0000-0000-0000-000000000002/cv','/dashboard/00000000-0000-0000-0000-000000000001/candidates/00000000-0000-0000-0000-000000000002','/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002']) {
     const response=await fetch(base+path,{redirect:'manual'});
     assert.equal(response.status,307,path);
-    assert.equal(response.headers.get('location'),'/login');
+    assert.equal(response.headers.get('location'),loginFrom(path));
   }
   const lifecycle=await fetch(base+'/dashboard/00000000-0000-0000-0000-000000000001/retention',{redirect:'manual'});
   assert.equal(lifecycle.status,307);
-  assert.equal(lifecycle.headers.get('location'),'/login');
+  assert.equal(lifecycle.headers.get('location'),loginFrom(new URL(lifecycle.url).pathname));
   assert.match(lifecycle.headers.get('cache-control'),/no-store/);
   const retention=await fetch(base+'/dashboard/00000000-0000-0000-0000-000000000001/candidates/00000000-0000-0000-0000-000000000002/retention',{redirect:'manual'});
   assert.equal(retention.status,307);
-  assert.equal(retention.headers.get('location'),'/login');
+  assert.equal(retention.headers.get('location'),loginFrom(new URL(retention.url).pathname));
   assert.match(retention.headers.get('cache-control'),/no-store/);
   const guide=await fetch(base+'/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002/interview-guide',{redirect:'manual'});
   assert.equal(guide.status,307);
-  assert.equal(guide.headers.get('location'),'/login');
+  assert.equal(guide.headers.get('location'),loginFrom(new URL(guide.url).pathname));
   assert.match(guide.headers.get('cache-control'),/no-store/);
   for (const suffix of ['/behaviors', '/behaviors/responsibility/history', '/exercises', '/exercises/00000000-0000-0000-0000-000000000004']) {
     const response = await fetch(base+'/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002/applications/00000000-0000-0000-0000-000000000003'+suffix, {redirect:'manual'});
-    assert.equal(response.status,307); assert.equal(response.headers.get('location'),'/login');
+    assert.equal(response.status,307); assert.equal(response.headers.get('location'),loginFrom(new URL(response.url).pathname));
     assert.match(response.headers.get('cache-control'),/no-store/);
   }
   for (const suffix of ['/exercises', '/exercises/new', '/exercises/00000000-0000-0000-0000-000000000003']) {
     const response = await fetch(base+'/dashboard/00000000-0000-0000-0000-000000000001/recruitments/00000000-0000-0000-0000-000000000002'+suffix, {redirect:'manual'});
-    assert.equal(response.status,307); assert.equal(response.headers.get('location'),'/login');
+    assert.equal(response.status,307); assert.equal(response.headers.get('location'),loginFrom(new URL(response.url).pathname));
     assert.match(response.headers.get('cache-control'),/no-store/);
+  }
+  // SC-005ae: nagłówek przysłany przez przeglądarkę nie zmienia adresu powrotu, a strony publiczne działają jak dotąd.
+  const panel='/dashboard/00000000-0000-0000-0000-000000000001';
+  const forged={'x-skillcheck-return-path':panel+'/zgody'};
+  const forgedPage=await fetch(base+panel+'/candidates?page=2&status=x',{redirect:'manual',headers:forged});
+  assert.equal(forgedPage.headers.get('location'),loginFrom(panel+'/candidates?page=2'));
+  assert.equal((await fetch(base+'/dashboard',{redirect:'manual',headers:forged})).headers.get('location'),'/login');
+  assert.equal((await fetch(base+'/kalkulator',{headers:forged})).status,200);
+  // Adres bez technicznego parametru Next.js. Akcja formularza bez sesji: adres strony, z której wyszła; wysłana spod
+  // innego adresu (Next.js przekazuje ją dalej ze wzorcem trasy) daje zwykłe logowanie, także z podrobionym nagłówkiem.
+  const rsc=await fetch(base+panel+'/candidates?_rsc=abc12',{redirect:'manual'});
+  assert.equal(rsc.status,307); assert.equal(new URL(rsc.headers.get('location'),base).searchParams.get('next'),panel+'/candidates');
+  const actions=JSON.parse(readFileSync('.next/server/server-reference-manifest.json','utf8')).node;
+  const actionId=Object.keys(actions).find(id=>actions[id].exportedName==='addCandidate');
+  assert.ok(actionId,'candidate form action is in the build');
+  for (const [from,login] of [[panel+'/candidates?saved=1',loginFrom(panel+'/candidates')],[panel+'/zgody','/login'],['/kalkulator','/login'],['/','/login']]) {
+    const form=new FormData(); form.set('0',JSON.stringify([panel.split('/')[2],{},'$K1']));
+    const action=await fetch(base+from,{method:'POST',redirect:'manual',headers:{...forged,'Next-Action':actionId,Origin:base},body:form});
+    assert.equal(action.headers.get('x-action-redirect')?.split(';')[0],login,from);
   }
   const reset=await fetch(base+'/reset-password',{redirect:'manual'});
   assert.equal(reset.status,307);
