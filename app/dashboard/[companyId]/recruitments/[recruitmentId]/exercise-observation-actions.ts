@@ -3,10 +3,13 @@ import { revalidatePath } from 'next/cache';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/behavior-context';
 import { parseExerciseObservations } from '../../../../../lib/exercise-observation';
 import { behaviorSchemaMissing } from '../../../../../lib/behavior-assessment';
+import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
 import { exerciseUuid } from '../../../../../lib/exercise-context';
 export async function saveExerciseObservations(route: BehaviorRoute, definitionId: string, version: number,
   _previous: {error?: string; entryId?: string}, form: FormData): Promise<{error?: string; entryId?: string}> {
-  const {client,canEdit}=await loadBehaviorContext(route);
+  const access=await accessForSave(loadBehaviorContext(route));
+  if(!access) return {error:accessReadFailed};
+  const {client,canEdit}=access;
   if(!canEdit) return {error:'Masz dostęp tylko do odczytu.'};
   if(!exerciseUuid.test(definitionId)||!Number.isInteger(version)||version<0||version>=2147483647) return {error:'Nieprawidłowa wersja. Odśwież stronę.'};
   const rubric=await client.from('exercise_definition_entries').select('*').eq('company_id',route.companyId)

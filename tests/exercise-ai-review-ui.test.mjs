@@ -90,6 +90,7 @@ async function action(options={},form=new FormData(),ctx=context) {
  const a=access(options),revalidated=[];
  const mod=load(basePath+'exercise-ai-actions.ts',{
  'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>a.value},
  '../../../../../lib/exercise-ai-review':reviewHelpers,
  '../../../../../lib/exercise-definition':definitionHelpers,
@@ -133,6 +134,7 @@ test('C6 rejected proposal shows reason and history, offers a new correction but
 async function mutation(name,options={},form=new FormData(),ctx=context) {
  const a=access(options),revalidated=[];
  const mod=load(basePath+'exercise-ai-actions.ts',{'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>a.value},'../../../../../lib/exercise-ai-review':reviewHelpers,
  '../../../../../lib/exercise-definition':definitionHelpers,
  '../../../../../lib/method-binding':{bindMethodToDefinitions:async()=>{}},});
