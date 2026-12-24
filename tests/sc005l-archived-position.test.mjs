@@ -172,6 +172,7 @@ async function assign(pairs, { canEdit = true, positionError = false, id = recru
   const mod = load(ACTION, {
     ...linkMocks,
     'next/cache': { revalidatePath() {} },
+    '../../../../lib/action-access': load('lib/action-access.ts', {}),
     '../../../../lib/company-access': { companyAccess: async () => access(fake.client, canEdit) },
     '../../../../lib/candidate-fields': { parseCandidate() { throw new Error('unused'); } },
     '../../../../lib/screening-closed': screeningClosed,

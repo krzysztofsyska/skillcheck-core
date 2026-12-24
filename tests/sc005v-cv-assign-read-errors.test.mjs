@@ -75,7 +75,7 @@ function form(values) {
 function cvActions(run) {
   const lib = '../../../../../../lib/';
   return load('app/dashboard/[companyId]/candidates/[candidateId]/cv/actions.ts', {
-    ...run.next, [lib + 'company-access']: run.access, [lib + 'cv-text']: cvText,
+    ...run.next, [lib + 'action-access']: load('lib/action-access.ts', {}), [lib + 'company-access']: run.access, [lib + 'cv-text']: cvText,
   });
 }
 
@@ -96,7 +96,7 @@ async function review(reads = {}) {
 async function assign(reads = {}) {
   const run = setup(reads), lib = '../../../../lib/';
   const actions = load('app/dashboard/[companyId]/candidates/actions.ts', {
-    ...run.next, [lib + 'company-access']: run.access, [lib + 'candidate-fields']: candidateFields,
+    ...run.next, [lib + 'action-access']: load('lib/action-access.ts', {}), [lib + 'company-access']: run.access, [lib + 'candidate-fields']: candidateFields,
     [lib + 'screening-closed']: screeningClosed,
   });
   run.result = await actions.assignCandidate(ids.company, ids.candidate, {},
