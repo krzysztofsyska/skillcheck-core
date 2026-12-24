@@ -6,8 +6,9 @@ import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import * as preview from '../lib/erasure-preview.ts';
+import * as polishDates from '../lib/polish-date-time.ts';
 const {unstable_rethrow}=createRequire(import.meta.url)('next/navigation');
-function load(file,mocks={}){const path=new URL('../'+file,import.meta.url).pathname;const mod=new Module(path);mod.filename=path;mod.paths=Module._nodeModulePaths(new URL('../',import.meta.url).pathname);const require=createRequire(path);mod.require=id=>id in mocks?mocks[id]:require(id);mod._compile(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText,path);return mod.exports;}
+function load(file,mocks={}){const path=new URL('../'+file,import.meta.url).pathname;const mod=new Module(path);mod.filename=path;mod.paths=Module._nodeModulePaths(new URL('../',import.meta.url).pathname);const require=createRequire(path);mod.require=id=>id.endsWith('/lib/polish-date-time')?polishDates:id in mocks?mocks[id]:require(id);mod._compile(ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText,path);return mod.exports;}
 const helpers=load('lib/erasure-lifecycle.ts',{'./erasure-preview':preview});
 const dir='app/dashboard/[companyId]/retention/';
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
