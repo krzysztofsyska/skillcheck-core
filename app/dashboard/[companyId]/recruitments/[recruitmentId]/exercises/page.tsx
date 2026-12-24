@@ -12,7 +12,16 @@ export default async function Exercises({ params, searchParams }: {
   const { companyId, recruitmentId } = await params;
   const { client, base, canEdit, editable, recruitment, position } = await exerciseContext(companyId, recruitmentId);
   const generationEnabled=editable && process.env.EXERCISE_AI_ENABLED==='true';
-  const company=generationEnabled?await client.from('company_profiles').select('updated_at').eq('company_id',companyId).maybeSingle():null;
+  // Błąd albo wyjątek odczytu profilu firmy: sekcja AI zostaje i mówi, że danych nie udało się odczytać (SC-014o, #819).
+  let profileUnreadable=false;
+  let companyStamp:string|null=null;
+  if(generationEnabled){
+    try{
+      const company=await client.from('company_profiles').select('updated_at').eq('company_id',companyId).maybeSingle();
+      profileUnreadable=Boolean(company?.error);
+      companyStamp=company?.data?.updated_at??null;
+    }catch{profileUnreadable=true;}
+  }
   // Ten sam istniejący, tylko odczytowy RPC co w ExerciseAiAutoReleaseSection. Błąd, wyjątek albo odpowiedź
   // inna niż boolean = tryb nieznany (null): wtedy formularz AI nie jest pokazywany (SC-014m, #811).
   let autoRelease: boolean|null=null;
@@ -40,9 +49,9 @@ export default async function Exercises({ params, searchParams }: {
     {result.error ? <p role="status">Moduł zadań nie jest jeszcze dostępny w tym środowisku.</p> : <>
       {notice ? <p role="status">{notice}</p> : editable && <Link href={`${base}/new`}>Utwórz zadanie</Link>}
       {/* Przy nieznanym trybie szczegóły są otwarte, żeby komunikat był widoczny (SC-014m). */}
-      {generationEnabled && !company?.error && <details open={autoRelease===null}><summary>Przygotuj zadanie z pomocą AI</summary>
+      {generationEnabled && <details open={autoRelease===null||profileUnreadable}><summary>Przygotuj zadanie z pomocą AI</summary>
         <ExerciseGenerationForm companyId={companyId} recruitmentId={recruitmentId} requestKey={randomUUID()}
-          positionStamp={position.updated_at} companyStamp={company?.data?.updated_at??null} autoRelease={autoRelease}/>
+          positionStamp={position.updated_at} companyStamp={companyStamp} autoRelease={autoRelease} profileUnreadable={profileUnreadable}/>
       </details>}
       {canEdit && process.env.EXERCISE_AI_ENABLED==='true' && <p><Link href={`${base}/individual-questions`}>Pytania indywidualne z luk w CV (osobno od wspólnego wyniku)</Link></p>}
       {!rows.length && <p>Brak zadań na tej stronie.</p>}

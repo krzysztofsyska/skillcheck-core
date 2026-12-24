@@ -6,6 +6,8 @@ type Props = {
   companyId:string;recruitmentId:string;requestKey:string;positionStamp:string;companyStamp:string|null;
   /** Tryb „Automatycznie” (R1). Odczytany po stronie serwera, false = tryb ręczny, null = tryb nieznany (SC-014m). */
   autoRelease?:boolean|null;
+  /** Profil firmy nie dał się odczytać (błąd albo wyjątek). Formularza nie ma, wynik zostaje (SC-014o). */
+  profileUnreadable?:boolean;
 };
 export function ExerciseGenerationForm(props:Props) {
   const [requestKey,setRequestKey]=useState(props.requestKey);
@@ -14,9 +16,13 @@ export function ExerciseGenerationForm(props:Props) {
   return <GenerationAttempt {...props} key={requestKey} requestKey={requestKey}
     onNewAttempt={()=>setRequestKey(crypto.randomUUID())}/>;
 }
-function GenerationAttempt({companyId,recruitmentId,requestKey,positionStamp,companyStamp,autoRelease=false,onNewAttempt}:Props&{onNewAttempt:()=>void}) {
+function GenerationAttempt({companyId,recruitmentId,requestKey,positionStamp,companyStamp,autoRelease=false,profileUnreadable=false,onNewAttempt}:Props&{onNewAttempt:()=>void}) {
   const [state,action,pending]=useActionState(generateExerciseProposal.bind(null,companyId,recruitmentId,requestKey,positionStamp,companyStamp),{});
   const exercisesHref=`/dashboard/${companyId}/recruitments/${recruitmentId}/exercises`;
+  // SC-014o (#819): profilu firmy nie udało się odczytać = formularza nie ma; jeden komunikat, także gdy tryb też nie działa.
+  if(profileUnreadable) return state.exerciseId
+    ? <p role="status">Propozycja jest gotowa. <Link href={`${exercisesHref}/${state.exerciseId}`}>Zobacz zadanie</Link></p>
+    : <p role="alert">Nie udało się odczytać danych potrzebnych do przygotowania zadania AI. <a href={exercisesHref}>Spróbuj ponownie</a></p>;
   // SC-014m (#811): tryb nieznany = formularza nie ma. Nie obiecujemy zatwierdzenia ani automatycznego zatwierdzenia.
   // Wynik poprzedniej, udanej próby zostaje (strona jest odświeżana po generowaniu), bez zmiany treści linku.
   if(autoRelease===null) return state.exerciseId
