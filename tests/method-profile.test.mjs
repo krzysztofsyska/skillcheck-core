@@ -180,6 +180,7 @@ function loadAction(context) {
     'next/cache': { revalidatePath: target => context.revalidated.push(target) },
     'next/navigation': { redirect: target => { throw Object.assign(new Error('NEXT_REDIRECT'), { target }); } },
     '../../../../../../lib/company-access': { companyAccess: async companyId => { context.accessChecked.push(companyId); return context.access; } },
+    '../../../../../../lib/action-access': { accessForSave: load => load, accessReadFailed: 'unused' },
     '../../../../../../lib/method-profile': method,
   };
   const require = createRequire(path);
