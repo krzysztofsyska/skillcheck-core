@@ -42,7 +42,9 @@ const RECRUITMENT_REASON = 'Rekrutacja jest wstrzymana lub zamknięta.';
 const POSITION_REASON = 'Stanowisko jest zarchiwizowane.';
 const REASONS = [APPLICATION_REASON, RECRUITMENT_REASON, POSITION_REASON];
 const MODULE_OFF = 'Zapis i historia obserwacji nie są jeszcze dostępne w tym środowisku.';
-const PAIR_CLOSED = 'Proces jest zamknięty. Nie można oddać kolejnego arkusza.';
+const PAIR_CLOSED_OLD = 'Proces jest zamknięty';
+// SC-016ac (issue #791): sekcja arkuszy asesorów podaje ten sam powód i mówi, czego nie można zrobić w niej.
+const pairClosed = reason => `<section><h2>Niezależne arkusze asesorów</h2><p role="status">${reason} Nie można teraz oddać niezależnego arkusza.</p></section>`;
 const roles = ['editor', 'viewer'];
 
 const criteria = [{ competency: 'Planowanie', below: 'Nie', meets: 'Tak', above: 'Więcej' }];
@@ -130,6 +132,7 @@ async function pairedSheets(report, { application = 'hired', recruitment = 'open
   const mocks = {
     [PAIRED_UP + 'behavior-context']: { loadBehaviorContext: async () => context },
     [PAIRED_UP + 'behavior-assessment']: behavior,
+    [PAIRED_UP + 'screening-closed']: closed,
     [PAIRED_UP + 'assessment-center-pair']: acPair,
     [PAIRED_UP + 'assessment-center-preview']: acPreview,
     [PAIRED_UP + 'assessment-center-package']: { AC_PACKAGE_MISSING_TEXT: 'Brak pakietu testowy', loadAcPackageState: async () => 'active' },
@@ -258,15 +261,21 @@ const readyReport = { state: 'ready', definitionId: ids.definition, sheets: [
   sheet(ids.owner, WINTER, 'Dowód pierwszego asesora'), sheet(ids.recruiter, SUMMER, 'SEKRETNY-DOWOD-DRUGIEGO-ASESORA')] };
 const closedNotice = `<p>${APPLICATION_REASON} ${NEUTRAL}</p>`;
 
-test('paired: zamknięty proces, własny arkusz nieoddany: prawdziwy komunikat procesu obok jednego zdania o zamknięciu', async () => {
-  const paired = await pairedSheets({ state: 'pending', ownSubmitted: false });
-  const html = await render({ application: 'hired', definition: assessmentCenter, paired });
-  assert.equal(count(html, PAIR_CLOSED), 1, html);
-  assert.equal(count(html, 'Niezależna ocena'), 0, html);
-  assert.equal(count(html, FORM), 0, html);
-  assert.equal(count(html, closedNotice), 1, html);
-  expectNotice(html, { role: 'editor', application: 'hired', recruitment: 'open', position: 'active' });
-});
+for (const [change, reason] of [[{ application: 'hired' }, APPLICATION_REASON], [{ recruitment: 'paused' }, RECRUITMENT_REASON],
+  [{ position: 'archived' }, POSITION_REASON]]) {
+  test(`paired: ${Object.entries(change)[0].join(' ')}, własny arkusz nieoddany: ten sam powód w ocenie i w sekcji asesorów, po jednym razie`, async () => {
+    const statuses = { application: 'in_progress', recruitment: 'open', position: 'active', ...change };
+    const paired = await pairedSheets({ state: 'pending', ownSubmitted: false }, statuses);
+    const html = await render({ ...statuses, definition: assessmentCenter, paired });
+    assert.equal(count(html, pairClosed(reason)), 1, html);
+    assert.equal(count(html, PAIR_CLOSED_OLD), 0, html);
+    assert.equal(count(html, 'Niezależna ocena'), 0, html);
+    assert.equal(count(html, FORM), 0, html);
+    assert.equal(count(html, `<p>${reason} ${NEUTRAL}</p>`), 1, html);
+    // Poza sekcją asesorów strona spełnia tę samą regułę co bez niej: jeden powód i jedno neutralne zdanie.
+    expectNotice(html.replace(pairClosed(reason), ''), { role: 'editor', ...statuses });
+  });
+}
 
 test('paired: zamknięty proces, własny arkusz oddany, drugi czeka: komunikat o porównaniu, bez zdania o cudzym arkuszu', async () => {
   const paired = await pairedSheets({ state: 'pending', ownSubmitted: true });

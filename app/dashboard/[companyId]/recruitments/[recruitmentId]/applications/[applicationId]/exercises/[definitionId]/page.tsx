@@ -2,7 +2,7 @@ import Link from 'next/link';
 import {notFound} from 'next/navigation';
 import {loadBehaviorContext,type BehaviorRoute} from '../../../../../../../../../lib/behavior-context';
 import {behaviorEditingOpen,behaviorSchemaMissing,behaviorRatings,parseHistoryBefore} from '../../../../../../../../../lib/behavior-assessment';
-import {closedProcessReason} from '../../../../../../../../../lib/screening-closed';
+import {closedProcessReason,isKnownProcess} from '../../../../../../../../../lib/screening-closed';
 import {exerciseUuid} from '../../../../../../../../../lib/exercise-context';
 import {ExerciseObservationForm} from '../../../../exercise-observation-form';
 import {PairedAssessorSheets} from '../../../../paired-assessor-sheets';
@@ -36,7 +36,7 @@ export default async function Observations({params,searchParams}:{params:Promise
   }
   const changed=rubric.data.position_id!==position.id||rubric.data.position_updated_at!==position.updated_at;
   // SC-016ab (issue #772): nieznany status nie ma powodu i nie otwiera formularza (jak w behaviors, SC-015j).
-  const known=['new','in_progress','rejected','withdrawn','hired'].includes(application.status)&&['draft','open','paused','closed'].includes(recruitment.status)&&['draft','active','archived'].includes(position.status);
+  const known=isKnownProcess({application,recruitment,position});
   const open=known&&behaviorEditingOpen(application.status,recruitment.status,position.status);
   const closedReason=known?closedProcessReason({application,recruitment,position}):null;
   return <main className="workspace"><section><Link href={base}>← Wersje zadań</Link>

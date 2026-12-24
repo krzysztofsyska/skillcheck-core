@@ -31,3 +31,11 @@ export function closedProcessReason(context: ProcessStatuses): string | null {
   if (position.status === 'archived') return 'Stanowisko jest zarchiwizowane.';
   return null;
 }
+
+/** SC-016ac: czy wszystkie trzy statusy są znane (enumy w supabase/database.types.ts). Dla nieznanego
+ * closedProcessReason podałby fałszywy powód albo żaden, więc ekran pokazuje neutralne zdanie bez formularza. */
+export function isKnownProcess({ application, recruitment, position }: ProcessStatuses): boolean {
+  return ['new', 'in_progress', 'rejected', 'withdrawn', 'hired'].includes(application.status)
+    && ['draft', 'open', 'paused', 'closed'].includes(recruitment.status)
+    && ['draft', 'active', 'archived'].includes(position.status);
+}
