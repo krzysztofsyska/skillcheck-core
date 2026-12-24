@@ -66,6 +66,7 @@ function setup({ response = { data: answer, error: null }, entry = { data: { id:
   const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/competency-actions.ts', {
     'next/cache': { revalidatePath: path => revalidated.push(path) },
     [lib + 'behavior-context']: { loadBehaviorContext: async () => ({ client, canEdit: true }) },
+    [lib + 'action-access']: { accessForSave: load => load, accessReadFailed: 'test' },
     [lib + 'exercise-context']: { exerciseUuid },
     [lib + 'competency-staff']: staff,
     [lib + 'competency-test']: competencyTest,

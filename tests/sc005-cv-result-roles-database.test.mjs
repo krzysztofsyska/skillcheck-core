@@ -84,6 +84,7 @@ const mocks = {
   'next/navigation': {
     notFound: () => { throw new NotFound(); },
     redirect: to => { throw new Redirect(to); },
+    unstable_rethrow: error => { if (error instanceof Redirect || error instanceof NotFound) throw error; },
     useRouter: () => ({ refresh() {} }),
   },
   'next/cache': { revalidatePath: () => {} },
