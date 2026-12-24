@@ -561,7 +561,7 @@ test('AI disabled: bulk intake is refused before any slot is reserved', async ()
   assert.match(create, /!status\.error && verifyBulkRegistration\(created\.data, status\.data, recruitmentId, checked\)/,
     'file metadata and both RPC envelopes are checked before handing upload IDs to the browser');
   const page = readFileSync(new URL('page.tsx', dir), 'utf8');
-  assert.match(page, /blocked \? <p role="alert">\{blocked\}<\/p>\s*: <BulkUploader/, 'uploader hidden when AI is off');
+  assert.match(page, /blocked \? <p role="alert">\{blocked\}<\/p>\s*: available === null \? <p role="alert">[^<]*<\/p>\s*: <BulkUploader/, 'uploader hidden when AI is off');
 });
 
 test('bulk registration validates complete RPC output before uploading or closing held slots', async () => {
