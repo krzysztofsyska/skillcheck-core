@@ -197,7 +197,9 @@ test('SC-016t HTTP: candidate and no-session requests never get AC session data;
       for (const cookie of [undefined, candidateCookie]) {
         const { res, text, seen } = await call(path, { cookie });
         assert.ok(res.status >= 300 && res.status !== 200, `${path} ${cookie ? 'candidate' : 'anonymous'} -> ${res.status}`);
-        assert.doesNotMatch(text, AC_DATA); assert.doesNotMatch(res.headers.get('location') ?? '', /assessment-center/);
+        assert.doesNotMatch(text, AC_DATA);
+        // SC-005ae: strona prowadzi do logowania, które wraca na ten sam, już znany adres; nic więcej w nim nie ma.
+        assert.equal(res.headers.get('location'), path === acPage ? `/login?next=${encodeURIComponent(acPage)}` : null);
         assert.deepEqual(acCalls(seen), []);
       }
     }
