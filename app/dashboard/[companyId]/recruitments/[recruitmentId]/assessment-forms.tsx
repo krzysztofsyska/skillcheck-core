@@ -141,6 +141,9 @@ export function AssessmentForm({ companyId, recruitmentId, applicationId, stageI
           setUpdatedAt(result.updatedAt);
           if (latest.current === sent) setNoteState('Notatka zapisana.');
         }
+      } catch {
+        // A call that never returned a result, e.g. a lost connection, must not look like a save in progress.
+        setNoteState('Nie zapisano notatki.');
       } finally {
         saving.current = false;
         setAutosaving(false);
