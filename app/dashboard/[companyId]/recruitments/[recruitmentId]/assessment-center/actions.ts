@@ -1,6 +1,7 @@
 'use server';
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed } from '../../../../../../lib/action-access';
 import { exerciseContext } from '../../../../../../lib/exercise-context';
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../../lib/assessment-center-preview';
 import { loadAcPackageState } from '../../../../../../lib/assessment-center-package';
@@ -41,28 +42,31 @@ function failure(error: { code?: string; message?: string }): AcSessionActionSta
 
 type Failure = { error: string };
 type Base = Awaited<ReturnType<typeof exerciseContext>>;
-async function context(route: AcSessionRoute, ownerOnly: boolean): Promise<Failure | { base: Base }> {
+const saveFailed = 'Nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.';
+/** SC-016al (#851): `readFailed` = zdanie przy chwilowym błędzie odczytu; formularze z polem tekstowym podają accessReadFailed. */
+async function context(route: AcSessionRoute, ownerOnly: boolean, readFailed = saveFailed): Promise<Failure | { base: Base }> {
   if (!assessmentCenterPreviewEnabled()) return { error: 'Sesje Assessment Center są niedostępne.' };
-  const base = await exerciseContext(route.companyId, route.recruitmentId);
+  const base = await accessForSave(exerciseContext(route.companyId, route.recruitmentId));
+  if (!base) return { error: readFailed };
   if (!base.canEdit || (ownerOnly && base.company.owner_id !== base.user.id)) return { error: 'Brak dostępu do tej czynności.' };
   // SC-016f: production (live sales on) needs the paid package, checked after the access check.
   const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(base.client, route.companyId));
   if (!screen.allowed) return { error: paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT) };
   return { base };
 }
-async function sessionOf(route: AcSessionRoute, ownerOnly: boolean): Promise<Failure | { base: Base; sessionId: string }> {
-  const loaded = await context(route, ownerOnly);
+async function sessionOf(route: AcSessionRoute, ownerOnly: boolean, readFailed = saveFailed): Promise<Failure | { base: Base; sessionId: string }> {
+  const loaded = await context(route, ownerOnly, readFailed);
   if ('error' in loaded) return loaded;
   const found = await loaded.base.client.rpc('ac_session_find', { recruitment: route.recruitmentId });
   // SC-016ak (#830): błąd odczytu to nie brak sesji.
-  if (found.error) return { error: 'Nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (found.error) return { error: saveFailed };
   if (!found.data) return { error: 'Nie znaleziono sesji tej rekrutacji. Odśwież stronę.' };
   return { base: loaded.base, sessionId: found.data };
 }
 function done(route: AcSessionRoute): AcSessionActionState { revalidatePath(path(route)); return { saved: true }; }
 
 export async function createAcSession(route: AcSessionRoute, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await context(route, true);
+  const loaded = await context(route, true, accessReadFailed);
   if ('error' in loaded) return loaded;
   const competencies = field(form, 'competencies').split('\n').map(line => line.trim()).filter(Boolean);
   const result = await loaded.base.client.rpc('ac_session_create', { recruitment: route.recruitmentId, session_title: field(form, 'title'), competencies });
@@ -102,7 +106,7 @@ export async function createAcSessionFromTemplate(route: AcSessionRoute, _previo
 }
 
 export async function addAcSessionStage(route: AcSessionRoute, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+  const loaded = await sessionOf(route, true, accessReadFailed);
   if ('error' in loaded) return loaded;
   const kind = field(form, 'kind'), revision = field(form, 'revision');
   if (!acStageTypes.some(([key]) => key === kind) || !uuid.test(revision)) return { error: 'Wybierz rodzaj etapu i ćwiczenie Assessment Center.' };
@@ -153,7 +157,7 @@ export async function assignAcSessionPair(route: AcSessionRoute, stageId: string
 
 export async function recordAcSessionEntry(route: AcSessionRoute, applicationId: string, stageId: string | null, kind: EntryKind,
   _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, false);
+  const loaded = await sessionOf(route, false, accessReadFailed);
   if ('error' in loaded) return loaded;
   if (!uuid.test(applicationId) || (stageId !== null && !uuid.test(stageId))) return { error: 'Nieprawidłowy zapis.' };
   let entry: Record<string, string>;
@@ -172,7 +176,7 @@ export async function recordAcSessionEntry(route: AcSessionRoute, applicationId:
 
 /** The pair must be a submitted pair of THIS session; the criteria count comes from the session, not the form. */
 async function readyPair(route: AcSessionRoute, pairId: string): Promise<Failure | { client: Base['client']; criteria: number }> {
-  const loaded = await sessionOf(route, false);
+  const loaded = await sessionOf(route, false, accessReadFailed);
   if ('error' in loaded) return loaded;
   if (!uuid.test(pairId)) return { error: 'Nieprawidłowy arkusz.' };
   const read = await loaded.base.client.rpc('ac_session_read', { session: loaded.sessionId });

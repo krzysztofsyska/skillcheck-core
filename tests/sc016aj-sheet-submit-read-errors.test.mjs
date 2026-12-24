@@ -47,6 +47,7 @@ function load(file, mocks) {
 let context, calls, revalidated;
 const { submitAssessmentCenterSheet } = load(FILE, {
   'next/cache': { revalidatePath: path => revalidated.push(path) },
+  [UP + 'action-access']: { accessForSave: load => load, accessReadFailed: 'unused' },
   [UP + 'behavior-context']: { loadBehaviorContext: async () => context },
   [UP + 'assessment-center-pair']: acPairs,
   [UP + 'assessment-center-session']: acSession,

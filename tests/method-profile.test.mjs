@@ -590,6 +590,7 @@ test('AC session template binds the method version once, after the saved definit
     } };
     const actions = loadModule(`${recruitmentBase}assessment-center/actions.ts`, {
       'next/cache': { revalidatePath: () => {} },
+      [`${acLib}action-access`]: { accessForSave: load => load, accessReadFailed: 'unused' },
       [`${acLib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, company: { owner_id: 'u' }, user: { id: 'u' },
         position: { id: positionId, updated_at: stamp } }) },
       [`${acLib}assessment-center-preview`]: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },
