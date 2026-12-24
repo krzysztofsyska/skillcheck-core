@@ -3,12 +3,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { accessForSave, accessReadFailed } from '../../../../lib/action-access';
 import { companyAccess } from '../../../../lib/company-access';
 import {
   BRAND_ASSET_BUCKET, BRAND_ASSET_LIMITS, brandConfigFromForm, brandObjectPath, brandingEnabled, validateBrandAsset,
   type BrandAssetKind,
 } from '../../../../lib/brand-config';
 import { brandErrorStatus } from '../../../../lib/brand-server';
+import { messages } from './messages';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const field = (form: FormData, name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
@@ -27,15 +29,21 @@ async function ownerContext(form: FormData) {
   return { ...access, companyId, back };
 }
 
-export async function saveBrandDraft(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+export type BrandDraftState = { error?: string };
+
+/** Odmowa wraca jako tekst, żeby wpisane wartości zostały w formularzu; udany zapis przekierowuje. */
+export async function saveBrandDraft(_state: BrandDraftState, form: FormData): Promise<BrandDraftState> {
+  const context = await accessForSave(ownerContext(form));
+  if (!context) return { error: accessReadFailed };
+  const { client, companyId, back } = context;
   const parsed = brandConfigFromForm(form);
-  if (!parsed.ok) back('invalid', `&message=${encodeURIComponent(parsed.error)}`);
+  if (!parsed.ok) return { error: `${messages.invalid} ${parsed.error}` };
   const asset = (name: string) => { const v = field(form, name); return uuid.test(v) ? v : null; };
   const { error } = await client.rpc('brand_save_draft', {
-    target_company: companyId, draft_config: parsed.ok ? parsed.value : null, logo: asset('logo'), favicon: asset('favicon'),
+    target_company: companyId, draft_config: parsed.value, logo: asset('logo'), favicon: asset('favicon'),
   });
-  back(error ? brandErrorStatus(error.message) : 'draft_saved');
+  if (error) return { error: messages[brandErrorStatus(error.message)] };
+  return back('draft_saved');
 }
 
 export async function uploadBrandAsset(form: FormData) {
