@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed } from '../../../../../../../../lib/action-access';
 import { verifySnapshotQuotes } from '../../../../../../../../lib/screening-evidence';
 import { companyAccess } from '../../../../../../../../lib/company-access';
 import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
@@ -12,7 +13,9 @@ import { shortlistError } from '../../../../../../../../lib/screening-shortlist'
 const contextError = (error: unknown, temporary: string) => ({ error: error instanceof ScreeningNotFoundError ? 'Nie znaleziono zgłoszenia.' : temporary });
 
 export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: 'Nie rozpoczęto analizy z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, canEdit } = access;
   try {
     const state = await runScreeningCommand({ client, canEdit, route, enabled: screeningAiUserEnabled(), command: 'start', upgrade: form.get('upgrade') === 'evidence', idempotencyKey: String(form.get('requestId') ?? ''), dispatch: dispatchScreeningWorker });
     revalidatePath(screeningPath(route));
@@ -21,7 +24,9 @@ export async function startAnalysis(route: ScreeningRoute, _state: ScreeningForm
 }
 
 export async function retryAnalysis(route: ScreeningRoute, analysisId: string, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: 'Nie ponowiono analizy z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, canEdit } = access;
   try {
     const state = await runScreeningCommand({ client, canEdit, route, enabled: screeningAiUserEnabled(), command: 'retry', analysisId, idempotencyKey: String(form.get('requestId') ?? ''), dispatch: dispatchScreeningWorker });
     revalidatePath(screeningPath(route));
@@ -30,7 +35,9 @@ export async function retryAnalysis(route: ScreeningRoute, analysisId: string, _
 }
 
 export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isUuid(analysisId)) return { error: 'Nie znaleziono analizy.' };
   try { await loadScreeningContext(client, route); }
@@ -69,7 +76,9 @@ export async function reviewEvidenceRow(
   if (![route.companyId, route.recruitmentId, route.applicationId, analysisId, criterionId].every(isUuid)) {
     return { error: 'Nieprawidłowe odwołanie do wyniku.' };
   }
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Nie masz uprawnień do edycji.' };
   try { await loadScreeningContext(client, route); }
   catch (error) { return contextError(error, 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.'); }
@@ -139,7 +148,9 @@ const revalidateShortlist = (route: ScreeningRoute) => revalidatePath(`/dashboar
 
 /** SC-008a: a human selection based on exactly the analysis and review shown in the form. */
 export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   const analysisId = String(form.get('analysisId') ?? ''), reviewId = String(form.get('reviewId') ?? '');
   const policyVersion = String(form.get('policyVersion') ?? '');
@@ -161,7 +172,9 @@ export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFor
 }
 
 export async function removeFromShortlist(route: ScreeningRoute, entryId: string, _state: ScreeningFormState, _form: FormData): Promise<ScreeningFormState> {
-  const { client, canEdit } = await companyAccess(route.companyId);
+  const access = await accessForSave(companyAccess(route.companyId));
+  if (!access) return { error: 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isUuid(entryId)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
   try { await loadScreeningContext(client, route); }
