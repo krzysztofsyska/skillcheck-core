@@ -11,7 +11,9 @@ import { requirementFlags } from "../../../lib/requirement-flags";
 // i zgodność tekstu wymagania z aktualnym profilem stanowiska. Nie dotyka
 // public.positions, więc nie unieważnia żadnej analizy CV ani korekt rekrutera.
 export async function setRequirementFlag(companyId: string, positionId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const criterionId = String(form.get("criterionId") ?? "");
   const expectedText = String(form.get("expectedText") ?? "");
