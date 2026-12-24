@@ -225,11 +225,13 @@ test('competencyScreenAccess: checkFailed tylko przy nieudanym odczycie pakietu,
   for (const mode of ['preview', null]) assert.ok(!('checkFailed' in await competencyScreenAccess(mode, answered(failure('57014')), companyId)));
 });
 
-test('strona bez id próby: jak dotąd, także przy nieudanym odczycie listy', async () => {
+test('strona bez id próby: nieudany odczyt listy nie udaje oddanego testu ani jego braku (zdania: SC-014q)', async () => {
   for (const role of staffRoles) for (const code of [...FAILURES, 'PT404']) {
     const { html } = await render({ role, attempt: null, list: failure(code) });
-    assert.ok(html.includes('<h2>Oddane testy kompetencji</h2><p>Odczyt prób jest niedostępny.</p></section>'), `${role} ${code}`);
-    assert.ok(!html.includes('role="alert"') && !html.includes(RAW), role);
+    const lasting = ['42501', 'PGRST202', 'PT404'].includes(code);
+    assert.ok(html.includes(`<h2>Oddane testy kompetencji</h2>${lasting ? '<p>Odczyt prób jest niedostępny.</p>'
+      : `<p role="alert">Nie udało się wczytać oddanych testów. <a href="${base}/exercises">Spróbuj ponownie</a></p>`}</section>`), `${role} ${code}`);
+    assert.ok(!html.includes('Brak oddanych testów') && !html.includes(RAW), role);
   }
 });
 

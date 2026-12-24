@@ -122,7 +122,7 @@ test('osoba poza shortlistą tylko z odwołanym dostępem: bez mowy o odwołaniu
 });
 
 test('osoba poza shortlistą, gdy odczyt dostępów się nie powiódł: ani zdanie, ani link', async () => {
-  const html = await render({ accessResult: { data: null, error: { message: 'synthetic rpc error' } } });
+  const html = await render({ accessResult: { data: null, error: { code: 'PGRST202', message: 'synthetic rpc error' } } });
   assert.ok(!html.includes(NOT_ON_SHORTLIST));
   assert.ok(!html.includes(REVOKE));
   assert.ok(!html.includes(screeningLink));

@@ -13,6 +13,9 @@ import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/indi
 import {CandidateIndividualQuestions} from '../../../candidate-individual-questions';
 import {competencyScreenAccess,competencyScreensMode} from '../../../../../../../../lib/candidate-report-competency';
 import {polishDateTime} from '../../../../../../../../lib/polish-date-time';
+// SC-014q (#823): brak funkcji w bazie i odmowa (brak zgłoszenia, uprawnień albo pakietu) nie miną po ponowieniu.
+const lastingReadErrors=['PGRST202','42883','PT404','42501','PT402'];
+const temporaryReadError=(error?:{code?:string}|null)=>!!error&&!lastingReadErrors.includes(error.code??'');
 export default async function ExerciseChoices({params,searchParams}:{params:Promise<BehaviorRoute>;searchParams:Promise<{after?:string; attempt?:string}>}){
   const route=await params,{after,attempt}=await searchParams;
   const {client,candidate,canEdit,application,recruitment,position}=await loadBehaviorContext(route);
@@ -39,6 +42,10 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   const access=accessResult&&!accessResult.error?parseCompetencyAccess(accessResult.data):null;
   // SC-014i: w zakończonym procesie baza odmawia wydania i rotacji (private.competency_eligible).
   const closedReason=staffPreview&&access&&!access.cancelled?closedProcessReason({application,recruitment,position}):null;
+  const attemptsFailed=temporaryReadError(attempts?.error);
+  // Widok ?attempt= zostaje bez zmian (SC-014n).
+  const accessFailed=!attempt&&temporaryReadError(accessResult?.error);
+  const retry=(text:string)=><p role="alert">{text} <a href={`${base}/exercises${after?`?after=${after}`:''}`}>Spróbuj ponownie</a></p>;
   const submitted = Array.isArray(attempts?.data) ? attempts.data.flatMap(row =>
     row && typeof row === 'object' && !Array.isArray(row) && row.state === 'submitted' &&
     typeof row.id === 'string' && exerciseUuid.test(row.id) && typeof row.version === 'number'
@@ -73,7 +80,8 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   return <main className="workspace"><section><Link href={`${base}/assessments`}>← Etapy oceny</Link>
     <h1>Wykonanie zadań — {candidate.first_name} {candidate.last_name}</h1>
     {staffPreview && <section><h2>Oddane testy kompetencji</h2>
-      {attempts?.error ? <p>Odczyt prób jest niedostępny.</p> : submitted.length === 0 ?
+      {attemptsFailed ? retry(accessFailed ? 'Nie udało się wczytać oddanych testów ani dostępu do testu.' : 'Nie udało się wczytać oddanych testów.')
+        : attempts?.error ? <p>Odczyt prób jest niedostępny.</p> : submitted.length === 0 ?
         <p>Brak oddanych testów.</p> : <ol>{submitted.map(row=><li key={row.id}>
           <Link href={base+'/exercises?attempt='+row.id}>Odpowiedź kandydata · wersja zadania {row.version}</Link>
         </li>)}</ol>}
@@ -95,7 +103,8 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
     </section>}
     {packageRefusal && <p role="status">{packageRefusal}</p>}
     <p>Wybierz dokładną wersję zadania, które wykonano. Nowsza wersja kryteriów nie zmieni dawnych ocen. Brak danych nie oznacza niskiej oceny.</p>
-    {staffPreview&&accessResult?.error&&<p role="status">Zarządzanie dostępem jest niedostępne w tym środowisku.</p>}
+    {accessFailed&&!attemptsFailed&&retry('Nie udało się wczytać dostępu do testu, więc nie można nim teraz zarządzać.')}
+    {staffPreview&&accessResult?.error&&!accessFailed&&<p role="status">Zarządzanie dostępem jest niedostępne w tym środowisku.</p>}
     {staffPreview&&access?.cancelled&&<p role="status">Dostęp do testów został wycofany. Odpowiedzi i działania są niedostępne.</p>}
     {closedReason&&<p role="status">{`${closedReason} Nie można teraz wydać dostępu do testu ani zrotować linku.`}{access?.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'}</p>}
     {staffPreview&&access&&!access.cancelled&&!access.shortlisted&&!closedReason&&<p>Tej osoby nie ma na shortliście. Nowy link do testu możesz wydać dopiero po dodaniu jej do shortlisty.{access.access.some(competencyAccessRevocable)&&' Możesz odwołać wcześniej wydany dostęp.'} <Link href={`${base}/screening`}>Otwórz analizę i shortlistę tej osoby</Link></p>}
