@@ -7,26 +7,10 @@ import {
 import { brandAssetHref, loadPublishedBrand } from "../../../../lib/brand-server";
 import { BrandHeader, CandidatePanelPreview } from "../../../components/brand/brand-frame";
 import { SubmitButton } from "../../../components/submit-button";
-import { publishBrandDraft, rollbackBrand, saveBrandDraft, uploadBrandAsset } from "./actions";
+import { publishBrandDraft, rollbackBrand, uploadBrandAsset } from "./actions";
+import { BrandDraftForm } from "./draft-form";
+import { messages } from "./messages";
 import { BrandMessagePreviews } from "../../../components/brand/brand-message-preview";
-
-const messages: Record<string, string> = {
-  draft_saved: "Szkic zapisany. Sprawdź podgląd poniżej i opublikuj, gdy wszystko się zgadza.",
-  asset_saved: "Plik zapisany. Wybierz go w szkicu i zapisz szkic.",
-  published: "Marka opublikowana. Panel firmy wyświetla teraz tę wersję.",
-  rolled_back: "Przywrócono wcześniejszą wersję jako nową wersję opublikowaną.",
-  invalid: "Nie zapisano szkicu.",
-  contrast_insufficient: "Za słaby kontrast kolorów — popraw kolory.",
-  color_invalid: "Nieprawidłowy kolor — użyj zapisu #RRGGBB.",
-  config_invalid: "Nieprawidłowa konfiguracja.",
-  asset_invalid: "Nie przyjęto pliku.",
-  asset_limit: "Osiągnięto limit plików marki dla firmy (50 plików). Pliki marki są przechowywane na stałe jako historia; aby zwiększyć limit, skontaktuj się z obsługą.",
-  draft_changed: "Szkic zmienił się po wyświetleniu podglądu. Sprawdź podgląd jeszcze raz i opublikuj ponownie.",
-  version_unavailable: "Tej wersji nie można przywrócić.",
-  forbidden: "Markę może zmieniać tylko właściciel konta firmy.",
-  storage_unavailable: "Przechowywanie plików jest niedostępne w tym środowisku.",
-  failed: "Nie udało się zapisać zmian. Spróbuj ponownie.",
-};
 
 type Version = { id: string; status: string; version_no: number | null; config: unknown; logo_asset_id: string | null;
   favicon_asset_id: string | null; rolled_back_from: string | null; published_at: string | null; updated_at: string };
@@ -80,7 +64,7 @@ export default async function BrandPage({ params, searchParams }: {
     <p className="eyebrow">MARKA FIRMY</p><h1>Wygląd panelu w Twojej marce</h1>
     <p className="lead">Panel rekrutera i panel kandydata pokazują wyłącznie markę Twojej firmy. Informacje wymagane prawem
       (kto jest administratorem danych i kto jest operatorem platformy) zostają zawsze i nie da się ich zmienić.</p>
-    {notice && <p className="notice" role="status">{notice}</p>}
+    <BrandDraftForm companyId={companyId} notice={notice && <p className="notice" role="status">{notice}</p>} before={<>
     <p>{published ? `Opublikowana wersja: ${published.version_no} (${when(published.published_at)}).` : "Brak opublikowanej wersji — panel wygląda standardowo."}</p>
 
     <h2>1. Pliki</h2>
@@ -94,8 +78,7 @@ export default async function BrandPage({ params, searchParams }: {
     </form>
 
     <h2>2. Szkic</h2>
-    <form action={saveBrandDraft}>
-      <input type="hidden" name="companyId" value={companyId} />
+    </>}>
       <fieldset><legend>Marka</legend>
         <label>Nazwa marki<input name="brandName" required maxLength={80} defaultValue={config.brandName} /></label>
         <div className="field-grid">
@@ -119,8 +102,7 @@ export default async function BrandPage({ params, searchParams }: {
         <label>Nagłówek<input name="headline" required maxLength={120} defaultValue={config.candidatePanel.headline} /></label>
         <label>Wstęp (opcjonalnie)<textarea name="intro" maxLength={600} rows={3} defaultValue={config.candidatePanel.intro} /></label>
       </fieldset>
-      <div className="actions"><SubmitButton>Zapisz szkic</SubmitButton></div>
-    </form>
+    </BrandDraftForm>
 
     <h2>3. Podgląd szkicu</h2>
     {state.draft && draftConfig?.ok ? <>
