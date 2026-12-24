@@ -11,6 +11,9 @@ import { polishDateTime } from '../../../../../lib/polish-date-time';
 import { assignAssessmentCenterPair, submitAssessmentCenterSheet } from './paired-assessor-actions';
 import { PairedAssessorAssignmentForm, PairedAssessorForm } from './paired-assessor-form';
 
+// SC-016ai (issue #828): brak funkcji w bazie nie minie po ponowieniu.
+const missingFunction = (error: { code?: string }) => ['PGRST202', '42883'].includes(error.code ?? '');
+
 export async function PairedAssessorSheets({ route, definition }: {
   route: BehaviorRoute & { definitionId: string }; definition: ExerciseDefinition;
 }) {
@@ -27,8 +30,10 @@ export async function PairedAssessorSheets({ route, definition }: {
   const closedNotice = (blocked: string) => <section><h2>Niezależne arkusze asesorów</h2>
     <p role="status">{closedReason && `${closedReason} `}{blocked}</p>
   </section>;
+  // Jedno zdanie dla obu odczytów: nie zdradza, czy para istnieje ani co z drugim arkuszem.
+  const retry = () => <p role="alert">Nie udało się wczytać arkuszy asesorów. <a href={`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}/exercises/${route.definitionId}`}>Spróbuj ponownie</a></p>;
   const pair = await client.rpc('ac_find_pair', { application: route.applicationId, revision: route.definitionId });
-  if (pair.error) return <p>Arkusze dwóch asesorów są niedostępne w tym środowisku.</p>;
+  if (pair.error) return missingFunction(pair.error) ? <p>Arkusze dwóch asesorów są niedostępne w tym środowisku.</p> : retry();
   if (!pair.data) {
     if (company.owner_id !== user.id) return null;
     if (!processOpen) return closedNotice('Nie można teraz przypisać asesorów.');
@@ -48,7 +53,8 @@ export async function PairedAssessorSheets({ route, definition }: {
     </section>;
   }
   const result = await client.rpc('ac_read_pair', { pair_id: pair.data });
-  if (result.error) return <p>Nie udało się wczytać arkuszy.</p>;
+  if (result.error) return result.error.code === '42501' || missingFunction(result.error)
+    ? <p>Nie udało się wczytać arkuszy.</p> : retry();
   let report;
   try { report = parseAssessmentCenterPair(route.definitionId, definition, result.data); }
   catch { return <p>Nie udało się zweryfikować arkuszy dla tej wersji ćwiczenia.</p>; }
