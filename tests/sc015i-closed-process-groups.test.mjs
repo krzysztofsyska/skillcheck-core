@@ -57,6 +57,9 @@ function scenario({ applicationStatus = 'new', recruitmentStatus = 'open', posit
     data.get_screening_ranking.push({ ...base, ...outdated, application_id: id,
       ...(id === unreviewed && processOpen ? { eligibility_reason: 'no_human_review', analysis_id: analysisOf(id) } : {}) });
   }
+  // Każde zgłoszenie ma kandydata, jak w bazie (klucz obcy): strona rekrutacji zgłasza brakującego jako błąd odczytu.
+  data.applications.forEach((a, n) => { a.candidate_id = uuid(60 + n); });
+  data.candidates = data.applications.map(a => ({ id: a.candidate_id, company_id: company, first_name: 'Osoba', last_name: 'Z listy' }));
   if (!processOpen) Object.assign(base, outdated);
   const ids = Object.keys(NAMES);
   data.get_preselection_groups = ids.map(id => ({ application_id: id, candidate_id: uuid(60), candidate_name: NAMES[id], has_phone: true,
@@ -75,12 +78,14 @@ const SCALAR = new Set(['get_preselection_groups', 'cv_bulk_batch_status']);
 function clientFor(data, { cap = 1000, fail = null } = {}) {
   const reads = [];
   const query = (name, args) => {
-    const q = { name, args, columns: '*', eq: {}, in: {}, from: 0, to: Infinity, single: false };
+    const q = { name, args, columns: '*', eq: {}, in: {}, gt: {}, orders: [], from: 0, to: Infinity, single: false };
     const chain = {
       select(columns = '*') { q.columns = columns; return this; },
       eq(key, value) { q.eq[key] = value; return this; },
       in(key, values) { q.in[key] = values; return this; },
-      order() { return this; },
+      gt(key, value) { q.gt[key] = value; return this; },
+      order(key, options) { q.orders.push([key, options?.ascending === false ? -1 : 1]); return this; },
+      limit(n) { q.to = q.from + n - 1; return this; },
       range(from, to) { q.from = from; q.to = to; return this; },
       maybeSingle() { q.single = true; return this; },
       then(resolve, reject) {
@@ -89,7 +94,11 @@ function clientFor(data, { cap = 1000, fail = null } = {}) {
           if (fail && fail(q)) return { data: null, error: { code: 'XX000', message: 'SECRET' } };
           if (SCALAR.has(name)) return { data: structuredClone(data[name]), error: null };
           let rows = (data[name] ?? []).filter(row => Object.entries(q.eq).every(([k, v]) => row[k] === v)
-            && Object.entries(q.in).every(([k, v]) => v.includes(row[k])));
+            && Object.entries(q.in).every(([k, v]) => v.includes(row[k])) && Object.entries(q.gt).every(([k, v]) => row[k] > v));
+          rows.sort((a, b) => {
+            for (const [k, sign] of q.orders) if (a[k] !== b[k]) return a[k] < b[k] ? -sign : sign;
+            return 0;
+          });
           rows = rows.slice(q.from, Math.min(q.to + 1, q.from + cap));
           if (q.columns !== '*') rows = rows.map(row => Object.fromEntries(q.columns.split(',').map(key => [key, row[key]])));
           return { data: structuredClone(q.single ? rows[0] ?? null : rows), error: null };
