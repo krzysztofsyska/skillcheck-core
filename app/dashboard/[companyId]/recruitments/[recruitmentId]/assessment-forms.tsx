@@ -58,8 +58,16 @@ export function CandidateStageForm({ companyId, recruitmentId, applicationId, cu
   companyId: string; recruitmentId: string; applicationId: string; currentStageId: string | null;
   stages: { id: string; name: string }[];
 }) {
-  const [state, action] = useActionState(moveCandidateStage.bind(null, companyId, recruitmentId, applicationId), {});
-  return <form action={action}><Feedback state={state}/>
+  // React resets the select after every form action, including a refused one.
+  // Keep the chosen stage after a failed save; let the reset happen after a successful one.
+  const saved = useRef(false);
+  const move = moveCandidateStage.bind(null, companyId, recruitmentId, applicationId);
+  const [state, action] = useActionState(async (previous: EditorState, form: FormData) => {
+    const next = await move(previous, form);
+    saved.current = !next.error;
+    return next;
+  }, {});
+  return <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}><Feedback state={state}/>
     <label>Aktualny etap kandydata
       <select name="stageId" key={currentStageId ?? 'unassigned'} defaultValue={currentStageId ?? ''}>
         <option value="">Nieprzypisany</option>
@@ -181,7 +189,9 @@ export function AssessmentForm({ companyId, recruitmentId, applicationId, stageI
       setResync(count => count + 1);
     }
   }, {});
-  return <form action={action}><Feedback state={state}/>
+  // Every field here is controlled by React state, so the native reset that React runs after
+  // an action is never useful: it only moves the status select away from that state.
+  return <form action={action} onReset={event => event.preventDefault()}><Feedback state={state}/>
     <input type="hidden" name="expectedUpdatedAt" value={updatedAt ?? ''}/>
     <label>Status etapu<select name="status" value={status} onChange={e => setStatus(e.target.value)}>{assessmentStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     <label>Notatka / obserwacje z rozmowy<textarea name="notes" value={notes} onChange={e => { setNotes(e.target.value); setNoteState('Niezapisane zmiany…'); }} rows={6} maxLength={10000} required={status === 'completed' || status === 'skipped'}/></label>
