@@ -1,13 +1,16 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { accessForSave, accessReadFailed } from "../../../../lib/action-access";
 import { companyAccess } from "../../../../lib/company-access";
 import { parseCandidate } from "../../../../lib/candidate-fields";
 import type { EditorState } from "../../../../lib/position-fields";
 import { closedProcessReason, isUsableRecruitmentStatus } from "../../../../lib/screening-closed";
 
 export async function addCandidate(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   let input;
   try { input = parseCandidate(form); } catch (error) { return { error: error instanceof Error ? error.message : "Sprawdź dane." }; }
@@ -18,7 +21,9 @@ export async function addCandidate(companyId: string, _state: EditorState, form:
 }
 
 export async function assignCandidate(companyId: string, candidateId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const recruitmentId = String(form.get("recruitment_id") ?? "");
   const [candidate, recruitment] = await Promise.all([
