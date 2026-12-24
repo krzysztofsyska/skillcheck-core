@@ -18,7 +18,9 @@ export async function saveBehaviorAssessment(companyId: string, recruitmentId: s
   catch (error) { return { error: error instanceof Error ? error.message : 'Sprawdź ocenę.' }; }
   const application = await client.from('applications').select('id').eq('company_id', companyId)
     .eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle();
-  if (application.error || !application.data) return { error: 'Nie znaleziono zgłoszenia w tej rekrutacji.' };
+  // SC-015l (#836): identyfikatory są już sprawdzone wzorcem, więc każdy błąd odczytu jest chwilowy, a nie brakiem wiersza.
+  if (application.error) return { error: 'Nie zapisano oceny z powodu chwilowego błędu. Uzasadnienie pozostało w formularzu. Spróbuj ponownie.' };
+  if (!application.data) return { error: 'Nie znaleziono zgłoszenia w tej rekrutacji.' };
   // The RPC repeats authorization and locks parents, checks versions and derives
   // author, requirement and full snapshot from the database in one transaction.
   const result = await client.rpc('save_behavior_assessment', { target_application: applicationId, target_area: areaKey,

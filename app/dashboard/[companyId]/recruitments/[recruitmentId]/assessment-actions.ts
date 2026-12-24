@@ -6,6 +6,8 @@ import type { EditorState } from '../../../../../lib/position-fields';
 
 const path = (companyId: string, recruitmentId: string) => `/dashboard/${companyId}/recruitments/${recruitmentId}`;
 const conflict = 'Dane zmieniły się w innym oknie. Skopiuj notatkę, odśwież stronę i porównaj wersje.';
+// SC-015l (#836): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
+const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
 // The new row version lets the open form keep saving without a page refresh.
 export type AssessmentProgressState = EditorState & { updatedAt?: string };
 
@@ -13,6 +15,7 @@ export async function addAssessmentStage(companyId: string, recruitmentId: strin
   const { client, canEdit } = await companyAccess(companyId);
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   const recruitment = await client.from('recruitments').select('id').eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
+  if (temporary(recruitment.error)) return { error: 'Nie dodano etapu z powodu chwilowego błędu. Dane pozostały w formularzu. Spróbuj ponownie.' };
   if (recruitment.error || !recruitment.data) return { error: 'Nie znaleziono rekrutacji w tej firmie.' };
   let values;
   try { values = parseAssessmentStage(form); }
@@ -35,6 +38,7 @@ export async function saveAssessmentProgress(companyId: string, recruitmentId: s
     client.from('applications').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
     client.from('assessment_stages').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).maybeSingle(),
   ]);
+  if (temporary(application.error) || temporary(stage.error)) return { error: 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.' };
   if (application.error || stage.error || !application.data || !stage.data) return { error: 'Nie znaleziono zgłoszenia lub etapu w tej rekrutacji.' };
   const existing = await client.from('candidate_assessments').select('id,updated_at,status,completed_at')
     .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId).maybeSingle();
