@@ -25,6 +25,8 @@ export async function assignCandidate(companyId: string, candidateId: string, _s
     client.from("candidates").select("id").eq("company_id", companyId).eq("id", candidateId).maybeSingle(),
     client.from("recruitments").select("id, status, position_id").eq("company_id", companyId).eq("id", recruitmentId).maybeSingle(),
   ]);
+  // SC-005v (#835): chwilowy błąd odczytu to nie brak wiersza; 22P02 (np. nic nie wybrano) nie jest chwilowy.
+  if ([candidate.error, recruitment.error].some((error) => error && error.code !== "22P02")) return { error: "Nie przypisano kandydata z powodu chwilowego błędu. Spróbuj ponownie." };
   if (candidate.error || recruitment.error || !candidate.data || !recruitment.data) return { error: "Wybierz kandydata i rekrutację swojej firmy." };
   if (!isUsableRecruitmentStatus(recruitment.data.status)) return { error: "Rekrutacja jest wstrzymana lub zamknięta. Kandydat nie został przypisany." };
   // SC-005l (#780): ten sam powód, który potem blokuje analizę CV nowego zgłoszenia.

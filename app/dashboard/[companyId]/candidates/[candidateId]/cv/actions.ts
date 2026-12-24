@@ -11,6 +11,8 @@ export async function addCv(companyId: string, candidateId: string, _state: Edit
   const {client,canEdit} = await companyAccess(companyId);
   if (!canEdit) return {error:"Masz dostęp tylko do odczytu."};
   const {data:candidate,error} = await client.from('candidates').select('first_name,last_name').eq('company_id',companyId).eq('id',candidateId).maybeSingle();
+  // SC-005v (#835): chwilowy błąd odczytu to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
+  if (error && error.code !== '22P02') return {error:"Nie zapisano CV z powodu chwilowego błędu. Spróbuj ponownie."};
   if (error || !candidate) return {error:"Nie znaleziono kandydata w tej firmie."};
   let source_text;
   try { source_text = await readCvInput(form); }
@@ -40,6 +42,7 @@ export async function reviewCv(companyId: string, candidateId: string, documentI
   if (!canEdit) return {error:"Masz dostęp tylko do odczytu."};
   if(form.get('confirmed') !== 'on') return {error:"Najpierw sprawdź tekst i potwierdź usunięcie danych identyfikujących."};
   const {data,error} = await client.from('candidate_documents').select('id').eq('company_id',companyId).eq('candidate_id',candidateId).eq('id',documentId).maybeSingle();
+  if(error && error.code !== '22P02') return {error:"Nie zatwierdzono dokumentu z powodu chwilowego błędu. Spróbuj ponownie."};
   if(error || !data) return {error:"Nie znaleziono dokumentu."};
   const result = await client.rpc('review_candidate_document',{document_id:documentId,expected_version:version});
   if(result.error) return {error:failed};
