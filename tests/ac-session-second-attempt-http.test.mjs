@@ -98,6 +98,7 @@ async function startStub(t) {
     let rows = [...(data[name] ?? [])];
     for (const [key, value] of url.searchParams) {
       if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+      if (value.startsWith('gt.')) rows = rows.filter(row => String(row[key]) > value.slice(3));
       if (value === 'is.null') rows = rows.filter(row => row[key] === null);
     }
     res.end(JSON.stringify(req.headers.accept?.includes('application/vnd.pgrst.object+json') ? rows[0] ?? null : rows));

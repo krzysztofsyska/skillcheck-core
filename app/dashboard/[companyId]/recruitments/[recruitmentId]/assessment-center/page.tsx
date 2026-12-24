@@ -13,7 +13,7 @@ import {
 } from '../../../../../../lib/assessment-center-session';
 import {
   AC_NO_GAPS, AC_TEXT_WITHHELD, acAgreementText, acEvidenceGapText, acChangeLabel as changeLabel, acRatingLabel as ratingLabel, acSessionStatusLabel as statusLabel,
-  acAssessorLabels, loadAcAssessorNames, loadAcFinalistLabels, loadAcTeam, readAcSession,
+  acAssessorLabels, loadAcAssessorNames, loadAcFinalistLabels, loadAcTeam, readAcSession, rowsByIds,
 } from '../../../../../../lib/assessment-center-session-export';
 import {
   addAcSessionFinalist, addAcSessionStage, assignAcSessionPair, confirmAcReconciliation, createAcSession, createAcSessionFromTemplate,
@@ -52,6 +52,26 @@ async function sessionExercises(client: Client, companyId: string, recruitmentId
     after = data[data.length - 1].exercise_id;
   }
 }
+
+// SC-016af (#804): every application on the active shortlist, in the order of application_id (unique there). As above,
+// only an empty page is the end. null = some page could not be read, so nobody is called „nie jest już na shortliście”.
+async function sessionShortlist(client: Client, companyId: string, recruitmentId: string) {
+  const listed: string[] = [];
+  for (let after = ''; ;) {
+    let query = client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
+      .eq('recruitment_id', recruitmentId).is('removed_at', null);
+    if (after) query = query.gt('application_id', after);
+    const { data, error } = await query.order('application_id').limit(100);
+    if (error || !Array.isArray(data)) return null;
+    if (!data.length) return listed;
+    listed.push(...data.map(row => row.application_id));
+    after = data[data.length - 1].application_id;
+  }
+}
+// SC-016af: statuses in small batches; `complete: false` = some status is unknown, the ones read so far are kept.
+const sessionStatuses = (client: Client, companyId: string, recruitmentId: string, applicationIds: string[]) =>
+  rowsByIds(applicationIds, ids => client.from('applications').select('id,status').eq('company_id', companyId)
+    .eq('recruitment_id', recruitmentId).in('id', ids));
 
 export default async function AssessmentCenterSessionPage({ params }: { params: Promise<{ companyId: string; recruitmentId: string }> }) {
   if (!assessmentCenterPreviewEnabled()) notFound();
@@ -105,10 +125,8 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
 
   const finalistIds = new Set(session.finalists.map(finalist => finalist.applicationId));
   // SC-016ad (#795): the shortlist is read first, so names are read only for the people this screen shows.
-  const shortlist = status !== 'closed' ? await client.from('recruitment_shortlist_entries').select('application_id').eq('company_id', companyId)
-    .eq('recruitment_id', recruitmentId).is('removed_at', null) : null;
   // SC-016u: null = the shortlist could not be read; that is never shown as „nie jest już na shortliście”.
-  const listed = shortlist && !shortlist.error && Array.isArray(shortlist.data) ? shortlist.data.map(row => row.application_id) : null;
+  const listed = status !== 'closed' ? await sessionShortlist(client, companyId, recruitmentId) : null;
   const canAddFinalist = isOwner && editable && status !== 'closed' && session.finalists.length < AC_FINALIST_LIMIT;
   const notInSession = canAddFinalist ? (listed ?? []).filter(id => !finalistIds.has(id)) : [];
   const canAddStage = isOwner && editable && status === 'draft' && session.stages.length < AC_STAGE_LIMIT;
@@ -118,8 +136,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     loadAcTeam(client, companyId),
     loadAcAssessorNames(client, companyId, recruitmentId),
     isOwner && status === 'draft' ? loadAcPackageState(client, companyId) : null,
-    status !== 'closed' && finalistIds.size ? client.from('applications').select('id,status').eq('company_id', companyId)
-      .eq('recruitment_id', recruitmentId).in('id', Array.from(finalistIds)) : null,
+    status !== 'closed' ? sessionStatuses(client, companyId, recruitmentId, Array.from(finalistIds)) : null,
   ]);
   // ROADMAP R3: asesor jako „Ty”, nazwa z bazy (R3-AC-NAMES, gdy wolno ją zobaczyć), „Właściciel firmy”
   // albo „Członek zespołu N” — nigdy identyfikator konta.
@@ -127,14 +144,13 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
   if (!labels) return frame(<p role="alert">Nie udało się wczytać zgłoszeń.</p>);
   const { nameOf, namesComplete } = labels;
   // SC-016aa (#769): the database refuses to add a person whose application is finished, so they are named with
-  // the reason instead of being offered. A failed read is unknown: everyone stays on the list.
-  const candidateStatuses = notInSession.length ? await client.from('applications').select('id,status').eq('company_id', companyId)
-    .eq('recruitment_id', recruitmentId).in('id', notInSession) : null;
-  const notAddable = new Set((candidateStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
+  // the reason instead of being offered. A failed read is unknown: those people stay on the list.
+  const candidateStatuses = await sessionStatuses(client, companyId, recruitmentId, notInSession);
+  const notAddable = new Set(candidateStatuses.rows.filter(row => applicationFinished(row)).map(row => row.id));
   const available = notInSession.filter(id => !notAddable.has(id));
   const offShortlist = new Set(listed ? Array.from(finalistIds).filter(id => !listed.includes(id)) : []);
   // SC-016z: a failed read is unknown — it is said once and never shown as a finished application.
-  const finished = new Set((applicationStatuses?.data ?? []).filter(row => applicationFinished(row)).map(row => row.id));
+  const finished = new Set((applicationStatuses?.rows ?? []).filter(row => applicationFinished(row)).map(row => row.id));
   const offShortlistOpen = Array.from(offShortlist).filter(id => !finished.has(id));
   const usedRevisions = new Set(session.stages.map(stage => stage.definitionId));
   // SC-016ae: an exercise that cannot be parsed is said, unless it is plainly a competency test (never on this list).
@@ -181,7 +197,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     {!isOwner && editable && status !== 'closed' && <p>Finalistów dodaje właściciel firmy.</p>}
     {status !== 'closed' && !listed && <p role="alert">Nie udało się sprawdzić shortlisty. Odśwież stronę.</p>}
     {!namesComplete && <p role="alert">Nie udało się wczytać wszystkich nazwisk. Osoby bez nazwiska są podpisane „Finalista”. Odśwież stronę.</p>}
-    {(applicationStatuses?.error || candidateStatuses?.error) && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
+    {(applicationStatuses?.complete === false || !candidateStatuses.complete) && <p role="alert">Nie udało się sprawdzić statusu zgłoszeń. Odśwież stronę.</p>}
     {canAddFinalist && listed && (available.length
       ? <AcSessionForm action={addAcSessionFinalist.bind(null, route)} legend="Dodaj finalistę z shortlisty" button="Dodaj finalistę" saved="Dodano finalistę.">
         <label>Osoba<select name="application">{available.map(id => <option key={id} value={id}>{nameOf(id)}</option>)}</select></label>
