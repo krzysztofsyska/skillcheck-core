@@ -1,6 +1,6 @@
 // ROADMAP R2 SC-015p (issue #881): wygasłe logowanie i brak firmy przy zmianie etapów i decyzji człowieka idą dalej
 // jako przekierowanie i „nie znaleziono”, zamiast kodu „NEXT_REDIRECT” na formularzu. Autozapis notatki nie
-// przekierowuje, bo zabrałby niezapisany tekst: zwraca zdanie, co zrobić. Chwilowy błąd sprawdzenia dostępu mówi,
+// przekierowuje ani nie zgłasza „nie znaleziono”, bo działa w tle: zwraca zdanie, co zrobić. Chwilowy błąd sprawdzenia dostępu mówi,
 // że nic nie zapisano. Prawdziwe są akcje, companyAccess, accessForSave i wyjątki next/navigation; atrapy tylko dla
 // klienta bazy z sesją i next/cache. Dane syntetyczne.
 import test from 'node:test';
@@ -19,6 +19,8 @@ const TEMPORARY = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj pono
 const READ_ONLY = 'Masz dostęp tylko do odczytu.';
 const SESSION = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
   + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
+const NO_ACCESS = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapisana, ale zostaje w formularzu. '
+  + 'Skopiuj ją, zanim opuścisz stronę.';
 const lib = '../../../../../lib/';
 const navigation = createRequire(import.meta.url)('next/navigation');
 
@@ -120,8 +122,12 @@ for (const { name, call, write, saved = { saved: true } } of actions) {
     assert.match(String(run.thrown?.digest), /^NEXT_REDIRECT;.*\/login;/);
     untouched(run);
   });
-  test(`${name}: brak firmy to „nie znaleziono”`, async () => {
-    const run = await perform(call, { reads: { companies: { data: null, error: null } } });
+  const noCompany = { reads: { companies: { data: null, error: null } } };
+  if (name === NOTE) test(`${name}: brak dostępu do firmy mówi, że notatka nie jest zapisana`, async () => {
+    refused(await perform(call, noCompany), NO_ACCESS);
+  });
+  else test(`${name}: brak firmy to „nie znaleziono”`, async () => {
+    const run = await perform(call, noCompany);
     assert.match(String(run.thrown?.digest), /^NEXT_HTTP_ERROR_FALLBACK;404$/);
     untouched(run);
   });

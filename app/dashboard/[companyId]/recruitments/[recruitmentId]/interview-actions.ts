@@ -19,8 +19,9 @@ const temporary = (error: { code?: string } | null) => !!error && error.code !==
 const readFailed = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.';
 const noteSessionExpired = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
   + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
-const loginRedirect = (error: unknown) =>
-  String((error as { digest?: unknown } | null)?.digest).startsWith('NEXT_REDIRECT;');
+const noteNoAccess = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapisana, ale zostaje w formularzu. '
+  + 'Skopiuj ją, zanim opuścisz stronę.';
+const digest = (error: unknown) => String((error as { digest?: unknown } | null)?.digest);
 
 async function editor(companyId: string, recruitmentId: string) {
   const access = await accessForSave(companyAccess(companyId));
@@ -143,8 +144,10 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true, updatedAt: write.data.updated_at };
   } catch (error) {
-    // Autozapis działa w tle: przejście do logowania zabrałoby notatkę, której jeszcze nie zapisano.
-    if (loginRedirect(error)) return { error: noteSessionExpired };
+    // Autozapis działa w tle: przejście do logowania zabrałoby notatkę, której jeszcze nie zapisano,
+    // a notFound() odrzuciłoby wywołanie bez żadnego komunikatu na stronie.
+    if (digest(error).startsWith('NEXT_REDIRECT;')) return { error: noteSessionExpired };
+    if (digest(error) === 'NEXT_HTTP_ERROR_FALLBACK;404') return { error: noteNoAccess };
     return { error: errorMessage(error) };
   }
 }
