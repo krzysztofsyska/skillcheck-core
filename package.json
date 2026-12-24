@@ -40,7 +40,7 @@
     "test:stripe": "node --experimental-strip-types --test tests/sc19-stripe.test.mjs tests/sc19-stripe-live.test.mjs tests/sc19-stripe-invoice-review.test.mjs tests/sc016e-live-package-gates.test.mjs",
     "test:migration-pairs": "node --test tests/migration-rollback-pairs.test.mjs",
     "test:legal": "node --experimental-strip-types --test tests/legal.test.mjs tests/legal-docx-sync.test.mjs",
-    "test:marketing-consent": "node --experimental-strip-types --test tests/marketing-consent.test.mjs tests/sc19-trial-auto.test.mjs tests/sc19-daily-digest.test.mjs",
+    "test:marketing-consent": "node --experimental-strip-types --test tests/marketing-consent.test.mjs tests/sc19-trial-auto.test.mjs tests/sc019g-free-activation-read-errors.test.mjs tests/sc19-daily-digest.test.mjs",
     "test:auto-free-db": "node --experimental-strip-types --test --test-concurrency=1 tests/sc19-auto-trial-database.test.mjs",
     "test:buy-preselekcja": "node --experimental-strip-types --test tests/buy-preselekcja.test.mjs tests/buy-next-email-confirmation.test.mjs",
     "test:live-check": "node --test tests/live-check.test.mjs tests/live-membership.test.mjs tests/live-final-audit.test.mjs",

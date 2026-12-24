@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { accessForSave } from '../../../../lib/action-access';
 import { companyAccess } from '../../../../lib/company-access';
 import { activateFreeWithWhitelist, trialStore } from '../../../../lib/sc19-trial-auto-server';
 
@@ -11,7 +12,9 @@ export async function activateSc19Free(form: FormData) {
     redirect('/dashboard');
   }
   if (process.env.SC19_PACKAGES_ENABLED !== 'true') redirect('/dashboard');
-  const { client, company, user } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) redirect(`/dashboard/${companyId}/billing?status=retry`);
+  const { client, company, user } = access;
   if (user.id !== company.owner_id) redirect(`/dashboard/${companyId}/billing?status=forbidden`);
   const nip = String(form.get('nip') ?? '').trim();
   if (nip.length > 20) redirect(`/dashboard/${companyId}/billing?status=invalid`);
