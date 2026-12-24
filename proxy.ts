@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "./lib/supabase/database.types";
 import { getSupabaseEnv } from "./lib/supabase/env";
 import { homeAuthFallback } from "./lib/auth-url";
+import { setReturnPath } from "./lib/login-return.ts";
 import { TENANT_COMPANY_HEADER, TENANT_HOST_HEADER, decideTenant, hostOnlyCookieOptions } from "./lib/tenant-domains";
 
 const plainText: Record<number, string> = {
@@ -24,6 +25,8 @@ export async function proxy(request: NextRequest) {
   const forwarded = new Headers(request.headers);
   forwarded.delete(TENANT_COMPANY_HEADER);
   forwarded.delete(TENANT_HOST_HEADER);
+  // SC-005ae: adres powrotu po logowaniu, zawsze z adresu żądania, nigdy z nagłówka przeglądarki.
+  setReturnPath(forwarded, request.nextUrl);
   const decision = await decideTenant({
     host: request.headers.get("host"),
     forwardedHost: request.headers.get("x-forwarded-host"),
@@ -96,5 +99,8 @@ export const config = {
     { source: "/", has: [{ type: "query", key: "code" }] },
     { source: "/", has: [{ type: "query", key: "error" }] },
     { source: "/", has: [{ type: "query", key: "error_code" }] },
+    // SC-005ae: a browser that sends the return-path header itself (RETURN_PATH_HEADER) always goes through the
+    // proxy, which strips it, also on routes skipped above. Ordinary visits never carry it.
+    { source: "/:path*", has: [{ type: "header", key: "x-skillcheck-return-path" }] },
   ],
 };
