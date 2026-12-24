@@ -10,6 +10,8 @@ export type CompetencyActionState={error?:string;message?:string;link?:string;co
 // SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before) or production with live sales on.
 function mode(){return competencyScreensMode(process.env);}
 const path=(r:BehaviorRoute)=>`/dashboard/${r.companyId}/recruitments/${r.recruitmentId}/applications/${r.applicationId}/exercises`;
+// SC-014r (#831): chwilowy błąd odczytu (także bez kodu) to nie odmowa ani brak wiersza.
+const temporary=(error:{code?:string}|null)=>!!error&&!['PT404','42501','PT402','PGRST202','42883'].includes(error.code??'');
 type Access=Awaited<ReturnType<typeof loadBehaviorContext>>|{refusal:string}|null;
 async function access(r:BehaviorRoute):Promise<Access> {
  const current=mode();if(!current)return null;
@@ -37,6 +39,7 @@ async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',ta
    revalidatePath(path(route));return {confirmed:true,message:'Ta wersja ma już wydany dostęp. Sekret można zastąpić przez rotację.'};
   }
   const definition=await client.from('exercise_definition_entries').select('id,definition').eq('company_id',route.companyId).eq('recruitment_id',route.recruitmentId).eq('id',target).maybeSingle();
+  if(temporary(definition.error))return {error:'Nie wydano dostępu z powodu chwilowego błędu. Spróbuj ponownie.'};
   if(definition.error||definition.data?.definition.kind!=='competency_test')return {error:'Nie znaleziono wersji testu.'};
   const hours=Number(form.get('hours'));if(!Number.isInteger(hours)||hours<1||hours>168)return {error:'Termin rozpoczęcia: od 1 do 168 godzin.'};
   // The client cannot choose a company, actor, token or arbitrary target time.
@@ -68,8 +71,10 @@ export async function saveCompetencyReview(route:BehaviorRoute,attemptId:string,
  if('refusal' in context)return {error:context.refusal};
  if(!exerciseUuid.test(attemptId)||!Number.isSafeInteger(version)||version<0)return {error:'Odśwież wersję oceny.'};
  const {client}=context,response=await client.rpc('read_competency_test_response',{target:attemptId});
+ if(temporary(response.error))return {error:'Nie zapisano oceny z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.'};
  if(response.error||!response.data||typeof response.data!=='object'||Array.isArray(response.data)||typeof response.data.definitionId!=='string')return {error:'Odpowiedź jest niedostępna.'};
  const definition=await client.from('exercise_definition_entries').select('definition').eq('company_id',route.companyId).eq('recruitment_id',route.recruitmentId).eq('id',response.data.definitionId).maybeSingle();
+ if(temporary(definition.error))return {error:'Nie zapisano oceny z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.'};
  if(definition.error||!definition.data)return {error:'Wersja zadania jest niedostępna.'};
  try{
   const answer=staffWorkSample(response.data,route,attemptId);
