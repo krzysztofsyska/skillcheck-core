@@ -117,7 +117,7 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
     </>);
   }
 
-  if (read.state === 'error') return frame(<p role="alert">Nie udało się wczytać sesji.</p>);
+  if (read.state === 'error') return frame(<p role="alert">Nie udało się wczytać sesji. <a href={`${recruitmentPath}/assessment-center`}>Spróbuj ponownie</a></p>);
   if (read.state === 'invalid') return frame(<p role="alert">Nie udało się zweryfikować danych sesji. Raport nie jest wyświetlany.</p>);
   const { session } = read;
   const report = buildAssessmentCenterSessionReport(session);
