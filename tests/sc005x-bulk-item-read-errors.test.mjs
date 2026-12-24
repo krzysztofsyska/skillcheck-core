@@ -101,6 +101,10 @@ async function move(options, companyId = ids.companyId) {
   const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/bulk/actions.ts', {
     'next/cache': { revalidatePath: () => { db.calls.revalidated++; } },
     'lib/company-access': access,
+    // Atrapy notFound/redirect wyżej rzucają zwykłe Error, więc ta atrapa przepuszcza je dalej jak Next.js.
+    'lib/action-access': load('lib/action-access.ts', { 'next/navigation': {
+      unstable_rethrow: error => { if (['notFound', 'redirect'].includes(error.message)) throw error; },
+    } }),
     'lib/cv-bulk': bulk,
     'lib/cv-bulk-actions': bulkActions,
     'lib/cv-bulk-server': { pumpWithSession: db.pumpWithSession },

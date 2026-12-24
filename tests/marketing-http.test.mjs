@@ -8,6 +8,12 @@ function hrefs(html) {
   return [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
 }
 
+// Next puts a random build id and hashed asset names into the HTML; by chance they can contain digits such as
+// "299". Only these generated names are removed before looking for withdrawn prices, all other content stays.
+function withoutBuildNames(html, buildId = readFileSync('.next/BUILD_ID', 'utf8').trim()) {
+  return html.replaceAll(buildId, '').replace(/\/_next\/static\/[\w./~-]+/g, '');
+}
+
 async function startServer(t, extraEnv = {}) {
   const reservation = createServer();
   await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
@@ -44,6 +50,12 @@ async function startServer(t, extraEnv = {}) {
   assert.ok(ready, 'Next server started');
   return { base, logs: () => logs };
 }
+
+test('withdrawn prices are searched in the page content, not in generated build names', () => {
+  const generated = '<script src="/_next/static/chunks/0a299-x_1.js"></script><script>{"b":"cn299gV3"}</script>';
+  assert.equal(withoutBuildNames(generated, 'cn299gV3').includes('299'), false);
+  assert.ok(withoutBuildNames(`${generated}<p>299 zł</p><script>{"price":299}</script>`, 'cn299gV3').includes('<p>299 zł</p><script>{"price":299}'));
+});
 
 test('public offer and demo pages respond without an account', async (t) => {
   const server = await startServer(t);
@@ -93,7 +105,7 @@ test('public offer and demo pages respond without an account', async (t) => {
   assert.match(home, /Kup PRESELEKCJĘ/);
   // Withdrawn prices must not come back.
   for (const price of ['299', '369', '899', '1 799', '1799', '1845']) {
-    assert.equal(home.includes(price), false, `stale price ${price} removed from the home page`);
+    assert.equal(withoutBuildNames(home).includes(price), false, `stale price ${price} removed from the home page`);
   }
   assert.ok(home.includes('5 analiz CV'), 'approved FREE scope (owner 2026-11-02)');
   assert.ok(home.includes('60 analiz CV'), 'approved PRESELEKCJA scope (owner 2026-10-28)');
@@ -236,7 +248,7 @@ test('public offer and demo pages respond without an account', async (t) => {
     assert.equal(calculator.includes(hidden), false, `announced packages hidden in the calculator: ${hidden}`);
   }
   for (const price of ['299', '369', '899', '1799', '1 799', '1845']) {
-    assert.equal(calculator.includes(price), false, `stale price ${price} removed from the calculator`);
+    assert.equal(withoutBuildNames(calculator).includes(price), false, `stale price ${price} removed from the calculator`);
   }
   for (const voice of ['voicebot', 'Voicebot', 'rozmów AI', 'rozmowy AI', 'rozmów voicebota', 'Rozmowy voicebota', 'próbna rozmowa']) {
     assert.equal(calculator.includes(voice), false, `no voicebot copy in the calculator: ${voice}`);
