@@ -178,6 +178,7 @@ test('stale-tab review of superseded unchanged-input analysis never calls review
     'next/cache':{revalidatePath(){}},
     '../../../../../../../../lib/company-access':{companyAccess:async()=>({client,canEdit:true})},
     '../../../../../../../../lib/screening-dispatch':{},
+    '../../../../../../../../lib/action-access':loadUiModule('lib/action-access.ts',{}),
   });
   const f=form('approved');f.set('reviewVersion','1');
   const result=await actions.reviewAnalysis(route,oldId,{},f);
