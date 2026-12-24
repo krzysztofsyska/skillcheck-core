@@ -72,6 +72,7 @@ function setup(reads) {
   };
   const actions = file => load(dir + file, {
     'next/cache': { revalidatePath: path => revalidated.push(path) },
+    [lib + 'action-access']: load('lib/action-access.ts', {}),
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'assessment-fields']: assessmentFields,
     [lib + 'position-fields']: positionFields,
