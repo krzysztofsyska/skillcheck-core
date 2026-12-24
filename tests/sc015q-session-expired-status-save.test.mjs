@@ -32,14 +32,13 @@ const require = createRequire(import.meta.url);
 const navigation = require('next/navigation');
 const source = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
-// `transform` zmienia źródło pliku przed kompilacją; tu tylko ścieżka logowania z companyAccess.
-function load(file, mocks, transform = text => text) {
+function load(file, mocks) {
   const absolute = fileURLToPath(new URL('../' + file, import.meta.url));
   const mod = new Module(absolute);
   const req = createRequire(absolute);
   mod.filename = absolute;
   mod.require = name => (Object.hasOwn(mocks, name) ? mocks[name] : req(name));
-  mod._compile(ts.transpileModule(transform(source(file)), {
+  mod._compile(ts.transpileModule(source(file), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, absolute);
   return mod.exports;
@@ -77,16 +76,15 @@ async function perform(call, { reads = {}, user = { id: ids.user }, login = '/lo
     async rpc(name) { run.writes.push('rpc ' + name); return { data: null, error: null }; },
   };
   const next = { 'next/cache': { revalidatePath: path => run.revalidated.push(path) }, 'next/navigation': navigation };
-  const withLogin = text => {
-    if (login === '/login') return text;
-    const changed = text.replace('redirect("/login")', `redirect(${JSON.stringify(login)})`);
-    assert.notEqual(changed, text, 'companyAccess redirect not found');
-    return changed;
-  };
+  // companyAccess dostaje prawdziwy wyjątek przekierowania na badany adres logowania, niezależnie od tego, jak go buduje.
+  const access = { ...navigation, redirect: path => {
+    assert.match(path, /^\/login(\?|$)/, 'companyAccess leads to login');
+    navigation.redirect(login);
+  } };
   const actions = load(dir + 'assessment-actions.ts', {
     ...next,
     [lib + 'action-access']: load('lib/action-access.ts', next),
-    [lib + 'company-access']: load('lib/company-access.ts', { ...next, './supabase/server': { createClient: async () => client } }, withLogin),
+    [lib + 'company-access']: load('lib/company-access.ts', { ...next, 'next/navigation': access, './supabase/server': { createClient: async () => client } }),
     [lib + 'assessment-fields']: assessmentFields,
   });
   const log = console.error;
