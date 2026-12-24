@@ -1,14 +1,16 @@
 'use server';
 import {companyAccess} from '../../../../lib/company-access';
-import {requestKey,revision} from '../../../../lib/erasure-preview';
+import {companyReadFailed,requestKey,revision} from '../../../../lib/erasure-preview';
 import {parseStatus,cancellationMessage,parseTicket,uuid,lifecycleFailure,type LifecycleState} from '../../../../lib/erasure-lifecycle';
 async function owner(companyId:string){const a=await companyAccess(companyId);if(a.company.owner_id!==a.user.id)throw Error('OWNER_ONLY');return a.client;}
+const ticketTemporary='Nie przygotowano żądania z powodu chwilowego błędu. Nic nie usunięto. Spróbuj ponownie.';
 export async function issueErasureTicket(companyId:string,candidateId:string,_state:LifecycleState,form:FormData):Promise<LifecycleState>{
- let client;try{client=await owner(companyId);uuid(candidateId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await owner(companyId);uuid(candidateId)}catch(e){return {error:companyReadFailed(e,companyId)?ticketTemporary:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
  const scope=String(form.get('scope_kind'));if(scope!=='candidate_record'&&scope!=='confirmed_subject')return {error:'Wybierz zakres żądania.'};
  // Bind the route tenant before minting an authorization preview. Later actions operate on DB-owned requests.
  const candidate=await client.from('candidates').select('id').eq('company_id',companyId).eq('id',candidateId).maybeSingle();
- if(candidate.error||!candidate.data)return {error:'Rekord jest niedostępny. Sprawdź listę żądań.'};
+ if(candidate.error&&candidate.error.code!=='22P02')return {error:ticketTemporary};
+ if(!candidate.data)return {error:'Rekord jest niedostępny. Sprawdź listę żądań.'};
  let resolutionId:string|undefined;
  if(scope==='confirmed_subject'){
   const r=await client.rpc('get_erasure_subject_resolution',{target_candidate:candidateId});
