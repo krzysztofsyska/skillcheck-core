@@ -57,9 +57,20 @@ function fakeClient(tables, { recruitmentError = false } = {}) {
   return {
     from(table) {
       let rows = [...(tables[table] ?? [])];
+      const orders = [];
       const query = {
         select() { return query; },
-        order() { return query; },
+        order(column, options) {
+          orders.push([column, options?.ascending === false ? -1 : 1]);
+          rows.sort((a, b) => {
+            for (const [key, sign] of orders) if (a[key] !== b[key]) return a[key] < b[key] ? -sign : sign;
+            return 0;
+          });
+          return query;
+        },
+        limit(n) { rows = rows.slice(0, n); return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
