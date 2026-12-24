@@ -33,11 +33,14 @@ export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, 
   try { await loadScreeningContext(client, route); }
   catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
   const analysis = await client.from('screening_analysis_versions').select('id,execution_status,input_cv_text_snapshot,stale_at').eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
-  if (analysis.error || !analysis.data || analysis.data.execution_status !== 'completed') return { error: 'Przegląd jest dostępny tylko dla ukończonej analizy.' };
+  // SC-005u (#834): błąd odczytu to nie brak ani zastąpienie wiersza.
+  if (analysis.error) return { error: 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!analysis.data || analysis.data.execution_status !== 'completed') return { error: 'Przegląd jest dostępny tylko dla ukończonej analizy.' };
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  if (latest.error || latest.data?.id !== analysisId) return { error: 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.' };
+  if (latest.error) return { error: 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (latest.data?.id !== analysisId) return { error: 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.' };
   const criteria = await client.from('screening_criterion_results').select('*').eq('company_id', route.companyId).eq('analysis_id', analysisId).order('criterion_order');
   if (criteria.error) return { error: 'Nie udało się wczytać kryteriów.' };
   const versionText = String(form.get('reviewVersion') ?? '');
@@ -70,12 +73,14 @@ export async function reviewEvidenceRow(
     .select('id,company_id,candidate_document_id,input_cv_text_snapshot,execution_status')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId)
     .eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
-  if (analysis.error || !analysis.data || analysis.data.execution_status !== 'completed') {
+  if (analysis.error) return { error: 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!analysis.data || analysis.data.execution_status !== 'completed') {
     return { error: 'Wynik nie jest gotowy.' };
   }
   const row = await client.from('screening_criterion_results').select('*')
     .eq('company_id', route.companyId).eq('analysis_id', analysisId).eq('id', criterionId).maybeSingle();
-  if (row.error || !row.data || row.data.verdict === null) return { error: 'Nie znaleziono wiersza macierzy.' };
+  if (row.error) return { error: 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!row.data || row.data.verdict === null) return { error: 'Nie znaleziono wiersza macierzy.' };
   const current = row.data;
   const suppliedTimestamp = String(form.get('updatedAt') ?? '');
   if (suppliedTimestamp !== (current.updated_at ?? '')) return { error: 'Wiersz zmieniono. Odśwież stronę.' };
@@ -141,7 +146,8 @@ export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFor
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  if (latest.error || latest.data?.id !== analysisId) return { error: shortlistError('PT409', 'add') };
+  if (latest.error) return { error: 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (latest.data?.id !== analysisId) return { error: shortlistError('PT409', 'add') };
   // Always 'manual': this screen shows no ranking or system suggestion the choice could come from.
   // The RPC rechecks write access, freshness, the approved review and all expected IDs under lock.
   const result = await client.rpc('add_recruitment_shortlist_entry', { target_application: route.applicationId, entry_source: 'manual', expected_analysis_id: analysisId, expected_review_id: reviewId, expected_policy_version: policyVersion });
@@ -159,7 +165,8 @@ export async function removeFromShortlist(route: ScreeningRoute, entryId: string
   // The RPC authorizes by the entry's company only; bind the entry to this application first.
   const entry = await client.from('recruitment_shortlist_entries').select('id,removed_at')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', entryId).maybeSingle();
-  if (entry.error || !entry.data || entry.data.removed_at !== null) return { error: shortlistError('PT409', 'remove') };
+  if (entry.error) return { error: 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!entry.data || entry.data.removed_at !== null) return { error: shortlistError('PT409', 'remove') };
   const result = await client.rpc('remove_recruitment_shortlist_entry', { target_entry: entryId });
   if (result.error) return { error: shortlistError(result.error.code, 'remove') };
   revalidateShortlist(route);
