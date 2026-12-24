@@ -54,7 +54,9 @@ async function sessionOf(route: AcSessionRoute, ownerOnly: boolean): Promise<Fai
   const loaded = await context(route, ownerOnly);
   if ('error' in loaded) return loaded;
   const found = await loaded.base.client.rpc('ac_session_find', { recruitment: route.recruitmentId });
-  if (found.error || !found.data) return { error: 'Nie znaleziono sesji tej rekrutacji. Odśwież stronę.' };
+  // SC-016ak (#830): błąd odczytu to nie brak sesji.
+  if (found.error) return { error: 'Nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!found.data) return { error: 'Nie znaleziono sesji tej rekrutacji. Odśwież stronę.' };
   return { base: loaded.base, sessionId: found.data };
 }
 function done(route: AcSessionRoute): AcSessionActionState { revalidatePath(path(route)); return { saved: true }; }
