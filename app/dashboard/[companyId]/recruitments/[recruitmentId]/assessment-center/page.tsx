@@ -257,7 +257,10 @@ export default async function AssessmentCenterSessionPage({ params }: { params: 
           const entry = (kind: Parameters<typeof recordAcSessionEntry>[3]) => recordAcSessionEntry.bind(null, route, finalist.applicationId, stage.id, kind);
           return <section key={stage.id}><h5>{stage.title}</h5>
             {pair.state === 'unassigned' && <p>Asesorzy: {AC_NO_DATA} — nie przypisano.</p>}
-            {pair.state === 'unassigned' && isOwner && finalistOpen && (assessors.length >= 2
+            {/* SC-016ag (#815): nieudany odczyt zespołu to nie brak asesorów, więc mówimy o odczycie. */}
+            {pair.state === 'unassigned' && isOwner && finalistOpen && (!team
+              ? <p role="alert">Nie udało się wczytać listy asesorów. <a href={`${recruitmentPath}/assessment-center`}>Spróbuj ponownie</a></p>
+              : assessors.length >= 2
               ? <AcSessionForm action={assignAcSessionPair.bind(null, route, stage.id, finalist.applicationId)} legend="Przypisz dwóch niezależnych asesorów" button="Przypisz asesorów" saved="Przypisano asesorów.">
                 {(['first', 'second'] as const).map((name, index) => <label key={name}>Asesor {index + 1}
                   <select name={name} defaultValue={assessors[index]}>{assessors.map(id => <option key={id} value={id}>{who(id)}</option>)}</select></label>)}
