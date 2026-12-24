@@ -3,10 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { verifySnapshotQuotes } from '../../../../../../../../lib/screening-evidence';
 import { companyAccess } from '../../../../../../../../lib/company-access';
-import { loadScreeningContext, runScreeningCommand } from '../../../../../../../../lib/screening-flow';
+import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
 import { evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { shortlistError } from '../../../../../../../../lib/screening-shortlist';
+
+// SC-005y (#842): brak zgłoszenia oznacza tylko ScreeningNotFoundError; inny błąd to nieudany odczyt.
+const contextError = (error: unknown, temporary: string) => ({ error: error instanceof ScreeningNotFoundError ? 'Nie znaleziono zgłoszenia.' : temporary });
 
 export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const { client, canEdit } = await companyAccess(route.companyId);
@@ -31,7 +34,7 @@ export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, 
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isUuid(analysisId)) return { error: 'Nie znaleziono analizy.' };
   try { await loadScreeningContext(client, route); }
-  catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  catch (error) { return contextError(error, 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.'); }
   const analysis = await client.from('screening_analysis_versions').select('id,execution_status,input_cv_text_snapshot,stale_at').eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
   // SC-005u (#834): błąd odczytu to nie brak ani zastąpienie wiersza.
   if (analysis.error) return { error: 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.' };
@@ -68,7 +71,8 @@ export async function reviewEvidenceRow(
   }
   const { client, canEdit } = await companyAccess(route.companyId);
   if (!canEdit) return { error: 'Nie masz uprawnień do edycji.' };
-  try { await loadScreeningContext(client, route); } catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  try { await loadScreeningContext(client, route); }
+  catch (error) { return contextError(error, 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.'); }
   const analysis = await client.from('screening_analysis_versions')
     .select('id,company_id,candidate_document_id,input_cv_text_snapshot,execution_status')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId)
@@ -141,7 +145,7 @@ export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFor
   const policyVersion = String(form.get('policyVersion') ?? '');
   if (!isUuid(analysisId) || !isUuid(reviewId) || !/^screening-ranking-v\d{1,6}$/.test(policyVersion)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
   try { await loadScreeningContext(client, route); }
-  catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  catch (error) { return contextError(error, 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.'); }
   // The RPC accepts the last completed result even while a newer analysis is pending or failed.
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
@@ -161,7 +165,7 @@ export async function removeFromShortlist(route: ScreeningRoute, entryId: string
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isUuid(entryId)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
   try { await loadScreeningContext(client, route); }
-  catch { return { error: 'Nie znaleziono zgłoszenia.' }; }
+  catch (error) { return contextError(error, 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.'); }
   // The RPC authorizes by the entry's company only; bind the entry to this application first.
   const entry = await client.from('recruitment_shortlist_entries').select('id,removed_at')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', entryId).maybeSingle();

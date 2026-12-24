@@ -39,7 +39,9 @@ export async function movePreselectionGroup(companyId: string, recruitmentId: st
   // before changing a group, including users with membership in several firms.
   const target = await client.from('applications').select('id,company_id,recruitment_id')
     .eq('id', applicationId).eq('company_id', companyId).eq('recruitment_id', recruitmentId).maybeSingle();
-  if (target.error || !bulkMoveTargetMatches(target.data, companyId, recruitmentId, applicationId)) {
+  // SC-005x (#841): nieudany odczyt bazy to nie to samo co brak kandydata.
+  if (target.error) return { error: 'Nic nie przeniesiono z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!bulkMoveTargetMatches(target.data, companyId, recruitmentId, applicationId)) {
     return { error: 'Nie znaleziono kandydata w tej rekrutacji.' };
   }
   const note = String(form.get('note') ?? '').trim();
