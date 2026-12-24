@@ -1,7 +1,8 @@
 // SC-010d (issue #844): czynności retencji przy nieudanym odczycie mówią, że nic nie zrobiono i można
 // spróbować ponownie, zamiast „tylko właściciel” albo „rekord niedostępny”. Dawne komunikaty zostają dla osoby
 // niebędącej właścicielem, braku kandydata i błędnego id (22P02). Akcje i lib/company-access.ts działają
-// naprawdę; atrapami są klient bazy (z sesją) i next/navigation. Dane syntetyczne.
+// naprawdę, z prawdziwym next/navigation; atrapą jest klient bazy (z sesją). Dane syntetyczne.
+// SC-010f (issue #888): brak sesji i brak firmy idą dalej jako przekierowanie i „nie znaleziono”.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,10 +42,9 @@ function load(file, mocks) {
   return mod.exports;
 }
 const lifecycle = load('lib/erasure-lifecycle.ts', { './erasure-preview': preview });
-const navigation = {
-  notFound() { throw new Error('notFound'); },
-  redirect() { throw new Error('redirect'); },
-};
+// Prawdziwe wyjątki Next.js: SC-010f (#888) sprawdza, że akcje ich nie zamieniają na odmowę.
+const navigation = createRequire(import.meta.url)('next/navigation');
+const TO_LOGIN = /^NEXT_REDIRECT;.*\/login;/, NOT_FOUND = /^NEXT_HTTP_ERROR_FALLBACK;404$/;
 
 const previewRow = { scope_kind: 'candidate_record', candidate_count: 1, counts: { 'public.candidates': 1 },
   blockers: ['execution_not_implemented'], policy_revision: 1, resolution_revision: null, manifest_hash: 'hash',
@@ -131,6 +131,13 @@ async function refused(action, options, expected, { company = companyId, candida
   return s;
 }
 
+/** Wyjątek Next.js wychodzi z akcji (przekierowanie albo „nie znaleziono”), a baza nic nie zapisuje. */
+async function passes(call, options, digest, label = '') {
+  const s = setup(options);
+  await assert.rejects(async () => call(s), error => { assert.match(String(error?.digest), digest, label); return true; }, label);
+  assert.deepEqual(s.calls, [], label);
+}
+
 for (const action of ACTIONS) {
   const { name } = action;
 
@@ -149,13 +156,17 @@ for (const action of ACTIONS) {
     await refused(action, {}, action.missing, { candidate: foreignCandidateId, label: 'inna firma' });
   });
 
-  test(`${name}: błędny id (22P02) i adres odrzucony przez companyAccess jak dotąd`, async () => {
+  test(`${name}: błędny id (22P02) jak dotąd`, async () => {
     const malformed = 'zly-adres';
     const expected = name === 'issueErasureTicket' ? OWNER_ONLY : action.missing;
     await refused(action, { errors: { candidates: failure('22P02') } }, expected, { candidate: malformed, label: 'kandydat' });
-    await refused(action, {}, OWNER_ONLY, { company: malformed, label: 'firma, notFound' });
     await refused(action, { errors: { companies: failure('22P02') } }, OWNER_ONLY, { company: '-'.repeat(36), label: 'firma, 22P02' });
-    await refused(action, { signedIn: false }, OWNER_ONLY, { label: 'redirect' });
+  });
+
+  test(`${name}: brak sesji prowadzi do logowania, brak firmy to „nie znaleziono”`, async () => {
+    await passes(s => action.run(s, companyId, candidateId), { signedIn: false }, TO_LOGIN, 'brak sesji');
+    await passes(s => action.run(s, 'zly-adres', candidateId), {}, NOT_FOUND, 'błędny adres');
+    await passes(s => action.run(s, otherCompanyId, candidateId), {}, NOT_FOUND, 'brak firmy');
   });
 
   test(`${name}: osoba niebędąca właścicielem jak dotąd, bez odczytu kandydata`, async () => {
@@ -176,10 +187,25 @@ for (const action of ACTIONS) {
   });
 }
 
-test('searchSubjectCandidates: komunikat jak dotąd dla każdej odmowy', async () => {
+test('searchSubjectCandidates: komunikat jak dotąd dla każdej odmowy i nieudanego odczytu', async () => {
   for (const options of [{ errors: { candidates: failure('57014') } }, { errors: { companies: failure('') } }, { role: 'recruiter' }]) {
     const s = setup(options);
     assert.deepEqual(await s.retention.searchSubjectCandidates(companyId, candidateId, '', null),
       { error: SEARCH_DENIED, candidates: [], next: null });
   }
+});
+
+test('searchSubjectCandidates: brak sesji prowadzi do logowania, brak firmy to „nie znaleziono”', async () => {
+  const search = company => s => s.retention.searchSubjectCandidates(company, candidateId, '', null);
+  await passes(search(companyId), { signedIn: false }, TO_LOGIN, 'brak sesji');
+  await passes(search('zly-adres'), {}, NOT_FOUND, 'błędny adres');
+  await passes(search(otherCompanyId), {}, NOT_FOUND, 'brak firmy');
+});
+
+test('searchSubjectCandidates: udane wyszukiwanie bez zmian', async () => {
+  const s = setup();
+  const result = await s.retention.searchSubjectCandidates(companyId, candidateId, '', null);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.candidates.map(c => c.id), [candidateId]);
+  assert.equal(result.next, null);
 });

@@ -1,6 +1,6 @@
 'use client';
 import {useActionState,useEffect,useRef,useState} from 'react';
-import {useRouter} from 'next/navigation';
+import {unstable_rethrow,useRouter} from 'next/navigation';
 import {authorizeErasure,cancelErasure,issueErasureTicket} from './actions';
 import {stableRequestKey,blockerLabel,previewCountLabels} from '../../../../lib/erasure-preview';
 import {canAuthorizeTicket,type LifecycleState,type ErasureStatus} from '../../../../lib/erasure-lifecycle';
@@ -8,7 +8,9 @@ export function useLifecycleAction(action:(state:LifecycleState,form:FormData)=>
  const previous=useRef<{payload:string;key:string}|null>(null);
  return useActionState(async(state:LifecycleState,form:FormData)=>{
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());form.set('request_key',previous.current.key);
-  try{return await action(state,form)}catch{return {error:'Nie otrzymano potwierdzenia. Sprawdź status lub ponów bez zmiany formularza.'}}
+  try{return await action(state,form)}
+  // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
+  catch(error){unstable_rethrow(error);return {error:'Nie otrzymano potwierdzenia. Sprawdź status lub ponów bez zmiany formularza.'}}
  },{} as LifecycleState);
 }
 function Feedback({state}:{state:LifecycleState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}
