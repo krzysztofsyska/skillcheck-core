@@ -21,7 +21,7 @@ import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
 import { catalogEntitlements, catalogRpc } from './sc19-catalog-orders.ts';
-import { paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
+import { PAID_PACKAGE_CHECK_FAILED_TEXT, paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
 
 type Route = { companyId: string; recruitmentId: string; applicationId: string };
 /** Kto czyta raport: potrzebne tylko do etykiety „kto ocenił" i do uprawnień. */
@@ -115,9 +115,11 @@ export function competencyScreensMode(env: Record<string, string | undefined> = 
  */
 export async function competencyScreenAccess(
   mode: PaidPackageScreensMode, client: SupabaseClient<Database>, companyId: string,
-): Promise<{ allowed: boolean; refusal: string | null }> {
+): Promise<{ allowed: boolean; refusal: string | null; checkFailed?: true }> {
   const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, companyId));
-  return { allowed: screen.allowed, refusal: mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null };
+  const refusal = mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null;
+  // SC-014n: stanu pakietu nie udało się odczytać — to nie to samo co brak pakietu.
+  return { allowed: screen.allowed, refusal, ...(refusal === PAID_PACKAGE_CHECK_FAILED_TEXT ? { checkFailed: true as const } : {}) };
 }
 
 /** SC-016f: na produkcji sekcja wymaga opłaconego pakietu WERYFIKACJA lub ASSESSMENT CENTER. */

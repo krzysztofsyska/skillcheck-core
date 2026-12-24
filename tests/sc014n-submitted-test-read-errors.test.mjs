@@ -14,6 +14,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as staff from '../lib/competency-staff.ts';
 import * as staffAccess from '../lib/competency-access.ts';
 import * as staffResponse from '../lib/competency-staff-response.ts';
+import { competencyScreenAccess } from '../lib/candidate-report-competency.ts';
+import * as paidPackage from '../lib/paid-package-screens.ts';
 import * as polishDateTime from '../lib/polish-date-time.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
 
@@ -62,7 +64,7 @@ const navigation = { notFound() { throw new Error('notFound'); }, redirect() { t
 
 /** list, response, version: odpowiedź zastępująca udany odczyt. paid=false: firma bez pakietu (tryb produkcyjny). */
 async function render({ role = 'owner', company = companyId, recruitment = recruitmentId, application = applicationId,
-  attempt = attemptId, list, response, version, paid = true } = {}) {
+  attempt = attemptId, list, response, version, paid = true, packageRefusal = 'Brak pakietu.' } = {}) {
   const applications = [[applicationId, companyId, recruitmentId], [otherApplicationId, companyId, recruitmentId],
     [foreignApplicationId, otherCompanyId, foreignRecruitmentId]]
     .map(([appId, company_id, recruitment_id]) => ({ id: appId, company_id, recruitment_id, candidate_id: candidateId, status: 'in_progress' }));
@@ -129,7 +131,8 @@ async function render({ role = 'owner', company = companyId, recruitment = recru
     '../../../candidate-individual-questions': { CandidateIndividualQuestions: () => null },
     [LIB + 'candidate-report-competency']: {
       competencyScreensMode: () => (paid ? 'preview' : 'live'),
-      competencyScreenAccess: async mode => ({ allowed: mode === 'preview', refusal: mode === 'live' ? 'Brak pakietu.' : null }),
+      competencyScreenAccess: async mode => ({ allowed: mode === 'preview', refusal: mode === 'live' ? packageRefusal : null,
+        ...(mode === 'live' && packageRefusal === paidPackage.PAID_PACKAGE_CHECK_FAILED_TEXT ? { checkFailed: true } : {}) }),
     },
   });
   const element = await page.default({
@@ -196,6 +199,30 @@ test('widz i firma bez pakietu: „nie znaleziono” z id próby, bez czytania p
     assert.ok(!html.includes('Oddane testy kompetencji') && !html.includes('role="alert"'), html);
     assert.deepEqual(calls, []);
   }
+});
+
+test('nieudane sprawdzenie pakietu: zdanie z ponowieniem dla każdego id, bez czytania prób; widz i błędny id bez zmian', async () => {
+  const unknown = { paid: false, packageRefusal: paidPackage.PAID_PACKAGE_CHECK_FAILED_TEXT };
+  for (const role of staffRoles) {
+    for (const attempt of [attemptId, missingAttemptId, foreignAttemptId]) {
+      const { html, calls } = await render({ ...unknown, role, attempt });
+      assert.equal(html, failedPage(attempt), `${role} ${attempt}`);
+      assert.deepEqual(calls, [], role);
+    }
+    await notFound({ ...unknown, role, attempt: 'zly-id' }, role);
+  }
+  // Atrapa kopiuje regułę strony: bez prawa edycji tryb ekranu to null, więc odmowa pakietu nie powstaje.
+  await notFound({ ...unknown, role: 'viewer' }, 'widz');
+});
+
+test('competencyScreenAccess: checkFailed tylko przy nieudanym odczycie pakietu, nie przy jego braku', async () => {
+  const answered = reply => ({ rpc: async () => reply });
+  const failed = await competencyScreenAccess('live', answered(failure('57014')), companyId);
+  assert.deepEqual(failed, { allowed: false, refusal: paidPackage.PAID_PACKAGE_CHECK_FAILED_TEXT, checkFailed: true });
+  const missing = await competencyScreenAccess('live', answered({ data: [], error: null }), companyId);
+  assert.equal(missing.allowed, false);
+  assert.ok(missing.refusal && !('checkFailed' in missing), JSON.stringify(missing));
+  for (const mode of ['preview', null]) assert.ok(!('checkFailed' in await competencyScreenAccess(mode, answered(failure('57014')), companyId)));
 });
 
 test('strona bez id próby: jak dotąd, także przy nieudanym odczycie listy', async () => {

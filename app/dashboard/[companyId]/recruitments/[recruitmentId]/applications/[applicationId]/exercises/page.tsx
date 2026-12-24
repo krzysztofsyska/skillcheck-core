@@ -22,7 +22,6 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
   const screen = await competencyScreenAccess(mode, client, route.companyId);
   const staffPreview = canEdit && screen.allowed;
   const packageRefusal = screen.refusal;
-  if (attempt && (!staffPreview || !exerciseUuid.test(attempt))) notFound();
   const base=`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}`;
   // SC-014n (#812): nieudany odczyt oddanego testu to nie brak strony. PT404 z bazy (brak próby, brak dostępu,
   // wycofanie, nieoddana) to nadal „nie znaleziono”.
@@ -30,6 +29,10 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
     <h1>Wykonanie zadań — {candidate.first_name} {candidate.last_name}</h1>
     <p role="alert">Nie udało się wczytać oddanego testu. <a href={`${base}/exercises?attempt=${attempt}`}>Spróbuj ponownie</a></p>
   </section></main>;
+  if (attempt && !exerciseUuid.test(attempt)) notFound();
+  // Nieudane sprawdzenie pakietu też jest nieudanym odczytem; brak pakietu i brak uprawnień — nie.
+  if (attempt && screen.checkFailed) return readFailed();
+  if (attempt && !staffPreview) notFound();
   // Both RPCs lock the same application. Keep separate requests sequential.
   const attempts=staffPreview?await client.rpc('list_competency_test_attempts',{target:route.applicationId}):null;
   const accessResult=staffPreview?await client.rpc('list_competency_test_access',{target:route.applicationId}):null;
