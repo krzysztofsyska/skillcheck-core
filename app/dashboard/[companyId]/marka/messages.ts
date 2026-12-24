@@ -14,4 +14,6 @@ export const messages: Record<string, string> = {
   forbidden: "Markę może zmieniać tylko właściciel konta firmy.",
   storage_unavailable: "Przechowywanie plików jest niedostępne w tym środowisku.",
   failed: "Nie udało się zapisać zmian. Spróbuj ponownie.",
+  // SC-020d: dostęp nie dał się sprawdzić, więc akcja nic nie zrobiła.
+  access_retry: "Z powodu chwilowego błędu nic nie zmieniono — spróbuj ponownie.",
 };

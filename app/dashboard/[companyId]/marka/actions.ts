@@ -21,12 +21,20 @@ async function ownerContext(form: FormData) {
   const companyId = field(form, 'companyId');
   if (!brandingEnabled() || !uuid.test(companyId)) redirect('/dashboard');
   const access = await companyAccess(companyId);
-  const back = (status: string, extra = ''): never => {
-    revalidatePath(`/dashboard/${companyId}`, 'layout');
-    redirect(`/dashboard/${companyId}/marka?status=${encodeURIComponent(status)}${extra}`);
-  };
+  const back = backTo(companyId);
   if (access.user.id !== access.company.owner_id) back('forbidden');
   return { ...access, companyId, back };
+}
+
+const backTo = (companyId: string) => (status: string, extra = ''): never => {
+  revalidatePath(`/dashboard/${companyId}`, 'layout');
+  redirect(`/dashboard/${companyId}/marka?status=${encodeURIComponent(status)}${extra}`);
+};
+
+/** SC-020d: chwilowy błąd odczytu dostępu wraca na stronę marki zamiast zastąpić ją ekranem błędu.
+ * Szkic (saveBrandDraft) obsługuje go sam, żeby wpisane wartości zostały w formularzu. */
+async function ownerContextOrBack(form: FormData) {
+  return await accessForSave(ownerContext(form)) ?? backTo(field(form, 'companyId'))('access_retry');
 }
 
 export type BrandDraftState = { error?: string };
@@ -47,7 +55,7 @@ export async function saveBrandDraft(_state: BrandDraftState, form: FormData): P
 }
 
 export async function uploadBrandAsset(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const kind = field(form, 'kind') as BrandAssetKind;
   const file = form.get('file');
   if (kind !== 'logo' && kind !== 'favicon') back('asset_invalid');
@@ -76,7 +84,7 @@ export async function uploadBrandAsset(form: FormData) {
 }
 
 export async function publishBrandDraft(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const draftId = field(form, 'draftId');
   const updatedAt = field(form, 'draftUpdatedAt');
   if (!uuid.test(draftId) || !updatedAt || updatedAt.length > 64) back('draft_changed');
@@ -87,7 +95,7 @@ export async function publishBrandDraft(form: FormData) {
 }
 
 export async function rollbackBrand(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const versionId = field(form, 'versionId');
   if (!uuid.test(versionId)) back('version_unavailable');
   const { error } = await client.rpc('brand_rollback', { target_company: companyId, target_version: versionId });

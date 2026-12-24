@@ -211,6 +211,7 @@ posiadane; inaczej pytanie do właściciela). Wycena — decyzja właściciela, 
 | SC-020b: formularz marki po odmowie zapisu | po odmowie albo chwilowym błędzie wpisane teksty, kolory i wybory zostają w formularzu szkicu marki, a ponowny zapis je wysyła | ZROBIONE | issue #876, PR #893: `tests/sc020b-brand-draft-reset.test.mjs` |
 | Instrukcja uruchomienia dla nowego klienta (co klient ustawia w swojej domenie) | plik w `docs/` | ZROBIONE (plik `docs/white-label-uruchomienie.md`, scalone PR #620; rekord TXT, weryfikacja, marka, kroki operatora; niezaimplementowane i niepotwierdzone punkty opisane w pliku, m.in. CNAME/A i dodanie domeny w Vercel po stronie właściciela (produkcja) / operatora (Preview), wysyłka z domeny klienta) | PR #620 |
 | SC-020c: chwilowy błąd sprawdzania dostępu na ekranie domen | przy dodaniu, sprawdzeniu, włączeniu, wyłączeniu i odwołaniu domeny właściciel zostaje na ekranie domen i czyta, że nic nie zmieniono i może spróbować ponownie, zamiast ekranu błędu | ZROBIONE | issue #883, PR #891: `tests/sc020c-domain-access-read-errors.test.mjs` |
+| SC-020d: chwilowy błąd sprawdzania dostępu przy plikach i wersjach marki | przy wgraniu pliku marki, publikacji i przywróceniu wersji właściciel zostaje na stronie marki i czyta, że nic nie zmieniono i może spróbować ponownie, zamiast ekranu błędu | ZROBIONE | issue #890, PR #901: `tests/sc020d-brand-access-read-errors.test.mjs` |
 
 ### R9. Kontrola kosztów AI i wybór modelu (SC-021, issue #81; równolegle, niższy priorytet)
 
