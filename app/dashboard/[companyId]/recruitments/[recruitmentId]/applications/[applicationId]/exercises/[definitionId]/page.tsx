@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {notFound} from 'next/navigation';
 import {loadBehaviorContext,type BehaviorRoute} from '../../../../../../../../../lib/behavior-context';
 import {behaviorEditingOpen,behaviorSchemaMissing,behaviorRatings,parseHistoryBefore} from '../../../../../../../../../lib/behavior-assessment';
+import {closedProcessReason} from '../../../../../../../../../lib/screening-closed';
 import {exerciseUuid} from '../../../../../../../../../lib/exercise-context';
 import {ExerciseObservationForm} from '../../../../exercise-observation-form';
 import {PairedAssessorSheets} from '../../../../paired-assessor-sheets';
@@ -34,14 +35,18 @@ export default async function Observations({params,searchParams}:{params:Promise
     }
   }
   const changed=rubric.data.position_id!==position.id||rubric.data.position_updated_at!==position.updated_at;
+  // SC-016ab (issue #772): nieznany status nie ma powodu i nie otwiera formularza (jak w behaviors, SC-015j).
+  const known=['new','in_progress','rejected','withdrawn','hired'].includes(application.status)&&['draft','open','paused','closed'].includes(recruitment.status)&&['draft','active','archived'].includes(position.status);
+  const open=known&&behaviorEditingOpen(application.status,recruitment.status,position.status);
+  const closedReason=known?closedProcessReason({application,recruitment,position}):null;
   return <main className="workspace"><section><Link href={base}>← Wersje zadań</Link>
     <h1>{rubric.data.definition.title} — wersja zadania {rubric.data.version}</h1><p>{candidate.first_name} {candidate.last_name}</p>
     <p className="cv-text">{rubric.data.definition.instructions}</p><p>Oczekiwany rezultat: {rubric.data.definition.expectedOutput}</p>
     <p>Oceny zapisuje człowiek względem tej wersji zadania. Zapis nie podejmuje decyzji o zatrudnieniu.</p>
     {changed&&<p className="notice">Profil stanowiska zmienił się. Ta ocena nadal dotyczy kryteriów wybranej wersji zadania.</p>}
     {history.error?<p role="status">Zapis i historia obserwacji nie są jeszcze dostępne w tym środowisku.</p>:<>
-      {!cursor&&canEdit&&behaviorEditingOpen(application.status,recruitment.status,position.status)&&<ExerciseObservationForm key={rubric.data.id} route={route} rubric={rubric.data} entry={rows[0]}/>}
-            {(!canEdit||!behaviorEditingOpen(application.status,recruitment.status,position.status))&&<p>Dostęp tylko do odczytu: Twoja rola lub status procesu nie pozwala na zapis.</p>}
+      {!cursor&&canEdit&&open&&<ExerciseObservationForm key={rubric.data.id} route={route} rubric={rubric.data} entry={rows[0]}/>}
+      {!canEdit?<p>Masz dostęp tylko do odczytu.</p>:!open&&<p>{closedReason&&`${closedReason} `}Nie można teraz zapisać nowej oceny. Historia pozostaje dostępna.</p>}
       <details><summary>Kryteria i profil zapisane z tą wersją zadania</summary>
         {definition.definition.criteria.map((criterion,index)=><div key={index}><h3>{criterion.competency}</h3><p>Poniżej: {criterion.below}</p><p>Zgodnie: {criterion.meets}</p><p>Powyżej: {criterion.above}</p></div>)}
         <pre className="cv-text">{JSON.stringify(definition.position_snapshot,null,2)}</pre>
