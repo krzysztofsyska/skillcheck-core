@@ -16,6 +16,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { CandidateReportError, loadCandidateReport, noMissingDataDisclaimer, requirementStatusLabels, type CandidateReport } from './candidate-report.ts';
 import { criterionKindLabels, requirementMarkLabels, requirementMarkOrder } from './requirement-flags.ts';
 import { ScreeningNotFoundError } from './screening-flow.ts';
@@ -130,6 +131,7 @@ export async function exportCandidateReport(
       applicationId: route.applicationId.toLowerCase(),
     };
     const { data: auth, error: authError } = await client.auth.getUser();
+    if (isTemporaryAuthError(authError)) throw new CandidateExportError('failed');
     if (authError || !auth?.user) throw new CandidateExportError('unauthenticated');
     let report: CandidateReport;
     try { report = await load(client, normalized); }
