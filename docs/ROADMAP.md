@@ -206,6 +206,7 @@ i limity → wykorzystanie; bez zakupu dostępu nie ma.
 | SC-019i: gdy po kliknięciu „Kup PRESELEKCJĘ” usługa logowania chwilowo nie odpowiada, zalogowany klient widzi ekran błędu z przyciskiem „Spróbuj ponownie”, zamiast rejestracji dla osoby bez konta | ZROBIONE | issue #914, PR #922: `tests/sc019i-buy-preselekcja-auth-error.test.mjs` |
 | SC-019k: gdy przy zapisie w panelu pakietów usługa logowania chwilowo nie odpowiada, operator wraca do panelu i czyta, że nic nie zapisano, zamiast trafić na stronę logowania | ZROBIONE | issue #921, PR #927: `tests/sc019k-operator-billing-auth-error.test.mjs` |
 | SC-019l: gdy przy wejściu do panelu operatora usługa logowania chwilowo nie odpowiada, operator widzi ekran błędu z przyciskiem „Spróbuj ponownie”, zamiast strony logowania lub „nie znaleziono” | ZROBIONE | issue #929, PR #933: `tests/sc019l-operator-access-auth-error.test.mjs` |
+| SC-019m: gdy przy potwierdzaniu wpłaty za zamówienie katalogowe nie ma odpowiedzi z bazy, operator czyta, że wynik jest nieznany i trzeba sprawdzić zamówienie przed ponowną próbą, zamiast „Nie zapisano wpłaty” | ZROBIONE | issue #930, PR #934: `tests/sc019m-operator-settle-unknown-result.test.mjs` |
 
 ### R8. White-label — SkillCheck pod marką klienta (SC-020, issue #21; równolegle, niższy priorytet)
 

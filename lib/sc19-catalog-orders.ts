@@ -39,5 +39,8 @@ type RpcName = 'sc19_catalog_order_options' | 'sc19_catalog_orders' | 'sc19_cata
 export function catalogRpc<Name extends RpcName>(client: SupabaseClient<Database>, name: Name, args: Database['public']['Functions'][Name]['Args']) {
  return client.rpc(name, args);
 }
+// Refusals the catalog order functions raise on purpose: nothing was saved. Any other error (timeout, network, gateway)
+// does not say whether the write went through.
+export const refusedWrite = (error: { code: string }) => ['22023', '23505', '25001', '42501'].includes(error.code);
 export const catalogOrderName = (code: string) => ({ skill_test: 'Test kompetencji',
  ASSESSMENT_CENTER: 'ASSESSMENT CENTER' }[code] ?? code);
