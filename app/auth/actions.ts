@@ -147,6 +147,7 @@ export async function requestPasswordReset(form: FormData) {
   const client = await createClient();
   const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
   if (error?.code === "over_email_send_rate_limit") redirect("/forgot-password?message=rate-limit");
+  if (isTemporaryAuthError(error)) redirect("/forgot-password?message=temporary");
   if (error) redirect("/forgot-password?message=unavailable");
   redirect("/forgot-password?message=sent");
 }
