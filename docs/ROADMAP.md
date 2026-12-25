@@ -227,6 +227,7 @@ posiadane; inaczej pytanie do właściciela). Wycena — decyzja właściciela, 
 | Krok | Gotowe, gdy | Status | Dowód |
 |---|---|---|---|
 | Test na dwóch fikcyjnych firmach na Preview: koszt każdego zlecenia, limity budżetu, ostrzeżenie, rozdzielenie budżetów, wybór modelu | test końcowy przechodzi; policzone koszty różnią się od rachunku dostawcy AI o mniej niż 5% | W TOKU (część bez klucza AI przetestowana na PostgreSQL 16 z atrapą dostawcy: koszt każdej próby, ostrzeżenie 80% i blokada 100%, rozdzielenie firm, wybór modelu, zgodność z rachunkiem syntetycznym; zostaje przejście na Preview z prawdziwym kluczem i porównanie z rachunkiem dostawcy — oba NOT RUN, zob. „Czeka na właściciela”) | PR #699: `tests/sc021a-ai-cost-two-companies-database.test.mjs` w `npm run test:ai-budget-db` (CI), `docs/checks/sc021a-ai-cost-two-companies-2026-12-21.md` |
+| SC-021b: chwilowy błąd usługi logowania przy zapisie w panelu kosztów AI | przy zapisie kursu waluty albo innego kosztu operator wraca do panelu z tym samym okresem i filtrami i czyta, że nic nie zapisano, zamiast trafić na stronę logowania | ZROBIONE | issue #931, PR #932: `tests/sc021b-ai-cost-auth-error.test.mjs` |
 | Włączenie na produkcji przed pierwszą płatną sprzedażą | mechanizm włączony; zmiana ustawień produkcji tylko za zgodą właściciela | DO ZROBIENIA | — |
 
 ## Wstrzymane do pierwszej sprzedaży
