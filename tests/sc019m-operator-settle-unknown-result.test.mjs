@@ -51,6 +51,7 @@ async function settle(reply, fields = {}) {
   const { calls, client } = network(reply);
   const { settleCatalogOrder } = load('app/operator/billing/catalog-order-actions.ts', {
     ...catalog, 'next/cache': { revalidatePath() {} }, '../sales/access': { salesOperator: async () => client },
+    '../../../lib/action-access': load('lib/action-access.ts'),
   });
   const form = new FormData();
   for (const [key, value] of Object.entries({ orderId, settlement: 'FV/12/2026', amountMinor: '30000', confirm: 'yes', ...fields })) form.set(key, value);
