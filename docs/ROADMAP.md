@@ -203,6 +203,7 @@ i limity → wykorzystanie; bez zakupu dostępu nie ma.
 | SC-019g: gdy przy aktywacji pakietu FREE chwilowo nie da się wczytać firmy, właściciel wraca na stronę pakietów i czyta, że pakiet nie został aktywowany i może spróbować ponownie, zamiast ekranu błędu | ZROBIONE | issue #875, PR #887 |
 | SC-019h: przy zamówieniu z katalogu i jego anulowaniu właściciel czyta o chwilowym błędzie, że nic nie zmieniono albo że trzeba sprawdzić listę zamówień, zamiast „oferta zmieniła się” lub ekranu błędu | ZROBIONE | issue #882, PR #892: `tests/sc019h-catalog-order-errors.test.mjs` |
 | SC-019i: gdy po kliknięciu „Kup PRESELEKCJĘ” usługa logowania chwilowo nie odpowiada, zalogowany klient widzi ekran błędu z przyciskiem „Spróbuj ponownie”, zamiast rejestracji dla osoby bez konta | ZROBIONE | issue #914, PR #922: `tests/sc019i-buy-preselekcja-auth-error.test.mjs` |
+| SC-019k: gdy przy zapisie w panelu pakietów usługa logowania chwilowo nie odpowiada, operator wraca do panelu i czyta, że nic nie zapisano, zamiast trafić na stronę logowania | ZROBIONE | issue #921, PR #927: `tests/sc019k-operator-billing-auth-error.test.mjs` |
 
 ### R8. White-label — SkillCheck pod marką klienta (SC-020, issue #21; równolegle, niższy priorytet)
 
