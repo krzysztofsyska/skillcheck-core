@@ -3,23 +3,20 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { accessForSave } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
-import { catalogQuotes, catalogRpc, catalogUuid } from '../../../../../lib/sc19-catalog-orders';
+import { catalogQuotes, catalogRpc, catalogUuid, refusedWrite } from '../../../../../lib/sc19-catalog-orders';
 
 // SC-019h: the errors sc19_create_catalog_order (and the functions it calls) raises when the offer is no longer the one
 // shown. commerce_invalid belongs here because this action already checked consent, the request key and the quote, so
 // what is left is that no catalog is published.
 const changedOffer = ['22023 commerce_stale_quote', '22023 commerce_unavailable', '22023 commerce_package_required',
  '22023 commerce_incompatible', '22023 commerce_invalid', '55000 commerce_disabled'];
-// Other refusals the functions raise on purpose: nothing was saved. Any other error (timeout, network, gateway)
-// does not say whether the write went through, so it is 'unknown'.
-const refusedWrite = ['22023', '25001', '42501'];
 type WriteError = { code: string; message: string } | null;
 function orderStatus(error: WriteError) {
  if (!error) return 'created';
  if (error.code === '23505') return 'pending';
  if (changedOffer.includes(`${error.code} ${error.message}`)) return 'changed';
  if (error.code === '42501') return 'refused';
- return refusedWrite.includes(error.code) ? 'failed' : 'unknown';
+ return refusedWrite(error) ? 'failed' : 'unknown';
 }
 
 export async function placeCatalogOrder(form: FormData) {
@@ -65,7 +62,7 @@ export async function cancelCatalogOrder(form: FormData) {
  let status='unknown';
  try {
   const { error }=await catalogRpc(client,'sc19_cancel_catalog_order',{target_company:companyId,target_order:orderId});
-  status=!error?'cancelled':refusedWrite.includes(error.code)?'failed':'unknown';
+  status=!error?'cancelled':refusedWrite(error)?'failed':'unknown';
  } catch { /* the write may have gone through */ }
  query.set('catalogStatus',status);revalidatePath(base);redirect(`${base}?${query}`);
 }
