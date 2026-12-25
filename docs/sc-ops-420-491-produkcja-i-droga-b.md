@@ -221,42 +221,28 @@ Zalecenie: osobna rola tylko do odczytu dla próby (propozycja T3). Dla `auto-mi
 trudniejsza (migracje muszą być właścicielem tworzonych obiektów) — do czasu decyzji procedura
 rotacji hasła (sekcja 8) obejmuje wszystkie sekrety z tym samym hasłem.
 
-## 5. `SUPABASE_ACCESS_TOKEN` w `agent-control` — co zacznie działać samo
+## 5. `SUPABASE_ACCESS_TOKEN` w `agent-control` — kopie a wdrożenie workera
 
-Droga B potrzebuje **dwóch** rzeczy: `AUTO_MIGRATE_DATABASE_URL` (wykonawca) i
-`SUPABASE_ACCESS_TOKEN` w `agent-control` (dowód kopii). Bez tokenu każda migracja dostaje
-`BACKUP_EVIDENCE_MISSING`. Ten sam token jest jednak w tym samym zadaniu używany przez krok
-wdrożenia `screening-worker` (#461, etap 1). Po jego wpisaniu automatycznie, bez dalszego kroku
-człowieka:
+Droga B wymaga `AUTO_MIGRATE_DATABASE_URL` (wykonawca) i `SUPABASE_ACCESS_TOKEN`
+w `agent-control` (dowód kopii). Brak tokenu lub nieudany odczyt to `BACKUP_EVIDENCE_MISSING`.
+**Nie dodawać tokenu, zanim zrecenzowany T1 trafi na `main`.** Publikator działa z gałęzi
+domyślnej: bez T1 stary workflow może użyć tego samego tokenu do wdrożenia workera przy
+nieznanym zakresie po scaleniu lub przy wznowieniu wycofania.
 
-1. **Odczyt listy kopii** (`backups.mjs`, jeden GET) — tylko gdy jest też wykonawca migracji.
-   Zamierzone.
-2. **Wdrożenie produkcyjnej Edge Function `screening-worker`** z commita na `main`
-   (`worker-deploy.mjs`), gdy commit wydania dotyka modułów workera. W normalnym przebiegu do tego
-   nie dochodzi, bo brama `WORKER_DEPLOY_REQUIRED` odrzuca takie wydanie przed scaleniem. Ale krok
-   wdrożenia uruchomi się:
-   - gdy po scaleniu nie da się ustalić zakresu (`WORKER_SCOPE_UNKNOWN` liczy się jako „potrzebne”);
-     dziś kończy się to wycofaniem wydania i zamrożeniem (`WORKER_DEPLOY_UNAVAILABLE`), z tokenem —
-     wdrożeniem workera na produkcję;
-   - przy wznowionym wycofaniu (`recovered`), gdy różnica dotyka workera.
+Po wejściu T1 na `main` workflow przekazuje sekret odczytu kopii jako
+`AUTO_MIGRATE_BACKUP_TOKEN` wyłącznie do `readBackups` (jeden GET), a automatyczne
+wdrożenie workera wymaga osobnego sekretu `AUTO_RELEASE_WORKER_DEPLOY_TOKEN` w
+`agent-control` i jawnego `vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED=true`. Nie włączamy
+ich w ramach T1; to oddzielny etap #461. Rozdzielenie dotyczy użycia, nie uprawnień:
+token Management API nadal obejmuje konto Supabase, nie tylko odczyt kopii. Proces
+publikatora usuwa obie zmienne przed uruchomieniem procesów potomnych; tylko osobny
+token workera może zostać przekazany do CLI wdrożenia.
 
-   `AGENTS.md` wymienia „production Edge Function deploy” wśród działań wymagających zgody
-   właściciela, a #461 przewiduje automatyczne wdrożenie dopiero w etapie 2, po osobnym przeglądzie.
-   Wpisanie tokenu dla drogi B **włączyłoby więc częściowo etap 1 #461 bez tej decyzji**.
-3. **Zakres tokenu.** Token dostępu konta Supabase działa na całe konto (wszystkie projekty
-   i operacje Management API), nie tylko na odczyt kopii jednego projektu. Dostaje go cały proces
-   publikatora (`run.mjs`), a przez to każdy kod w `tools/release/auto/` na `main`. Zmiany tego
-   katalogu są odrzucane przez publikator (`SECRETS_OR_PIPELINE`), ale mogą wejść na `main` promocją
-   scaloną przez sesję recenzenta.
-
-Wniosek: **T1 jest warunkiem przed dodaniem `SUPABASE_ACCESS_TOKEN` do `agent-control`.** T1
-rozdziela użycia tokenu tak, żeby odczyt dowodu kopii działał bez możliwości wdrożenia workera.
-Test T1 (offline, bez produkcji, atrapy `gh`/`git`/`spawn` jak w `tests/auto-release-*.test.mjs`):
-z tokenem obecnym i wdrożeniem workera wyłączonym — `backupGate` dostaje listę kopii, a krok
-wdrożenia nie wywołuje CLI w żadnej ścieżce: zwykłe wydanie, `WORKER_SCOPE_UNKNOWN` po scaleniu
-(post-merge) i wznowione wycofanie (recovery); w tych dwóch ostatnich wynik to wycofanie +
-zamrożenie, jak dziś bez tokenu. Do tego czasu droga B zostaje nieaktywna. Nie dotyczy to
-`backup-drill` — ten sekret można wpisać niezależnie.
+Dowód offline: PR #647, testy `auto-release-*.test.mjs`: sam token kopii daje odczyt
+bez uruchomienia CLI w zwykłym wydaniu, przy nieznanym zakresie po scaleniu i podczas
+wznowionego wycofania. Jeśli operacja wymaga workera, a wdrożenie jest wyłączone, pozostaje
+blokada i odpowiednia ścieżka cofnięcia lub zamrożenia. Nocna próba odtworzenia
+`backup-drill` ma oddzielny sekret i nie zależy od T1.
 
 ## 6. OpenAI na Preview — izolacja i koszty
 
@@ -311,7 +297,7 @@ która wywołała przebieg (`ref: ${{ github.sha }}`), z kluczem OpenAI w zmienn
 | O1 | Sekret `BACKUP_DRILL_DATABASE_URL` w środowisku `backup-drill` (zgoda 29.11.2026 już jest); środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu | od razu; lepiej po T3 (rola tylko do odczytu), jeśli właściciel wpisze ją do ROADMAP | nocną próbę odtworzenia |
 | O2 | Rotacja `request_secret_current` (sekcja 3): gdy formularz jest włączony — decyzja TAK/NIE o jego wyłączeniu; skutek: formularz wyłączony **na czas nieokreślony**, do rotacji ze znaną wartością (T6 lub inny zrecenzowany runbook). Przy TAK właściciel sam zmienia `SALES_LEADS_ENABLED` na `false` w Vercel Production (https://vercel.com/ → `skillcheck-core` → Settings → Environment Variables → Edit → Save, potem Redeploy) — agent tego nie robi (reguła 3). Upływ 60 minut ani udane zgłoszenie nie wystarczają do wycofania starego klucza. Potem dwa zatwierdzenia `db-migrate-production` (rotacja, osobno wycofanie) | po kroku 0 agenta | zamknięcie #420 |
 | O3 | Sekret `AUTO_MIGRATE_DATABASE_URL` w środowisku `auto-migrate`; środowisko ograniczone do gałęzi `main` **przed** wpisaniem sekretu (inaczej dostałby go job z innej gałęzi, który wskaże to środowisko) | po decyzji o roli (sekcja 4) | drogę B |
-| O4 | `SUPABASE_ACCESS_TOKEN` w `agent-control` | **dopiero po T1** (sekcja 5) | drogę B (dowód kopii) |
+| O4 | `SUPABASE_ACCESS_TOKEN` w `agent-control` | **wstrzymane do przeglądu i wejścia T1 na `main`** (sekcja 5); sam szkic lub scalenie do `integration` nie wystarcza | drogę B (dowód kopii) |
 | O5 | Opcjonalnie `PRODUCTION_DATABASE_CA_CERT` w `production-approval` (Supabase → Database → SSL Configuration → Download certificate) | dowolnie | nic (wzmocnienie) |
 | O6 | Decyzja o kluczu OpenAI dla Preview (sekcja 6) | dowolnie | R0 SC-005, R1 krok 3a, R9 |
 
@@ -343,7 +329,7 @@ rotacji, w tej samej sesji: `production-approval` → `PRODUCTION_DATABASE_URL` 
 
 | # | Zadanie | Poziom | Dlaczego |
 |---|---|---|---|
-| T1 | Rozdzielić użycia `SUPABASE_ACCESS_TOKEN` w publikatorze: krok wdrożenia `screening-worker` za jawnym przełącznikiem (domyślnie wyłączony do etapu 2 #461) albo osobny sekret/środowisko dla wdrożenia; odczyt kopii przekazywać tylko do `readBackups`. Test offline bez produkcji: odczyt dowodu kopii działa bez możliwości wdrożenia workera — w zwykłym wydaniu, po scaleniu (`WORKER_SCOPE_UNKNOWN`) i przy wznowionym wycofaniu (sekcja 5). Warunek przed O4. | L3, OPERATIONS (`tools/release/auto/`, `auto-release.yml`) | sekcja 5 |
+| T1 | Rozdzielić użycia `SUPABASE_ACCESS_TOKEN` w publikatorze: krok wdrożenia `screening-worker` za jawnym przełącznikiem (domyślnie wyłączony do etapu 2 #461) albo osobny sekret/środowisko dla wdrożenia; odczyt kopii przekazywać tylko do `readBackups`. Test offline bez produkcji: odczyt dowodu kopii działa bez możliwości wdrożenia workera — w zwykłym wydaniu, po scaleniu (`WORKER_SCOPE_UNKNOWN`) i przy wznowionym wycofaniu (sekcja 5). Warunek przed O4. | L3, OPERATIONS (`tools/release/auto/`, `auto-release.yml`) | sekcja 5; kod i dowód offline w szkicu PR #647, bez wdrożenia; O4 nadal wstrzymane |
 
 **Propozycje — nie są zadaniami agentów**, dopóki właściciel nie wpisze ich do `docs/ROADMAP.md`
 (zakres i kolejność zmienia tylko właściciel). Agent ich nie zaczyna i nie proponuje jako pracy

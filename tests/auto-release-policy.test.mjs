@@ -161,13 +161,17 @@ test('publisher workflow: no manual start, trusted main code, no production-appr
   assert.doesNotMatch(wf, /workflow_dispatch|pull_request/);
   assert.match(wf, /schedule:/); assert.match(wf, /workflow_run:/);
   assert.doesNotMatch(wf, /production-approval|PRODUCTION_DATABASE_URL/);
-  // #461: the Supabase token reaches the publisher only as an env secret of agent-control, for
-  // the worker deploy step (#491: and the read-only backup list). Since #491 the publisher runs in
-  // two agent-control jobs (publish, finish); nothing else in the workflow names it — in
-  // particular not the auto-migrate jobs (checked in tests/auto-release-migrate.test.mjs).
-  const tokenLines = wf.split('\n').filter(l => /SUPABASE_ACCESS_TOKEN/.test(l));
-  assert.equal(tokenLines.length, 2);
-  assert.ok(tokenLines.every(l => /^\s+SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}$/.test(l)));
+  // The account credential is supplied only as backup evidence in publish/finish.
+  const linesFor = name => wf.split('\n').filter(l => l.includes(name + ':'));
+  const backupLines = wf.split('\n').filter(l => l.includes('SUPABASE_ACCESS_TOKEN'));
+  assert.equal(backupLines.length, 2);
+  assert.ok(backupLines.every(l => l.trim() === 'AUTO_MIGRATE_BACKUP_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}'));
+  assert.equal(linesFor('AUTO_RELEASE_WORKER_DEPLOY_ENABLED').length, 2);
+  assert.ok(linesFor('AUTO_RELEASE_WORKER_DEPLOY_ENABLED').every(l => l.trim() ===
+    "AUTO_RELEASE_WORKER_DEPLOY_ENABLED: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && 'true' || 'false' }}"));
+  assert.equal(linesFor('AUTO_RELEASE_WORKER_DEPLOY_TOKEN').length, 2);
+  assert.ok(linesFor('AUTO_RELEASE_WORKER_DEPLOY_TOKEN').every(l => l.trim() ===
+    "AUTO_RELEASE_WORKER_DEPLOY_TOKEN: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && secrets.AUTO_RELEASE_WORKER_DEPLOY_TOKEN || '' }}"));
   assert.match(wf, /ref: main/);
   assert.match(wf, /github\.ref == 'refs\/heads\/main'/);
   assert.match(wf, /cancel-in-progress: false/);
