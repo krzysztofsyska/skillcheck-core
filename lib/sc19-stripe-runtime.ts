@@ -22,6 +22,7 @@
  * the same invoice and correction path.
  */
 import { Pool } from 'pg';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { previewPoolTls } from './sc19-payment-preview-tls.ts';
 import { createClient } from './supabase/server.ts';
 import { composeSc19PaymentRuntime } from './sc19-payment-runtime.ts';
@@ -51,6 +52,8 @@ export async function stripeRuntime(config: Sc19StripeConfig) {
   let identity: ReturnType<typeof client.auth.getUser> | undefined;
   const user = async () => {
     const result = await (identity ??= client.auth.getUser());
+    // SC-019j: a login service that does not answer is a retry, not a company without verification.
+    if (isTemporaryAuthError(result.error)) throw new Sc19PaymentError('SC19_PAYMENT_RETRY');
     return result.error ? null : result.data.user;
   };
   const query = async (sql: string, values: unknown[]) => {
