@@ -9,6 +9,7 @@ const messages: Record<string, string> = {
   failed: "Nie udało się zalogować. Sprawdź dane i potwierdzenie adresu e-mail lub spróbuj ponownie za chwilę.",
   confirm: "Sprawdź skrzynkę i otwórz link potwierdzający w tej samej przeglądarce, w której tworzysz konto.",
   callback: "Nie udało się potwierdzić linku. Otwórz go w przeglądarce, w której rozpoczęto operację. Jeśli adres e-mail został już potwierdzony, zaloguj się hasłem. Dla wygasłego linku odzyskiwania hasła zamów nową wiadomość.",
+  "link-temporary": "Usługa logowania chwilowo nie odpowiada. Adres e-mail mógł już zostać potwierdzony. Spróbuj za chwilę zalogować się hasłem.",
 };
 export default async function Login({ searchParams }: { searchParams: Promise<{ message?: string; next?: string }> }) {
   const { message, next: nextParam } = await searchParams;
