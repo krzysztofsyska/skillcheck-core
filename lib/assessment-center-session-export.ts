@@ -19,6 +19,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { behaviorRatings } from './behavior-assessment.ts';
 import { exercisePositionMatches, exerciseRecruitmentMatches, exerciseUuid } from './exercise-context-identity.ts';
 import {
@@ -307,6 +308,7 @@ export async function loadAcFinalistLabels(client: Client, companyId: string, re
  */
 async function accessContext(client: Client, companyId: string, recruitmentId: string) {
   const { data: auth, error: authError } = await client.auth.getUser();
+  if (isTemporaryAuthError(authError)) throw new AcSessionExportError('failed');
   if (authError || !auth?.user) throw new AcSessionExportError('unauthenticated');
   const user = auth.user;
   const company = await client.from('companies').select('id,owner_id').eq('id', companyId).maybeSingle();
