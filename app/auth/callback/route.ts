@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
     } else if (isTemporaryAuthError(error)) {
       // SC-005aj (#920): the link in the e-mail works once and Supabase used it up before sending the browser here, so
       // opening it again cannot help. A sign-up address is confirmed by then: password login; recovery: a new e-mail.
+      // Without `flow` (sign-up, or any link through the home page) the kind is unknown, so the login notice names both.
       destination = request.nextUrl.searchParams.get("flow") === "recovery"
         ? '/forgot-password?message=link-temporary' : withNext('/login?message=link-temporary', request.nextUrl.searchParams.get("next"));
     }

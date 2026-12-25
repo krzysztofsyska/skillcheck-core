@@ -153,7 +153,7 @@ for (const [name, flow] of Object.entries(flows)) {
       // Link z wiadomości działa raz (zużywa go Supabase przed powrotem do aplikacji), więc nie każemy go otwierać drugi raz.
       assert.doesNotMatch(text, /przeglądar|otwórz|wygas/i);
       assert.doesNotMatch(text, ACCOUNT);
-      if (name === 'sign-up') { assert.match(text, /zalogować się hasłem/); assert.doesNotMatch(text, /odzysk|zmian|zamów|now/i); }
+      if (name === 'sign-up') assert.match(text, /zalogować się hasłem.*Jeśli link służył do zmiany hasła, zamów nową wiadomość/);
       else assert.match(text, /zamów nową wiadomość/);
     });
     test(`${name} link: ${state} leaves the PKCE verifier in the browser`, async t => {
@@ -200,6 +200,15 @@ for (const [name, flow] of Object.entries(flows)) {
     assert.ok(!s.verifier().some(([key]) => key.endsWith('-auth-token-code-verifier')));
   });
 }
+
+// Adres zastępczy (strona główna) przekazuje sam kod, więc rodzaj linku jest nieznany.
+test('recovery link through the home page: 503 still says how to get a new e-mail', async t => {
+  const s = await begin(t, flows.recovery);
+  s.net.reply = temporary['503'];
+  const address = await s.open({ code: CODE });
+  assert.equal(address, '/login?message=link-temporary');
+  assert.match(await s.notice(address), /Jeśli link służył do zmiany hasła, zamów nową wiadomość/);
+});
 
 for (const [state, reply] of Object.entries(temporary)) {
   test(`password reset request: ${state} asks to try again, not to check the address`, async t => {
