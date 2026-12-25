@@ -50,6 +50,7 @@ test('catalog UI shows accepted terms and pending state; only operator action ca
  let authorized=false,calls=0;
  const action=load('app/operator/billing/catalog-order-actions.ts',{
   'next/navigation':{redirect},'next/cache':{revalidatePath(){}},'../../../lib/sc19-catalog-orders':facade,
+  '../../../lib/action-access':{accessForSave:load=>load},
   '../sales/access':{salesOperator:async()=>{if(!authorized)throw Error('unauthorized');return {rpc:async()=>{calls++;return {error:null};}};}},
  }).settleCatalogOrder;
  const f=new FormData();f.set('orderId',memberId);f.set('settlement','synthetic-paid-1');f.set('amountMinor','5000');f.set('confirm','yes');

@@ -7,6 +7,7 @@ import { settleCatalogOrder } from './catalog-order-actions';
 // SC-019m: sending the same order and settlement number again grants nothing twice (sc19_settle_catalog_order), and the
 // list below holds only unpaid orders, so one that is gone was paid or cancelled.
 const notices:Record<string,string>={paid:'Wpłata zapisana, jednostki przyznane dokładnie raz.',
+ access_retry:'Nie zapisano wpłaty, bo przez chwilę nie dało się sprawdzić dostępu. Możesz potwierdzić ją jeszcze raz.',
  unknown:'Nie wiemy, czy wpłata została zapisana. Zanim spróbujesz ponownie, odśwież stronę i sprawdź to zamówienie na liście poniżej. Jeśli nadal oczekuje na wpłatę, potwierdź ją z tym samym numerem rozliczenia — jednostki nie zostaną przyznane drugi raz. Jeśli zniknęło z listy, jest już opłacone albo anulowane — nie potwierdzaj go ponownie.'};
 const failed='Nie zapisano wpłaty. Sprawdź kwotę, numer rozliczenia i aktualny status zamówienia.';
 
