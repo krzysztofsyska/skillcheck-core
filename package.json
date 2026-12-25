@@ -42,7 +42,7 @@
     "test:legal": "node --experimental-strip-types --test tests/legal.test.mjs tests/legal-docx-sync.test.mjs",
     "test:marketing-consent": "node --experimental-strip-types --test tests/marketing-consent.test.mjs tests/sc19-trial-auto.test.mjs tests/sc019g-free-activation-read-errors.test.mjs tests/sc19-daily-digest.test.mjs",
     "test:auto-free-db": "node --experimental-strip-types --test --test-concurrency=1 tests/sc19-auto-trial-database.test.mjs",
-    "test:buy-preselekcja": "node --experimental-strip-types --test tests/buy-preselekcja.test.mjs tests/buy-next-email-confirmation.test.mjs",
+    "test:buy-preselekcja": "node --experimental-strip-types --test tests/buy-preselekcja.test.mjs tests/buy-next-email-confirmation.test.mjs tests/sc019i-buy-preselekcja-auth-error.test.mjs",
     "test:live-check": "node --test tests/live-check.test.mjs tests/live-membership.test.mjs tests/live-final-audit.test.mjs",
     "test:behavior-guide": "node --test tests/behavior-guide.test.mjs",
     "test:behavior-assessments": "node --test tests/behavior-assessment.test.mjs tests/behavior-database.test.mjs tests/sc015j-closed-process-behaviors.test.mjs tests/sc015l-stage-behavior-read-errors.test.mjs tests/sc015m-interview-action-read-errors.test.mjs tests/sc015o-stage-select-reset.test.mjs tests/sc015n-stage-access-read-errors.test.mjs tests/sc015p-interview-action-access.test.mjs tests/sc015q-session-expired-status-save.test.mjs",
