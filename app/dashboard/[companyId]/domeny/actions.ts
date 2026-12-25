@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
+import { accessForSave } from '../../../../lib/action-access';
 import { companyAccess } from '../../../../lib/company-access';
 import { checkClaim, tenantDomainsEnabled } from '../../../../lib/tenant-domains';
 import { checkDomain } from '../../../../lib/tenant-domain-verifier';
@@ -15,11 +16,13 @@ async function ownerContext(form: FormData) {
   if (!tenantDomainsEnabled(process.env)) notFound();
   const companyId = String(form.get('companyId') ?? '');
   if (!uuidPattern.test(companyId)) redirect('/dashboard');
-  const access = await companyAccess(companyId);
   const back = (status: DomainNotice): never => {
     revalidatePath(`/dashboard/${companyId}/domeny`);
     redirect(`/dashboard/${companyId}/domeny?status=${status}`);
   };
+  // SC-020c: chwilowy błąd odczytu dostępu nie może rzucić wyjątku (zastąpiłby stronę ekranem błędu).
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return back('access_retry');
   if (access.user.id !== access.company.owner_id) back('failed');
   return { ...access, companyId, back };
 }

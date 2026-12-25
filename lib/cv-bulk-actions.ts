@@ -2,7 +2,7 @@
 // real code on a fake client. The 'use server' wrappers in bulk/actions.ts bind the real dependencies;
 // nothing here changes the product contract.
 import { bulkIntakeBlocked, bulkBatchRouteMatches, validateBatchFiles, verifyBulkRegistration, type BulkFileMeta } from './cv-bulk.ts';
-import { loadCurrentRanking, withGroupCurrency } from './preselection-currency.ts';
+import { loadCurrentRanking, withClosedNotice, withGroupCurrency } from './preselection-currency.ts';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,7 +28,9 @@ export async function createBulkBatchCore(deps: BulkActionDeps, companyId: strin
   // A recruiter can edit more than one company, so membership alone is insufficient.
   const recruitment = await client.from('recruitments').select('id')
     .eq('id', recruitmentId).eq('company_id', companyId).maybeSingle();
-  if (recruitment.error || !recruitment.data) return { error: 'Nie znaleziono rekrutacji w tej firmie.' };
+  // SC-005w (#837): nieudany odczyt bazy to nie to samo co brak danych lub dostępu.
+  if (recruitment.error) return { error: 'Nie utworzono paczki z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!recruitment.data) return { error: 'Nie znaleziono rekrutacji w tej firmie.' };
   let checked;
   try { checked = validateBatchFiles(files); } catch (error) { return { error: (error as Error).message }; }
   const created = await client.rpc('cv_bulk_create_batch', { target_recruitment: recruitmentId, request_key: requestKey, files: checked });
@@ -57,10 +59,14 @@ export async function closeBulkUploadCore(deps: BulkActionDeps, companyId: strin
   if (!canEdit || !uuid.test(recruitmentId) || !uuid.test(batchId)) return { error: 'Brak dostępu.' };
   // A batch from another company must not be closed through this company's URL.
   const status = await client.rpc('cv_bulk_batch_status', { target_batch: batchId });
+  // cv_bulk_batch_status reports a missing batch or no access as an error with one of these codes.
+  const notClosed = 'Nie zamknięto wysyłania z powodu chwilowego błędu. Spróbuj ponownie.';
+  if (status.error && !['PT404', '42501'].includes(status.error.code)) return { error: notClosed };
   if (status.error || !bulkBatchRouteMatches(status.data, batchId, recruitmentId)) return { error: 'Brak dostępu.' };
   const recruitment = await client.from('recruitments').select('id')
     .eq('id', recruitmentId).eq('company_id', companyId).maybeSingle();
-  if (recruitment.error || !recruitment.data) return { error: 'Brak dostępu.' };
+  if (recruitment.error) return { error: notClosed };
+  if (!recruitment.data) return { error: 'Brak dostępu.' };
   const result = await client.rpc('cv_bulk_close_upload', { target_batch: batchId });
   // SQL returns the non-negative count of released slots. A null or malformed
   // successful RPC response is not proof that uploading was closed.
@@ -75,7 +81,7 @@ export async function closeBulkUploadCore(deps: BulkActionDeps, companyId: strin
 export async function bulkProgressCore(deps: BulkActionDeps, companyId: string, recruitmentId: string, batchId: string) {
   const { client, canEdit } = await deps.access(companyId);
   if (!uuid.test(recruitmentId) || !uuid.test(batchId)) return null;
-  const recruitment = await client.from('recruitments').select('id')
+  const recruitment = await client.from('recruitments').select('id,position_id,status')
     .eq('id', recruitmentId).eq('company_id', companyId).maybeSingle();
   if (recruitment.error || !recruitment.data) return null;
   // Verify batch ownership before the pump, not only when rendering its result.
@@ -86,6 +92,8 @@ export async function bulkProgressCore(deps: BulkActionDeps, companyId: string, 
   if (status.error || !bulkBatchRouteMatches(status.data, batchId, recruitmentId)) return null;
   const data = status.data as { batch: { recruitment_id: string }; items: { application_id: string | null; group_key: unknown; group_analysis_id?: unknown }[] };
   const ranking = data.items.some(i => i.group_key) ? await loadCurrentRanking(client, data.batch.recruitment_id) : null;
-  return { ...data, items: withGroupCurrency(data.items, ranking) };
+  // A failed status read is a failed refresh: the page keeps the last result and says so.
+  try { return { ...data, items: await withClosedNotice(client, companyId, recruitment.data, withGroupCurrency(data.items, ranking)) }; }
+  catch { return null; }
 }
 

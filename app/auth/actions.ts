@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "../../lib/supabase/server";
+import { isTemporaryAuthError } from "../../lib/auth-read-error.ts";
 import { credentials } from "../../lib/auth-validation";
 import { TENANT_HOST_HEADER, authCallbackUrl, tenantOriginFromHeader } from "../../lib/auth-url";
 import { hasLegalAcceptance, LEGAL_ACCEPTANCE_REVISION, LEGAL_ACCEPTED_DOCUMENTS, LEGAL_VERSION } from "../../lib/legal";
@@ -59,7 +60,8 @@ export async function logout() {
 export async function createCompany(form: FormData) {
   const next = safeNextPath(form.get("next"));
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  if (!user && isTemporaryAuthError(authError)) redirect(withNext("/onboarding?message=temporary", next));
   if (!user) redirect(withNext("/login", next));
   const name = String(form.get("name") ?? "").trim();
   if (!name || name.length > 200) redirect(withNext("/onboarding?message=invalid", next));
@@ -145,13 +147,15 @@ export async function requestPasswordReset(form: FormData) {
   const client = await createClient();
   const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
   if (error?.code === "over_email_send_rate_limit") redirect("/forgot-password?message=rate-limit");
+  if (isTemporaryAuthError(error)) redirect("/forgot-password?message=temporary");
   if (error) redirect("/forgot-password?message=unavailable");
   redirect("/forgot-password?message=sent");
 }
 
 export async function changePassword(form: FormData) {
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  if (!user && isTemporaryAuthError(authError)) redirect("/reset-password?message=temporary");
   if (!user) redirect("/forgot-password?message=expired");
   const password = String(form.get("password") ?? "");
   if (password.length < 12 || password.length > 256 || password !== form.get("confirmation")) redirect("/reset-password?message=invalid");

@@ -120,7 +120,7 @@ function supabaseStub(databaseUrl, objects, state) {
           return `"${column}"`;
         }).join(',');
         const where = [], values = [];
-        let order = '', limit = '';
+        let order = '', limit = '', offset = '';
         for (const [key, value] of url.searchParams) {
           if (key === 'select') continue;
           if (key === 'order') {
@@ -131,12 +131,19 @@ function supabaseStub(databaseUrl, objects, state) {
             }).join(',');
           } else if (key === 'limit') {
             limit = ` limit ${Math.min(Number(value) || 0, 1000)}`;
+          } else if (key === 'offset') {
+            // SC-005o: company panel pages.
+            offset = ` offset ${Math.max(Number(value) || 0, 0)}`;
           } else if (IDENT.test(key) && value.startsWith('eq.')) {
             values.push(value.slice(3)); where.push(`"${key}"::text = $${values.length}`);
+          } else if (IDENT.test(key) && /^(neq|gt)\./.test(value)) {
+            // SC-005n: typed comparison by the real column type, as PostgREST does.
+            const [operator, ...rest] = value.split('.');
+            values.push(rest.join('.')); where.push(`"${key}" ${operator === 'gt' ? '>' : '<>'} $${values.length}`);
           } else throw Object.assign(new Error(`unsupported filter ${key}=${value}`), { status: 400 });
         }
         const sql = `select ${columns} from public."${table}"${where.length ? ' where ' + where.join(' and ') : ''}`;
-        const rows = await asCaller(req.headers.authorization, async client => (await client.query(sql + order + limit, values)).rows);
+        const rows = await asCaller(req.headers.authorization, async client => (await client.query(sql + order + limit + offset, values)).rows);
         const headers = { 'content-type': 'application/json', 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` };
         res.writeHead(200, headers);
         if (req.method === 'HEAD') return res.end();

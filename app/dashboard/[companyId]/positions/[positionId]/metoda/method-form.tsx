@@ -43,7 +43,9 @@ export function MethodForm({ companyId, positionId, initial, revision, staleComp
   const removeRow = (index: number) => setRows(current => current.filter((_, i) => i !== index));
   const stale = new Set(staleCompetencies.map(competencyKey));
 
-  return <form action={action}>
+  // React 19 resetuje formularz po każdej akcji, także odmownej, i listy wracałyby w DOM do pozycji początkowej
+  // mimo stanu — ponowny zapis wysłałby niewybraną wartość. Dlatego reset jest anulowany (SC-014u).
+  return <form action={action} onReset={event => event.preventDefault()}>
     {state.error && <p role="alert" className="notice">{state.error}</p>}
     {state.saved && <p role="status" className="notice">Szkic zapisany. Nic nie obowiązuje, dopóki go nie zatwierdzisz.</p>}
     <input type="hidden" name="expectedRevision" value={expectedRevision} />

@@ -43,6 +43,9 @@ const data = {
 const sessions = { [recA]: ids.session, [recBroken]: uuid(91) };
 // SC-AC-EXPORT-AUDIT: the stub's audit RPC succeeds unless the test switches it off.
 const audit = { fail: false, calls: [] };
+// SC-016x (#730): a closing time for one subtest (summer); undefined = the fixture as it is.
+const clock = { closedAt: undefined };
+const withClock = payload => { if (clock.closedAt) { payload.session.status = 'closed'; payload.session.closedAt = clock.closedAt; } return payload; };
 // R3-AC-NAMES: off = the name RPC does not exist (404, as before the migration); on = it answers
 // only for company A + its recruitment, like the database (42501 for anything else).
 const names = { on: false, calls: [] };
@@ -63,7 +66,7 @@ async function startStub(t, requests) {
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
       const args = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       if (name === 'ac_session_find') return res.end(JSON.stringify(sessions[args.recruitment] ?? null));
-      if (name === 'ac_session_read') return res.end(JSON.stringify(args.session === ids.session ? sessionPayload() : broken()));
+      if (name === 'ac_session_read') return res.end(JSON.stringify(args.session === ids.session ? withClock(sessionPayload()) : broken()));
       if (name === 'record_assessment_center_session_export') {
         audit.calls.push(args);
         if (audit.fail) { res.statusCode = 503; return res.end(JSON.stringify({ code: '57P03', message: 'synthetic audit outage' })); }
@@ -81,7 +84,10 @@ async function startStub(t, requests) {
       res.statusCode = 404; return res.end(JSON.stringify({ code: 'PGRST202', message: 'unknown rpc' }));
     }
     let rows = [...(data[name] ?? [])];
-    for (const [key, value] of url.searchParams) if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+    for (const [key, value] of url.searchParams) {
+      if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+      if (value.startsWith('gt.')) rows = rows.filter(row => String(row[key]) > value.slice(3));
+    }
     res.end(JSON.stringify(req.headers.accept?.includes('application/vnd.pgrst.object+json') ? rows[0] ?? null : rows));
   });
   await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));
@@ -146,6 +152,17 @@ test('SC-AC-SESSION HTTP: session page renders the evidence report, isolates con
     assert.doesNotMatch(html, FOREIGN);
     // Reading the page changes nothing: its two read RPCs (plus the layout's read-only brand lookup), every other request is a GET.
     assert.deepEqual(Array.from(new Set(seen.filter(request => request.method !== 'GET' && request.name !== 'brand_published').map(request => `${request.method} ${request.name}`))).sort(), ['POST ac_assessor_display_names', 'POST ac_session_find', 'POST ac_session_read']);
+  });
+
+  await t.test('SC-016x: czas polski zimą (otwarcie, UTC+1) i latem (zamknięcie, UTC+2); dateTime zostaje surowy', async () => {
+    const winter = await get(base, companyA, recA);
+    assert.match(winter.html, /<time date[Tt]ime="2026-11-12T09:01:00\+00:00">12 listopada 2026 10:01 \(czasu polskiego\)<\/time>/);
+    clock.closedAt = '2026-07-10T10:00:00+00:00';
+    try {
+      const summer = await get(base, companyA, recA);
+      assert.match(summer.html, /zamknięta <time date[Tt]ime="2026-07-10T10:00:00\+00:00">10 lipca 2026 12:00 \(czasu polskiego\)<\/time>/);
+      assert.doesNotMatch(summer.html, /\d{2}:\d{2}:\d{2}\+00:00<\/time>/);
+    } finally { clock.closedAt = undefined; }
   });
 
   await t.test('missing data stays "brak danych"; no points, ranking position or hiring suggestion anywhere', async () => {

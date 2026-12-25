@@ -1,19 +1,35 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
+import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
 import type { EditorState } from '../../../../../lib/position-fields';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Sprawdź formularz.';
+// SC-015p (#881): przekierowanie do logowania i notFound() to wyjątki Next.js, więc idą dalej zamiast na formularz.
+const errorMessage = (error: unknown) => {
+  unstable_rethrow(error);
+  return error instanceof Error ? error.message : 'Sprawdź formularz.';
+};
+// SC-015m (#843): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
+const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
+const readFailed = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.';
+const noteSessionExpired = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
+  + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
+const noteNoAccess = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapisana, ale zostaje w formularzu. '
+  + 'Skopiuj ją, zanim opuścisz stronę.';
+const digest = (error: unknown) => String((error as { digest?: unknown } | null)?.digest);
 
 async function editor(companyId: string, recruitmentId: string) {
-  const access = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) throw new Error(readFailed);
   if (!access.canEdit) throw new Error('Masz dostęp tylko do odczytu.');
   const { data, error } = await access.client.from('recruitments').select('id')
     .eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
+  if (temporary(error)) throw new Error(readFailed);
   if (error || !data) throw new Error('Nie znaleziono rekrutacji w tej firmie.');
   return access.client;
 }
@@ -107,6 +123,7 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
       client.from('applications').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
       client.from('assessment_stages').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).maybeSingle(),
     ]);
+    if (temporary(application.error) || temporary(stage.error)) throw new Error(readFailed);
     if (application.error || stage.error || !application.data || !stage.data) throw new Error('Nie znaleziono etapu ani zgłoszenia.');
     const current = await client.from('candidate_assessments').select('id,updated_at,status')
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId).maybeSingle();
@@ -126,5 +143,11 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
     if (write.error || !write.data) throw new Error('Nie zapisano notatki; odśwież i sprawdź konflikt.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true, updatedAt: write.data.updated_at };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) {
+    // Autozapis działa w tle: przejście do logowania zabrałoby notatkę, której jeszcze nie zapisano,
+    // a notFound() odrzuciłoby wywołanie bez żadnego komunikatu na stronie.
+    if (isLoginRedirect(error)) return { error: noteSessionExpired };
+    if (digest(error) === 'NEXT_HTTP_ERROR_FALLBACK;404') return { error: noteNoAccess };
+    return { error: errorMessage(error) };
+  }
 }

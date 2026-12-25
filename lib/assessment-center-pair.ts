@@ -1,11 +1,12 @@
 import { evaluateAssessmentCenter } from './assessment-center-evaluation.ts';
 import { parseExerciseDefinition } from './exercise-definition.ts';
-import { AC_PAIR_PACKAGE_MISSING_TEXT } from './assessment-center-session.ts';
+import { AC_NOT_SHORTLISTED_TEXT, AC_PAIR_PACKAGE_MISSING_TEXT, acNotShortlisted } from './assessment-center-session.ts';
 
 /** SC-016c: user-facing text for an error returned by `ac_assign_pair`. */
-export function assessmentCenterPairAssignError(code: string | undefined): string {
+export function assessmentCenterPairAssignError(code: string | undefined, message?: string): string {
   if (code === 'PT402') return AC_PAIR_PACKAGE_MISSING_TEXT;
   if (code === 'PT409') return 'Asesorzy zostali już przypisani. Odśwież stronę.';
+  if (acNotShortlisted(message)) return AC_NOT_SHORTLISTED_TEXT;
   return 'Nie przypisano asesorów. Sprawdź skład zespołu i stan rekrutacji.';
 }
 

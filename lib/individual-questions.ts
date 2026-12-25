@@ -15,6 +15,7 @@ import {
   buildIndividualQuestions, individualQuestionsAllowed, isExerciseAiEnabled, type IndividualQuestion,
 } from './exercise-ai.ts';
 import { buildInterviewGaps, type InterviewGapRow } from './interview-gaps.ts';
+import { closedProcessNotice, closedProcessReason } from './screening-closed.ts';
 import { prepareScreening } from './screening.ts';
 import { loadScreeningContext } from './screening-flow.ts';
 import { screeningStatus } from './screening-ui.ts';
@@ -36,7 +37,9 @@ export type IndividualQuestionsStatus =
   /** CV or requirements changed, re-analysis requested, or the shortlist points to an older analysis/review. */
   | 'outdated'
   /** The data read was inconsistent; fail closed. */
-  | 'unavailable';
+  | 'unavailable'
+  /** The process is finished: no new analysis can be started, so no questions are shown. */
+  | 'closed_process';
 
 export type ShortlistEntrySnapshot = {
   application_id: string; analysis_id: string; review_id: string; removed_at: string | null;
@@ -58,9 +61,14 @@ export type CandidateQuestionsInput = {
   limit?: number;
 };
 
-export type CandidateQuestions = { status: IndividualQuestionsStatus; questions: IndividualQuestion[] };
+type UnreadyStatus = Exclude<IndividualQuestionsStatus, 'ready' | 'closed_process'>;
+export type CandidateQuestions = { questions: IndividualQuestion[] } & (
+  | { status: 'ready' }
+  | { status: UnreadyStatus }
+  | { status: 'closed_process'; closedReason: string }
+);
 
-const none = (status: IndividualQuestionsStatus): CandidateQuestions => ({ status, questions: [] });
+const none = (status: UnreadyStatus): CandidateQuestions => ({ status, questions: [] });
 
 /**
  * Pure gate + builder. `individualQuestionsAllowed` (whole-analysis human
@@ -96,12 +104,21 @@ export type ShortlistCandidateQuestions = CandidateQuestions & {
 
 type Client = SupabaseClient<Database>;
 export type IndividualQuestionsDeps = {
-  /** Current input fingerprint for one application; undefined on any failure. */
-  fingerprint: (client: Client, route: { companyId: string; recruitmentId: string; applicationId: string }) => Promise<string | undefined>;
+  /**
+   * Current CV + requirements of one application: the reason the process is
+   * finished, or the input fingerprint (undefined when it cannot be computed).
+   * null = the context could not be read.
+   */
+  material: (client: Client, route: ApplicationRoute) => Promise<{ fingerprint: string | undefined; closedReason: string | null } | null>;
 };
+type ApplicationRoute = { companyId: string; recruitmentId: string; applicationId: string };
 
-async function defaultFingerprint(client: Client, route: { companyId: string; recruitmentId: string; applicationId: string }) {
-  try { return prepareScreening(await loadScreeningContext(client, route)).fingerprint; } catch { return undefined; }
+async function defaultMaterial(client: Client, route: ApplicationRoute) {
+  let context;
+  try { context = await loadScreeningContext(client, route); } catch { return null; }
+  const closedReason = closedProcessReason(context);
+  if (closedReason) return { fingerprint: undefined, closedReason };
+  try { return { fingerprint: prepareScreening(context).fingerprint, closedReason }; } catch { return { fingerprint: undefined, closedReason }; }
 }
 
 export class IndividualQuestionsError extends Error {}
@@ -117,7 +134,7 @@ const analysisColumns = 'id,application_id,execution_status,input_fingerprint,st
 export async function loadShortlistIndividualQuestions(
   client: Client,
   { companyId, recruitmentId, canEdit, flag }: { companyId: string; recruitmentId: string; canEdit: boolean; flag: string | undefined },
-  deps: IndividualQuestionsDeps = { fingerprint: defaultFingerprint },
+  deps: IndividualQuestionsDeps = { material: defaultMaterial },
 ): Promise<{ candidates: ShortlistCandidateQuestions[]; truncated: boolean } | null> {
   if (!isExerciseAiEnabled(flag) || !canEdit) return null;
   const shortlist = await client.from('recruitment_shortlist_entries')
@@ -166,17 +183,18 @@ async function readCandidateQuestions(
   const readAnalysis = () => client.from('screening_analysis_versions').select(analysisColumns)
     .eq('company_id', companyId).eq('application_id', entry.application_id).eq('recruitment_id', recruitmentId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  const analysis = await readAnalysis();
-  if (analysis.error) return none('unavailable');
+  const [analysis, material] = await Promise.all([readAnalysis(), deps.material(client, route)]);
+  if (analysis.error || !material) return none('unavailable');
+  // Before the analysis state: in a finished process "check the analysis again" cannot be done.
+  if (material.closedReason) return { status: 'closed_process', closedReason: material.closedReason, questions: [] };
   const current = analysis.data as AnalysisSnapshot | null;
   if (!current || current.execution_status !== 'completed') return none('no_analysis');
   const readReview = () => client.from('screening_result_reviews').select('id,analysis_id,review_version,disposition')
     .eq('company_id', companyId).eq('analysis_id', current.id).order('review_version', { ascending: false }).limit(1);
-  const [review, rows, fingerprint] = await Promise.all([
+  const [review, rows] = await Promise.all([
     readReview(),
     client.from('screening_criterion_results').select(criterionColumns)
       .eq('company_id', companyId).eq('analysis_id', current.id).order('criterion_order'),
-    deps.fingerprint(client, route),
   ]);
   if (review.error || rows.error || !Array.isArray(review.data) || review.data.length > 1 || !Array.isArray(rows.data)) {
     return none('unavailable');
@@ -191,7 +209,7 @@ async function readCandidateQuestions(
   }
   return individualQuestionsForCandidate({
     entry, analysis: current, latestReview: (review.data[0] as ReviewSnapshot | undefined) ?? null,
-    rows: rows.data as unknown as CriterionSnapshot[], fingerprint,
+    rows: rows.data as unknown as CriterionSnapshot[], fingerprint: material.fingerprint,
   });
 }
 
@@ -207,7 +225,7 @@ export async function loadCandidateIndividualQuestions(
   { companyId, recruitmentId, applicationId, canEdit, flag }: {
     companyId: string; recruitmentId: string; applicationId: string; canEdit: boolean; flag: string | undefined;
   },
-  deps: IndividualQuestionsDeps = { fingerprint: defaultFingerprint },
+  deps: IndividualQuestionsDeps = { material: defaultMaterial },
 ): Promise<CandidateQuestions | null> {
   if (!isExerciseAiEnabled(flag) || !canEdit) return null;
   const shortlist = await client.from('recruitment_shortlist_entries')
@@ -222,7 +240,7 @@ export async function loadCandidateIndividualQuestions(
   return readCandidateQuestions(client, { companyId, recruitmentId }, entries[0], deps);
 }
 
-export const individualQuestionsStatusLabels: Record<Exclude<IndividualQuestionsStatus, 'ready'>, string> = {
+export const individualQuestionsStatusLabels: Record<UnreadyStatus, string> = {
   no_questions: 'Analiza CV nie wskazała luk z gotowym pytaniem. Ustal pytania samodzielnie, jeśli są potrzebne.',
   not_shortlisted: 'Kandydat nie jest na shortliście.',
   no_analysis: 'Brak ukończonej analizy CV. Pytania pojawią się po analizie i jej zatwierdzeniu.',
@@ -230,3 +248,10 @@ export const individualQuestionsStatusLabels: Record<Exclude<IndividualQuestions
   outdated: 'Analiza CV jest nieaktualna albo nowsza niż wpis na shortliście. Sprawdź analizę ponownie i zaktualizuj shortlistę.',
   unavailable: 'Nie udało się wczytać spójnych danych. Odśwież stronę.',
 };
+
+/** What both screens show instead of questions. */
+export function individualQuestionsMessage(result: Exclude<CandidateQuestions, { status: 'ready' }>): string {
+  return result.status === 'closed_process'
+    ? `${closedProcessNotice(result.closedReason)} Dlatego nie pokazujemy pytań.`
+    : individualQuestionsStatusLabels[result.status];
+}

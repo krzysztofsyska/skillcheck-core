@@ -19,6 +19,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { behaviorRatings } from './behavior-assessment.ts';
 import { exercisePositionMatches, exerciseRecruitmentMatches, exerciseUuid } from './exercise-context-identity.ts';
 import {
@@ -257,7 +258,8 @@ type Client = SupabaseClient<Database>;
 export async function readAcSession(client: Client, recruitmentId: string):
   Promise<{ state: 'unavailable' } | { state: 'none' } | { state: 'error' } | { state: 'invalid' } | { state: 'ok'; session: AssessmentCenterSession }> {
   const found = await client.rpc('ac_session_find', { recruitment: recruitmentId });
-  if (found.error) return { state: 'unavailable' };
+  // SC-016ah (#827): tylko brak funkcji w bazie znaczy „jeszcze niedostępne”; każdy inny błąd może minąć po ponowieniu.
+  if (found.error) return { state: ['PGRST202', '42883'].includes(found.error.code ?? '') ? 'unavailable' : 'error' };
   if (!found.data) return { state: 'none' };
   const read = await client.rpc('ac_session_read', { session: found.data });
   if (read.error) return { state: 'error' };
@@ -265,14 +267,39 @@ export async function readAcSession(client: Client, recruitmentId: string):
   catch { return { state: 'invalid' }; }
 }
 
-/** Etykiety finalistów tej rekrutacji — te same zapytania co na stronie. */
-export async function loadAcFinalistLabels(client: Client, companyId: string, recruitmentId: string) {
-  const applications = await client.from('applications').select('id,candidate_id').eq('company_id', companyId).eq('recruitment_id', recruitmentId);
-  if (applications.error) return null;
-  const candidateIds = Array.from(new Set(applications.data.map(row => row.candidate_id)));
-  const candidates = candidateIds.length
-    ? await client.from('candidates').select('id,first_name,last_name').eq('company_id', companyId).in('id', candidateIds) : null;
-  return acFinalistLabels(applications.data, candidates?.data ?? []);
+/**
+ * Wiersze o podanych id: krótkie listy (adres zapytania), a o wiersze ucięte limitem API pyta ponownie.
+ * `complete: false` = błąd odczytu albo brak wiersza.
+ */
+export async function rowsByIds<T extends { id: string }>(ids: string[], read: (ids: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const rows: T[] = [];
+  let complete = true;
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    let left = ids.slice(offset, offset + 50);
+    while (left.length) {
+      const page = await read(left);
+      if (page.error || !page.data) return { rows, complete: false, failed: true };
+      const got = new Set(page.data.map(row => row.id));
+      const rest = left.filter(id => !got.has(id));
+      if (rest.length === left.length) { complete = false; break; }
+      rows.push(...page.data);
+      left = rest;
+    }
+  }
+  return { rows, complete, failed: false };
+}
+
+/**
+ * SC-016ad (#795): etykiety wskazanych osób tej rekrutacji (nie wszystkich kandydatów). null = nie wczytano
+ * zgłoszeń; `namesComplete: false` = dla części osób nie ma nazwiska, więc strona to mówi, a plik nie powstaje.
+ */
+export async function loadAcFinalistLabels(client: Client, companyId: string, recruitmentId: string, applicationIds: Iterable<string>) {
+  const applications = await rowsByIds(Array.from(new Set(applicationIds)), ids => client.from('applications').select('id,candidate_id')
+    .eq('company_id', companyId).eq('recruitment_id', recruitmentId).in('id', ids));
+  if (applications.failed) return null;
+  const candidates = await rowsByIds(Array.from(new Set(applications.rows.map(row => row.candidate_id))), ids => client.from('candidates')
+    .select('id,first_name,last_name').eq('company_id', companyId).in('id', ids));
+  return { nameOf: acFinalistLabels(applications.rows, candidates.rows), namesComplete: applications.complete && candidates.complete };
 }
 
 /**
@@ -281,6 +308,7 @@ export async function loadAcFinalistLabels(client: Client, companyId: string, re
  */
 async function accessContext(client: Client, companyId: string, recruitmentId: string) {
   const { data: auth, error: authError } = await client.auth.getUser();
+  if (isTemporaryAuthError(authError)) throw new AcSessionExportError('failed');
   if (authError || !auth?.user) throw new AcSessionExportError('unauthenticated');
   const user = auth.user;
   const company = await client.from('companies').select('id,owner_id').eq('id', companyId).maybeSingle();
@@ -338,8 +366,9 @@ export async function exportAcSession(
     if (read.state === 'invalid') throw new AcSessionExportError('changed');
     // Sesja musi dotyczyć dokładnie tej rekrutacji, o którą poproszono.
     if (read.session.session.recruitmentId.toLowerCase() !== recruitmentId) throw new AcSessionExportError('changed');
-    const finalistLabel = await loadAcFinalistLabels(client, companyId, recruitmentId);
-    if (!finalistLabel) throw new AcSessionExportError('failed');
+    const labels = await loadAcFinalistLabels(client, companyId, recruitmentId, read.session.finalists.map(finalist => finalist.applicationId));
+    // SC-016ad: bez nazwisk nie ma pliku ani wpisu o pobraniu — „Finalista” zamiast nazwiska wyglądałoby na pełne dane.
+    if (!labels?.namesComplete) throw new AcSessionExportError('failed');
     const team = await loadAcTeam(client, companyId);
     if (!team) throw new AcSessionExportError('failed');
     // R3-AC-NAMES: nazwy tylko z RPC, które samo sprawdza uprawnienia czytającego; bez nich — etykiety.
@@ -347,7 +376,7 @@ export async function exportAcSession(
     const generatedAt = now().toISOString();
     const csv = acSessionCsv({
       recruitmentId, recruitmentName: recruitment.name, generatedAt, viewerId: user.id,
-      report: buildAssessmentCenterSessionReport(read.session), finalistLabel, assessorLabel: acAssessorLabels(user.id, ownerId, team, names),
+      report: buildAssessmentCenterSessionReport(read.session), finalistLabel: labels.nameOf, assessorLabel: acAssessorLabels(user.id, ownerId, team, names),
     });
     await recordAcSessionExport(client, companyId, recruitmentId, read.session.session.id.toLowerCase());
     return new Response(csv, { headers: {

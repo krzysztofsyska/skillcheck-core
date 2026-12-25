@@ -1,28 +1,37 @@
 'use server';
+import { unstable_rethrow } from 'next/navigation';
 import { companyAccess } from '../../../../../../lib/company-access';
-import { parseRules,parseSubject,parsePreview,revision,safeFailure,requestKey,type RetentionState } from '../../../../../../lib/erasure-preview';
+import { companyReadFailed,parseRules,parseSubject,parsePreview,revision,safeFailure,requestKey,type RetentionState } from '../../../../../../lib/erasure-preview';
 async function access(companyId:string,candidateId:string){
  const a=await companyAccess(companyId);
  if(a.company.owner_id!==a.user.id)throw Error('OWNER_ONLY');
  const candidate=await a.client.from('candidates').select('id').eq('company_id',companyId).eq('id',candidateId).maybeSingle();
- if(candidate.error||!candidate.data)throw Error('UNAVAILABLE');return a.client;
+ // 22P02 to błędny identyfikator, nie chwilowy błąd.
+ if(candidate.error&&candidate.error.code!=='22P02')throw Error('READ_FAILED');
+ if(!candidate.data)throw Error('UNAVAILABLE');return a.client;
+}
+// Przekierowanie do logowania i notFound() to wyjątki Next.js, nie odmowa: idą dalej bez zmian (SC-010f, #888).
+function refusal(error:unknown,companyId:string,temporary:string):RetentionState{
+ unstable_rethrow(error);
+ const failedRead=(error as Error).message==='READ_FAILED'||companyReadFailed(error,companyId);
+ return {error:failedRead?temporary:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'};
 }
 export async function saveRetentionPolicy(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{
- let client;try{client=await access(companyId,candidateId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await access(companyId,candidateId)}catch(e){return refusal(e,companyId,'Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.')}
  let rules,expected,key;try{rules=parseRules(form);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return {error:(e as Error).message}}
  const result=await client.rpc('configure_candidate_retention_policy',{target_company:companyId,expected_revision:expected,policy_rules:rules,request_key:key});
  if(result.error||!result.data)return {error:safeFailure(result.error?.code)};
  return {saved:'Zapisano zasady przechowywania. Nie usunięto żadnych danych.',revision:expected+1};
 }
 export async function confirmSubject(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{
- let client;try{client=await access(companyId,candidateId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await access(companyId,candidateId)}catch(e){return refusal(e,companyId,'Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.')}
  let ids,expected,key;try{ids=parseSubject(form,candidateId);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return {error:(e as Error).message}}
  const result=await client.rpc('confirm_erasure_subject',{target_candidate:candidateId,candidate_ids:ids,expected_revision:expected,request_key:key});
  if(result.error||!result.data)return {error:safeFailure(result.error?.code)};
  return {saved:'Zapisano potwierdzenie tożsamości rekordów. Nie połączono ani nie usunięto danych.',revision:expected+1};
 }
 export async function previewErasure(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{
- let client;try{client=await access(companyId,candidateId)}catch{return {error:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'}}
+ let client;try{client=await access(companyId,candidateId)}catch(e){return refusal(e,companyId,'Nie przygotowano podglądu z powodu chwilowego błędu. Spróbuj ponownie.')}
  const scope=String(form.get('scope_kind'));if(scope!=='candidate_record'&&scope!=='confirmed_subject')return {error:'Wybierz zakres podglądu.'};
  let resolutionId:string|undefined;
  if(scope==='confirmed_subject'){
@@ -37,7 +46,7 @@ export async function previewErasure(companyId:string,candidateId:string,_state:
 }
 
 export async function searchSubjectCandidates(companyId:string,candidateId:string,query:string,after:string|null){
- let client;try{client=await access(companyId,candidateId)}catch{return {error:'Nie udało się sprawdzić uprawnień.',candidates:[],next:null}};
+ let client;try{client=await access(companyId,candidateId)}catch(e){unstable_rethrow(e);return {error:'Nie udało się sprawdzić uprawnień.',candidates:[],next:null}};
  if(typeof query!=='string'||query.length>100||(after!==null&&!/^[0-9a-f-]{36}$/i.test(after)))return {error:'Nieprawidłowe wyszukiwanie.',candidates:[],next:null};
  let q=client.from('candidates').select('id,first_name,last_name').eq('company_id',companyId).order('id').limit(26);
  // Only literal surname prefix; no PostgREST expression assembled from user input.

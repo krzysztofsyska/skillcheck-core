@@ -14,8 +14,8 @@ import * as reportCompetency from '../lib/candidate-report-competency.ts';
 
 const require=createRequire(import.meta.url);
 const directory='../app/dashboard/[companyId]/recruitments/[recruitmentId]/';
-function compile(name){
- return ts.transpileModule(readFileSync(new URL(directory+name,import.meta.url),'utf8'),{
+function compile(name,from=directory){
+ return ts.transpileModule(readFileSync(new URL(from+name,import.meta.url),'utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
 }
 // Execute the installed ReactDOM in Chromium: native form resets are not
@@ -30,6 +30,7 @@ function browserBundle(){
   ['scheduler','scheduler','scheduler.development.js'],
  ])modules[name]=readFileSync(join(dirname(require.resolve(packageName)),'cjs',file),'utf8');
  modules['./competency-actions']='exports.saveCompetencyReview=(route,attemptId,version,state,form)=>window.saveReview(route,attemptId,version,state,[...form]);';
+ modules['../../../../../lib/competency-access']=compile('competency-access.ts','../lib/');
  modules.form=compile('competency-forms.tsx');
  return `(() => {
   const process={env:{NODE_ENV:'development'}},cache={};
@@ -57,6 +58,7 @@ for(const scenario of ['invalid quote','version conflict'])test('review preserve
  const mocks={
   'next/cache':{revalidatePath(){revalidated++;}},
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
+  '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
   '../../../../../lib/competency-staff-response':response,

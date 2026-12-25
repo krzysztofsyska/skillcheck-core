@@ -3,12 +3,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { accessForSave, accessReadFailed } from '../../../../lib/action-access';
 import { companyAccess } from '../../../../lib/company-access';
 import {
   BRAND_ASSET_BUCKET, BRAND_ASSET_LIMITS, brandConfigFromForm, brandObjectPath, brandingEnabled, validateBrandAsset,
   type BrandAssetKind,
 } from '../../../../lib/brand-config';
 import { brandErrorStatus } from '../../../../lib/brand-server';
+import { messages } from './messages';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const field = (form: FormData, name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
@@ -19,27 +21,49 @@ async function ownerContext(form: FormData) {
   const companyId = field(form, 'companyId');
   if (!brandingEnabled() || !uuid.test(companyId)) redirect('/dashboard');
   const access = await companyAccess(companyId);
-  const back = (status: string, extra = ''): never => {
-    revalidatePath(`/dashboard/${companyId}`, 'layout');
-    redirect(`/dashboard/${companyId}/marka?status=${encodeURIComponent(status)}${extra}`);
-  };
+  const back = backTo(companyId);
   if (access.user.id !== access.company.owner_id) back('forbidden');
   return { ...access, companyId, back };
 }
 
-export async function saveBrandDraft(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+const backTo = (companyId: string) => (status: string, extra = ''): never => {
+  revalidatePath(`/dashboard/${companyId}`, 'layout');
+  redirect(`/dashboard/${companyId}/marka?status=${encodeURIComponent(status)}${extra}`);
+};
+
+/** SC-020d: chwilowy błąd odczytu dostępu wraca na stronę marki zamiast zastąpić ją ekranem błędu.
+ * Szkic (saveBrandDraft) obsługuje go sam, żeby wpisane wartości zostały w formularzu. */
+async function ownerContextOrBack(form: FormData) {
+  return await accessForSave(ownerContext(form)) ?? backTo(field(form, 'companyId'))('access_retry');
+}
+
+export type BrandDraftState = { error?: string };
+
+/** Odmowa wraca jako tekst, żeby wpisane wartości zostały w formularzu; udany zapis przekierowuje. */
+export async function saveBrandDraft(_state: BrandDraftState, form: FormData): Promise<BrandDraftState> {
+  const context = await accessForSave(ownerContext(form));
+  if (!context) return { error: accessReadFailed };
+  const { client, companyId, back } = context;
   const parsed = brandConfigFromForm(form);
-  if (!parsed.ok) back('invalid', `&message=${encodeURIComponent(parsed.error)}`);
+  if (!parsed.ok) return { error: `${messages.invalid} ${parsed.error}` };
   const asset = (name: string) => { const v = field(form, name); return uuid.test(v) ? v : null; };
   const { error } = await client.rpc('brand_save_draft', {
-    target_company: companyId, draft_config: parsed.ok ? parsed.value : null, logo: asset('logo'), favicon: asset('favicon'),
+    target_company: companyId, draft_config: parsed.value, logo: asset('logo'), favicon: asset('favicon'),
   });
-  back(error ? brandErrorStatus(error.message) : 'draft_saved');
+  if (error) return { error: messages[brandErrorStatus(error.message)] };
+  return back('draft_saved');
+}
+
+/** SC-020f: odmowa polityki Storage → limit; odrzucenie samego pliku (413/415) → plik; reszta (timeout, połączenie, 429, 5xx) → chwilowy błąd. */
+function storageRefusal(error: { message: string; status?: number; statusCode?: string }) {
+  const code = error.statusCode ?? '';
+  if (/row-level security|policy|403|unauthorized/i.test(`${error.message} ${code}`)) return 'asset_limit';
+  if ([413, 415].includes(Number(error.status)) || code === '413' || code === '415') return 'asset_invalid';
+  return 'asset_retry';
 }
 
 export async function uploadBrandAsset(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const kind = field(form, 'kind') as BrandAssetKind;
   const file = form.get('file');
   if (kind !== 'logo' && kind !== 'favicon') back('asset_invalid');
@@ -59,7 +83,7 @@ export async function uploadBrandAsset(form: FormData) {
   });
   // Właściciel jest już sprawdzony, więc odmowa polityki Storage oznacza w praktyce
   // limit 60 obiektów firmy w koszyku.
-  if (stored.error) back(/row-level security|policy|403|unauthorized/i.test(`${stored.error.message} ${(stored.error as { statusCode?: string }).statusCode ?? ''}`) ? 'asset_limit' : 'asset_invalid');
+  if (stored.error) back(storageRefusal(stored.error));
   const { error } = await client.rpc('brand_register_asset', {
     target_company: companyId, asset_kind: kind, object_path: path, asset_mime: checked.value.mime,
     asset_size: bytes.length, asset_sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -68,7 +92,7 @@ export async function uploadBrandAsset(form: FormData) {
 }
 
 export async function publishBrandDraft(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const draftId = field(form, 'draftId');
   const updatedAt = field(form, 'draftUpdatedAt');
   if (!uuid.test(draftId) || !updatedAt || updatedAt.length > 64) back('draft_changed');
@@ -79,7 +103,7 @@ export async function publishBrandDraft(form: FormData) {
 }
 
 export async function rollbackBrand(form: FormData) {
-  const { client, companyId, back } = await ownerContext(form);
+  const { client, companyId, back } = await ownerContextOrBack(form);
   const versionId = field(form, 'versionId');
   if (!uuid.test(versionId)) back('version_unavailable');
   const { error } = await client.rpc('brand_rollback', { target_company: companyId, target_version: versionId });

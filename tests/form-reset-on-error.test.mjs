@@ -14,6 +14,7 @@ const forms = [
   [`${base}/assessment-forms.tsx`, 'rename', 'renameSaved'],
   [`${base}/assessment-forms.tsx`, 'action', 'saved'],
   [`${base}/exercise-ai-approval.tsx`, 'action', 'saved'],
+  [`${base}/paired-assessor-form.tsx`, 'submit', 'saved'],
 ];
 
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

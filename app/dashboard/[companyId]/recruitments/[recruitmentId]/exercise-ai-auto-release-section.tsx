@@ -4,6 +4,7 @@ import type { Database } from '../../../../../lib/supabase/database.types';
 import { ExerciseAiAutoReleaseSwitch } from './exercise-ai-auto-release';
 import { COMPETENCY_PACKAGE_MISSING_TEXT, exerciseAiAutoAccessEnabled, exerciseAiAutoAccessPackageState, parseExerciseAiAutoAccess } from '../../../../../lib/exercise-ai-auto-access';
 import type { ExerciseAiAutoAccess as AutoAccess } from '../../../../../lib/exercise-ai-auto-access';
+import { polishDateTime } from '../../../../../lib/polish-date-time';
 
 type Props = { client: SupabaseClient<Database>; companyId: string; recruitmentId: string; canEdit: boolean; editable: boolean };
 
@@ -13,7 +14,7 @@ export async function ExerciseAiAutoReleaseSection({ client, companyId, recruitm
   const read = await client.rpc('read_exercise_ai_settings', { target_company: companyId, target_recruitment: recruitmentId });
   const current = read.error || typeof read.data !== 'boolean' ? null : read.data;
   // R1-AUTO-ACCESS: w trybie automatycznym baza wydaje dostęp do zwolnionego testu AI kandydatom
-  // z krótkiej listy (bez kliknięcia, idempotentnie) i zwraca listę. Niczego nie wysyła kandydatom.
+  // z shortlisty (bez kliknięcia, idempotentnie) i zwraca listę. Niczego nie wysyła kandydatom.
   let access: AutoAccess | 'package_required' | null | undefined;
   if (current === true && exerciseAiAutoAccessEnabled()) {
     // SC-016f: na produkcji (sprzedaż na żywo) bez potwierdzonego pakietu nie wołamy bazy (ona i tak odmawia PT402).
@@ -32,17 +33,22 @@ export async function ExerciseAiAutoReleaseSection({ client, companyId, recruitm
   </>;
 }
 
+// SC-014e (issue #721): termin rozpoczęcia w polskim formacie; nieczytelna wartość nigdy nie trafia na ekran surowo.
+function startByText(startBy: string): string {
+  return Number.isNaN(Date.parse(startBy)) ? 'termin rozpoczęcia nieznany, odśwież stronę' : `rozpoczęcie do ${polishDateTime(startBy)}`;
+}
+
 export function ExerciseAiAutoAccessList({ value, companyId, recruitmentId }: { value: AutoAccess | 'package_required' | null; companyId: string; recruitmentId: string }) {
   const base = `/dashboard/${companyId}/recruitments/${recruitmentId}/applications`;
   return <section>
     <h2>Dostęp do testu kompetencji wydany automatycznie</h2>
     {value === 'package_required' ? <p role="alert">{COMPETENCY_PACKAGE_MISSING_TEXT}</p> : !value ? <p role="alert">Nie udało się sprawdzić ani wydać dostępu automatycznie. Odśwież stronę za chwilę.</p> : <>
-      <p>W trybie „Automatycznie” kandydaci z krótkiej listy dostają dostęp do zatwierdzonego testu bez Twojego kliknięcia.
+      <p>W trybie „Automatycznie” kandydaci z shortlisty dostają dostęp do zatwierdzonego testu bez Twojego kliknięcia.
         Nic nie jest wysyłane kandydatom: link przekazujesz sam. Na stronie zadań kandydata wybierz „Rotuj link”, aby otrzymać link do przekazania.</p>
       {value.issued > 0 && <p role="status">Wydano teraz: {value.issued}.</p>}
       {value.truncated && <p>Pokazano {value.access.length} najnowszych z {value.total} dostępów wydanych automatycznie.</p>}
       {value.access.length === 0 ? <p>Brak dostępów wydanych automatycznie.</p> : <ul>{value.access.map(row => <li key={row.grantId}>
-        {row.candidateName || 'Kandydat'} — {row.title} (wersja {row.version}) · {row.revoked ? 'dostęp odwołany' : `rozpoczęcie do ${row.startBy}`}
+        {row.candidateName || 'Kandydat'} — {row.title} (wersja {row.version}) · {row.revoked ? 'dostęp odwołany' : startByText(row.startBy)}
         {' '}<Link href={`${base}/${row.applicationId}/exercises`}>Strona zadań kandydata (link do przekazania)</Link>
       </li>)}</ul>}
     </>}

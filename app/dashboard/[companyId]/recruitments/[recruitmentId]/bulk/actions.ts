@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { accessForSave } from '../../../../../../lib/action-access';
 import { companyAccess } from '../../../../../../lib/company-access';
 import { bulkMoveTargetMatches, groupMoveConfirmed, type BulkFileMeta, type BulkGroup } from '../../../../../../lib/cv-bulk';
 import { bulkProgressCore, closeBulkUploadCore, createBulkBatchCore, type BulkActionDeps, type CreatedBatch } from '../../../../../../lib/cv-bulk-actions';
@@ -28,7 +29,10 @@ export async function bulkProgress(companyId: string, recruitmentId: string, bat
 export type MoveState = { error?: string; saved?: boolean };
 export async function movePreselectionGroup(companyId: string, recruitmentId: string, applicationId: string, expectedUpdatedAt: string,
   _state: MoveState, form: FormData): Promise<MoveState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  // SC-005ad (#869): nieudany odczyt dostępu nie może zastąpić wypełnionego formularza ekranem błędu.
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: 'Nic nie przeniesiono z powodu chwilowego błędu. Spróbuj ponownie.' };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   const group = String(form.get('group') ?? '') as BulkGroup;
   if (!['passed', 'review', 'rejected'].includes(group) || !uuid.test(applicationId) || !uuid.test(recruitmentId)) {
@@ -39,7 +43,9 @@ export async function movePreselectionGroup(companyId: string, recruitmentId: st
   // before changing a group, including users with membership in several firms.
   const target = await client.from('applications').select('id,company_id,recruitment_id')
     .eq('id', applicationId).eq('company_id', companyId).eq('recruitment_id', recruitmentId).maybeSingle();
-  if (target.error || !bulkMoveTargetMatches(target.data, companyId, recruitmentId, applicationId)) {
+  // SC-005x (#841): nieudany odczyt bazy to nie to samo co brak kandydata.
+  if (target.error) return { error: 'Nic nie przeniesiono z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!bulkMoveTargetMatches(target.data, companyId, recruitmentId, applicationId)) {
     return { error: 'Nie znaleziono kandydata w tej rekrutacji.' };
   }
   const note = String(form.get('note') ?? '').trim();

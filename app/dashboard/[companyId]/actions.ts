@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
 import { parsePosition, type EditorState } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
@@ -10,7 +11,9 @@ import { requirementFlags } from "../../../lib/requirement-flags";
 // i zgodność tekstu wymagania z aktualnym profilem stanowiska. Nie dotyka
 // public.positions, więc nie unieważnia żadnej analizy CV ani korekt rekrutera.
 export async function setRequirementFlag(companyId: string, positionId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const criterionId = String(form.get("criterionId") ?? "");
   const expectedText = String(form.get("expectedText") ?? "");
@@ -29,7 +32,9 @@ export async function setRequirementFlag(companyId: string, positionId: string, 
 }
 
 export async function savePosition(companyId: string, positionId: string | null, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   let input;
   try { input = parsePosition(form); } catch (error) { return { error: error instanceof Error ? error.message : "Sprawdź formularz." }; }
@@ -42,7 +47,9 @@ export async function savePosition(companyId: string, positionId: string | null,
   redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
 }
 export async function saveProfile(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const text = (key: string) => String(form.get(key) ?? "").trim();
   const industry = text("industry"), description = text("description"), work_environment = text("work_environment");
@@ -54,7 +61,9 @@ export async function saveProfile(companyId: string, _state: EditorState, form: 
   return { saved: true };
 }
 export async function createRecruitment(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const name = String(form.get("name") ?? "").trim();
   const positionId = String(form.get("position_id") ?? "");

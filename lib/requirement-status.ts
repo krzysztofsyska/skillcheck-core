@@ -9,6 +9,7 @@
 // o zatrudnieniu. screening_analysis_versions.overall_score jest w bazie trwale NULL
 // i nic tutaj tego nie zastępuje. Brak informacji w CV nie przesądza o braku kwalifikacji.
 
+import { fallbackGapQuestion } from './gap-question.ts';
 import type { PositionRequirement, RequirementMark } from './requirement-flags.ts';
 
 export const requirementStatuses = [
@@ -55,9 +56,7 @@ export const statusPublishesEvidence = (status: RequirementStatus) => publishing
 const gapStatuses = new Set<RequirementStatus>(['partial', 'missing', 'contradicted', 'rejected']);
 export const isRequirementGap = (status: RequirementStatus) => gapStatuses.has(status);
 
-/** To samo zdanie, którego używa „Przygotowanie do rozmowy": rekruter nie dostaje dwóch pytań o to samo. */
-export const fallbackGapQuestion =
-  'Poproś o konkretny przykład z pracy, który pokazuje to wymaganie: sytuację, własne działania i rezultat.';
+export { fallbackGapQuestion };
 
 export const noMissingDataDisclaimer = 'Brak informacji w CV nie przesądza o braku kwalifikacji.';
 

@@ -7,6 +7,7 @@ import {
   individualQuestionsForCandidate, loadShortlistIndividualQuestions, loadCandidateIndividualQuestions,
   INDIVIDUAL_QUESTIONS_MAX_CANDIDATES,
 } from '../lib/individual-questions.ts';
+import { fallbackGapQuestion } from '../lib/gap-question.ts';
 import { EXERCISE_AI_MAX_INDIVIDUAL_QUESTIONS } from '../lib/exercise-ai.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -88,6 +89,17 @@ test('dedupe and limit are passed through to buildIndividualQuestions', () => {
   assert.deepEqual(edited.questions.map(q => [q.question, q.source]), [['Poprawione?', 'edited']]);
 });
 
+test('SC-005c: every row with an unsupported AI claim gets the neutral question about its own requirement', () => {
+  const unsupported = n => row(n, { missing_info: null, suggested_question: fallbackGapQuestion });
+  const result = individualQuestionsForCandidate(input({ rows: [unsupported(1), row(2), unsupported(3),
+    { ...unsupported(4), criterion_text_snapshot: 'Wymaganie 1' }] }));
+  assert.deepEqual(result.questions.map(q => [q.requirement, q.question, q.missingInfo]), [
+    ['Wymaganie 1', fallbackGapQuestion, null], ['Wymaganie 2', 'Pytanie 2?', 'Brak 2'], ['Wymaganie 3', fallbackGapQuestion, null],
+  ]);
+  // A row the model itself marked "missing" without a question is still skipped.
+  assert.equal(individualQuestionsForCandidate(input({ rows: [row(1, { suggested_question: null })] })).status, 'no_questions');
+});
+
 // --- loader with a fake RLS client ---------------------------------------
 function fakeClient(tables) {
   const calls = [];
@@ -122,7 +134,8 @@ const baseTables = (overrides = {}) => ({
   ...overrides,
 });
 const args = { companyId: uuid(1), recruitmentId: uuid(2), canEdit: true, flag: 'true' };
-const deps = { fingerprint: async () => FP };
+const material = fingerprint => async () => ({ fingerprint, closedReason: null });
+const deps = { material: material(FP) };
 
 test('loader: flag off or no edit rights → null and no database reads', async () => {
   for (const extra of [{ flag: undefined }, { flag: 'false' }, { flag: 'TRUE' }, { canEdit: false }]) {
@@ -239,7 +252,7 @@ test('single: same human-approval gate as the list', async () => {
   const client = fakeClient(baseTables({ screening_result_reviews: () => ({ data: [], error: null }) }));
   assert.equal((await loadCandidateIndividualQuestions(client, one, deps)).status, 'awaiting_review');
   const stale = fakeClient(baseTables());
-  assert.equal((await loadCandidateIndividualQuestions(stale, one, { fingerprint: async () => 'b'.repeat(64) })).status, 'outdated');
+  assert.equal((await loadCandidateIndividualQuestions(stale, one, { material: material('b'.repeat(64)) })).status, 'outdated');
 });
 
 test('UI: candidate task page shows the questions read-only, behind flag and edit rights', () => {
@@ -251,4 +264,14 @@ test('UI: candidate task page shows the questions read-only, behind flag and edi
   assert.match(section, /nie wchodzą do wspólnego wyniku testu kompetencji/);
   assert.match(section, /nic nie zostało wysłane kandydatowi/);
   assert.doesNotMatch(section, /'use client'|<form|action=/);
+});
+
+test('SC-005d: interview screen imports the shared neutral question and holds no copy of it', () => {
+  const pageUrl = new URL('../app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/interview/page.tsx', import.meta.url);
+  const page = readFileSync(pageUrl, 'utf8');
+  const specifier = page.match(/import \{ fallbackGapQuestion \} from '([^']+)';/);
+  assert.ok(specifier, 'page must import fallbackGapQuestion');
+  assert.equal(new URL(`${specifier[1]}.ts`, pageUrl).href, new URL('../lib/gap-question.ts', import.meta.url).href);
+  assert.match(page, /\{gap\.question \?\? fallbackGapQuestion\}/);
+  assert.equal(page.includes('Poproś o konkretny przykład'), false);
 });

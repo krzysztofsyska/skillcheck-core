@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  individualQuestionsStatusLabels, INDIVIDUAL_QUESTIONS_MAX_CANDIDATES, type ShortlistCandidateQuestions,
+  individualQuestionsMessage, INDIVIDUAL_QUESTIONS_MAX_CANDIDATES, type ShortlistCandidateQuestions,
 } from '../../../../../lib/individual-questions';
 
 /**
@@ -26,7 +26,7 @@ export function IndividualQuestionsSection({ companyId, recruitmentId, candidate
           <p>Wymaganie: {question.requirement}{question.source === 'edited' && <small> · skorygowane przez człowieka</small>}</p>
           {question.missingInfo && <p>Czego brakuje: {question.missingInfo}</p>}
         </li>)}</ol>
-        : <p role="status">{individualQuestionsStatusLabels[candidate.status]}</p>}
+        : <p role="status">{individualQuestionsMessage(candidate)}</p>}
       <p><Link href={`${base}/applications/${candidate.applicationId}/screening`}>Analiza CV tego kandydata</Link></p>
     </article>)}
     {truncated && <p role="status">Pokazano pierwszych {INDIVIDUAL_QUESTIONS_MAX_CANDIDATES} kandydatów z shortlisty.</p>}

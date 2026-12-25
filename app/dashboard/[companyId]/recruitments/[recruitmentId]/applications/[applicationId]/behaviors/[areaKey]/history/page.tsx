@@ -3,12 +3,14 @@ import { notFound } from 'next/navigation';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../../../../../../lib/behavior-context';
 import { behaviorGuideDefinitions } from '../../../../../../../../../../lib/behavior-guide';
 import { behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing, parseHistoryBefore } from '../../../../../../../../../../lib/behavior-assessment';
+import { loadEntryAuthorLabels } from '../../../../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../../../../lib/polish-date-time';
 
 export default async function BehaviorHistory({ params, searchParams }: {
   params: Promise<BehaviorRoute & { areaKey: string }>; searchParams: Promise<{ before?: string }>;
 }) {
   const route = await params;
-  const { client, user, candidate, base } = await loadBehaviorContext(route);
+  const { client, user, company, candidate, base } = await loadBehaviorContext(route);
   const area = behaviorGuideDefinitions.find(area => area.id === route.areaKey);
   if (!area) notFound();
   let before;
@@ -21,6 +23,7 @@ export default async function BehaviorHistory({ params, searchParams }: {
   const unavailable = result.error && behaviorSchemaMissing(result.error.code);
   if (result.error && !unavailable) throw new Error('Nie udało się wczytać historii ocen.');
   const entries = result.data?.slice(0, 20) ?? [];
+  const author = await loadEntryAuthorLabels(client, route.companyId, route.recruitmentId, user.id, company.owner_id, entries.map(entry => entry.author_id));
   return <main className="workspace"><section><Link href={`${base}#${area.id}`}>← Oceny z dowodami</Link>
     <h1>Historia — {area.label}</h1><p>{candidate.first_name} {candidate.last_name}</p>
     <p>Każdy wpis zachowuje autora, uzasadnienie i profil stanowiska z chwili zapisu. Poprawki tworzą kolejne wersje.</p>
@@ -29,7 +32,7 @@ export default async function BehaviorHistory({ params, searchParams }: {
       {!entries.length && <p>Brak wpisów na tej stronie historii.</p>}
       {entries.map(entry => <article key={entry.id}>
         <h2>Wersja {entry.version} — {behaviorRatings.find(([key]) => key === entry.rating)?.[1]}</h2>
-        <p>{new Date(entry.created_at).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' })} · Autor: {entry.author_id === user.id ? 'Ty' : entry.author_id}</p>
+        <p>{polishDateTime(entry.created_at)} · Autor: {author(entry.author_id)}</p>
         <p>Wymagany poziom przy ocenie: <strong>{entry.required_level}</strong></p>
         <p className="cv-text">{entry.evidence || 'Nie zapisano dodatkowej notatki.'}</p>
         <details><summary>Profil stanowiska z chwili oceny</summary>
