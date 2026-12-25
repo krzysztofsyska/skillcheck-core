@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '../../../lib/supabase/server';
+import { isTemporaryAuthError } from '../../../lib/auth-read-error';
 import { aiCostError, parseFxForm, parseOtherCostForm, type AiCostNotice } from '../../../lib/ai-cost-dashboard';
 
 const back = (form: FormData) => {
@@ -23,6 +24,8 @@ async function rpc(name: 'sc021_operator_add_fx_rate' | 'sc021_operator_add_othe
   success: AiCostNotice, query: string) {
   const client = await createClient();
   const { data: { user }, error: authError } = await client.auth.getUser();
+  // The login service did not answer: nothing was sent to the database, so say so instead of asking for a new login.
+  if (!user && isTemporaryAuthError(authError)) done('auth_retry', query);
   if (authError || !user) redirect('/login');
   const { error } = await client.rpc(name, args as never);
   if (error?.code === '42501') notFound();
