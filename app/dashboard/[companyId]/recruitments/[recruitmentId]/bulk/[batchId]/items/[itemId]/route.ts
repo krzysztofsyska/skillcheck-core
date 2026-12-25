@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { createClient } from '../../../../../../../../../lib/supabase/server';
+import { isTemporaryAuthError } from '../../../../../../../../../lib/auth-read-error';
 import { buildExtraction, BulkIntakeError, BULK_EXTRACT_BUDGET_MS, BULK_MAX_FILE_BYTES, type BulkFileKind } from '../../../../../../../../../lib/cv-bulk';
 import { extractBulkCv } from '../../../../../../../../../lib/cv-bulk-extract';
 import { ocrImage } from '../../../../../../../../../lib/cv-ocr';
@@ -21,7 +22,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ com
   const { companyId, recruitmentId, batchId, itemId } = await params;
   if (![companyId, recruitmentId, batchId, itemId].every(id => uuid.test(id))) return Response.json({ error: 'not_found' }, { status: 404, headers });
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  // SC-005ag (#907): the login service did not answer for a moment. That is not a missing session: 503 lets the uploader retry.
+  if (isTemporaryAuthError(authError)) return Response.json({ error: 'unavailable' }, { status: 503, headers });
   if (!user) return Response.json({ error: 'unauthorized' }, { status: 401, headers });
   // Write access first, so read-only members never trigger file reading or OCR (the SQL write check stays authoritative).
   const [company, membership] = await Promise.all([
