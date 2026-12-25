@@ -182,8 +182,8 @@ async function emptyCompetencySection(client: SupabaseClient<Database>, route: R
     const state = await loadCompetencyPackageState(client, route.companyId);
     return { kind: 'empty', message: competencyEmptyMessage(state) };
   }
-  // Próba w stanie in_progress/submitted przy pustej liście: kandydat zaczął między dwoma odczytami.
-  if (access.access.some(row => row.state === 'in_progress' || row.state === 'submitted')) {
+  // Próba przy pustej liście: kandydat zaczął między odczytami. Stan grantu może ją już maskować.
+  if (access.access.some(row => row.attemptId !== null || row.state === 'in_progress' || row.state === 'submitted')) {
     return { kind: 'error', message: competencySectionMessages.error };
   }
   for (const [state, message] of accessPriority) {

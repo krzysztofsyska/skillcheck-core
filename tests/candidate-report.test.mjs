@@ -1103,6 +1103,19 @@ test('SC-015s: in_progress lub submitted przy pustej liście to wyścig: błąd 
   }
 });
 
+test('SC-015s: rozpoczęta próba ukryta przez stan dostępu wymaga odświeżenia', async t => {
+  for (const state of ['revoked', 'unavailable', 'expired']) {
+    await t.test(state, async () => {
+      // SQL zwraca stan grantu przed stanem próby, lecz zachowuje attemptId.
+      const row = accessRow(state, 1, { attemptId, deadlineAt: '2026-12-01T01:00:00Z' });
+      const section = await loadCompetencyReportSection(
+        competencyClient({ attempts: [], access: accessOf([row], { shortlisted: state !== 'unavailable' }) }).client,
+        cRoute, recruiter, true);
+      assert.deepEqual(section, { kind: 'error', message: competencySectionMessages.error });
+    });
+  }
+});
+
 test('SC-015s: błędy odczytu dostępu: brak funkcji daje unavailable, reszta error; nigdy „nie ma testu"', async () => {
   const run = access => loadCompetencyReportSection(competencyClient({ attempts: [], ...access }).client, cRoute, recruiter, true);
   assert.deepEqual(await run({ accessError: { code: 'PGRST202' } }), { kind: 'unavailable', message: competencySectionMessages.unavailable });
