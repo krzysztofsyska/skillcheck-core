@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
 import { createClient } from "../../lib/supabase/server";
+import { throwIfTemporaryAuthError } from "../../lib/auth-read-error.ts";
 import { createCompany, logout } from "../auth/actions";
 import { SubmitButton } from "../components/submit-button";
 import { nextRedirectTarget, safeNextPath } from "../../lib/safe-next-path";
 export default async function Onboarding({ searchParams }: { searchParams: Promise<{ message?: string; next?: string }> }) {
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  if (!user) throwIfTemporaryAuthError(authError);
   if (!user) redirect("/login");
   const { data, error } = await client.from("companies").select("id").limit(1);
   if (error) throw new Error("Nie udało się odczytać firm. Spróbuj ponownie.");
