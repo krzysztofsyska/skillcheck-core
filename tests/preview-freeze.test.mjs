@@ -51,12 +51,19 @@ for (const [file, job] of [['preview-db-migrate.yml', 'migrate'], ['preview-ai-s
     const yml = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
     const preflight = yml.split('  preflight:\n')[1]?.split(`  ${job}:\n`)[0];
     assert.ok(preflight);
-    assert.match(preflight, /ref: refs\/heads\/integration\n/);
-    assert.doesNotMatch(preflight, /environment:|secrets\.|github\.(sha|ref)|npm ci/);
+    if (job === 'smoke') {
+      assert.match(preflight, /if: github\.ref == 'refs\/heads\/integration'/);
+      assert.match(preflight, /ref: \$\{\{ github\.sha \}\}/);
+      assert.match(preflight, /trusted_sha: \$\{\{ steps\.revision\.outputs\.sha \}\}/);
+      assert.doesNotMatch(preflight, /environment:|secrets\.|npm ci/);
+    } else {
+      assert.match(preflight, /ref: refs\/heads\/integration\n/);
+      assert.doesNotMatch(preflight, /environment:|secrets\.|github\.(sha|ref)|npm ci/);
+    }
     assert.match(preflight, /persist-credentials: false/);
     assert.match(preflight, /allow: \$\{\{ steps\.freeze\.outputs\.allow \}\}/);
     assert.match(preflight, /- id: freeze\n\s+run: node scripts\/preview-freeze-guard\.mjs/);
     assert.match(yml, new RegExp(`  ${job}:\\n    needs: preflight\\n    if: needs.preflight.outputs.allow == 'true'\\n`));
-    assert.match(yml.split(`  ${job}:\n`)[1], /environment: preview-db/);
+    assert.ok(yml.split(`  ${job}:\n`)[1].includes(`environment: ${job === 'smoke' ? 'preview-ai-smoke' : 'preview-db'}\n`));
   });
 }
