@@ -34,10 +34,11 @@ export const previewCountLabels:Record<string,string>={
  'public.candidates':'Rekordy kandydata','public.candidate_documents':'Dokumenty CV','public.applications':'Zgłoszenia do rekrutacji','public.candidate_assessments':'Oceny kompetencji','public.behavior_assessment_entries':'Oceny zachowań','public.exercise_observation_entries':'Obserwacje ćwiczeń','public.screening_analysis_versions':'Wersje analizy CV','public.screening_analysis_attempts':'Próby analizy CV','public.screening_criterion_results':'Wyniki kryteriów','public.screening_result_reviews':'Weryfikacje wyników','public.screening_criterion_review_overrides':'Korekty kryteriów','public.screening_criterion_review_history':'Historia poprawek kryteriów','public.recruitment_shortlist_entries':'Wpisy shortlisty','public.candidate_contact_permissions':'Zgody kontaktowe','public.candidate_contact_preferences':'Preferencje kontaktu','public.candidate_communications':'Zaproszenia','public.candidate_communication_events':'Historia zaproszeń','public.candidate_communication_approvals':'Zatwierdzenia zaproszeń','private.contact_audit':'Audyt kontaktu','private.contact_requests':'Operacje kontaktowe','private.candidate_verified_contact_receipts':'Dowody weryfikacji kontaktu','private.candidate_verified_contact_points':'Zaszyfrowane punkty kontaktowe','private.erasure_subject_resolutions':'Potwierdzenia zakresu osoby','private.erasure_configuration_requests':'Historia konfiguracji zakresu'
 };
 
-// companyAccess (lib/company-access.ts) rzuca te błędy po nieudanym odczycie firmy lub członkostwa; reszta to odmowa.
+// companyAccess (lib/company-access.ts) rzuca te błędy po nieudanym odczycie logowania (lib/auth-read-error.ts), firmy lub
+// członkostwa; reszta to odmowa.
 // Kod bazy tam ginie, więc błędny id firmy (22P02) rozpoznajemy po kształcie.
 export function companyReadFailed(error:unknown,companyId:string):boolean {
- return error instanceof Error&&['Nie udało się wczytać firmy.','Nie udało się sprawdzić uprawnień.'].includes(error.message)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId);
+ return error instanceof Error&&['Nie udało się sprawdzić logowania. Spróbuj ponownie.','Nie udało się wczytać firmy.','Nie udało się sprawdzić uprawnień.'].includes(error.message)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId);
 }
 export function requestKey(form:FormData):string {const key=String(form.get('request_key')??'');if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key))throw Error('Ponów zapis formularza.');return key;}
 export function stableRequestKey(form:FormData,previous:{payload:string;key:string}|null,generate:()=>string){
