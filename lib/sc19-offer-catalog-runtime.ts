@@ -11,8 +11,10 @@
  * The user comes from the server session (auth.getUser()), never from the
  * request body or a browser-supplied id.
  */
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { createClient } from './supabase/server.ts';
 import { composeSc19OfferCatalog, type OfferCatalog, type OfferRow } from './sc19-offer-catalog.ts';
+import { Sc19PaymentError } from './sc19-payments.ts';
 
 export async function resolveSc19OfferCatalog(): Promise<OfferCatalog | null> {
   try {
@@ -20,6 +22,8 @@ export async function resolveSc19OfferCatalog(): Promise<OfferCatalog | null> {
     return composeSc19OfferCatalog({
       async authenticate() {
         const { data, error } = await client.auth.getUser();
+        // SC-019j: a login service that does not answer is a retry, not a company without verification.
+        if (isTemporaryAuthError(error)) throw new Sc19PaymentError('SC19_PAYMENT_RETRY');
         return error || !data.user ? null : { userId: data.user.id };
       },
       async readOffers(companyId: string) {
