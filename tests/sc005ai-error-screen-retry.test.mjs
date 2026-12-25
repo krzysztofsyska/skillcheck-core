@@ -1,6 +1,7 @@
 // ROADMAP R0 SC-005ai (#919): „Spróbuj ponownie” na wspólnym ekranie błędu pobiera stronę z serwera jeszcze raz.
+// SC-019n (#935): to samo na ekranie błędu procesu sprzedaży operatora (app/operator/sales/error.tsx).
 // `reset()` z Next.js tylko czyścił błąd i rysował ten sam nieudany wynik; odświeżenie robi dopiero `retry()`.
-// Prawdziwe: `next start`, app/error.tsx, granica błędu i router Next.js, Chrome. Atrapa: serwer Supabase. Dane syntetyczne.
+// Prawdziwe: `next start`, oba ekrany błędu, granica błędu i router Next.js, Chrome. Atrapa: serwer Supabase. Dane syntetyczne.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -13,6 +14,9 @@ const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const [company, user] = ['a', '5'].map(id);
 const companyName = 'Syntetyczna Firma';
 const errorScreen = 'Nie udało się wczytać strony\nSprawdź połączenie i spróbuj ponownie za chwilę.\nSpróbuj ponownie';
+const salesErrorScreen = 'Nie udało się odczytać procesu sprzedaży\nSpróbuj ponownie. Jeśli problem się powtarza, skontaktuj się z administratorem.\nSpróbuj ponownie';
+const lead = { id: id('d'), company_name: 'Syntetyczny Klient', first_name: 'Osoba', email: 'klient@example.invalid', phone: null, needs: 'Syntetyczna potrzeba',
+  stage: 'new', note: null, version: 1, total_count: 1, created_at: '2026-12-24T10:00:00Z', closed_at: null, next_step_date: null, linked_company_name: null };
 const listen = server => new Promise(done => server.listen(0, '127.0.0.1', () => done(server.address().port)));
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const chromePath = [process.env.SKILLCHECK_TEST_CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium',
@@ -65,6 +69,11 @@ test('ekran błędu: „Spróbuj ponownie” wczytuje stronę z serwera jeszcze 
     const send = (status, body) => response.writeHead(status, { 'Content-Type': 'application/json', 'Content-Range': '0-0/0' })
       .end(JSON.stringify(body));
     if (path === '/auth/v1/user') return send(200, { id: user, email: 'osoba@example.invalid', aud: 'authenticated' });
+    if (path === '/rest/v1/rpc/platform_operator_status') return send(200, true);
+    if (path === '/rest/v1/rpc/list_sales_pipeline') {
+      reads++;
+      return failing ? send(500, { code: 'XX000', message: 'SZCZEGOL-BLEDU' }) : send(200, [lead]);
+    }
     if (path !== '/rest/v1/companies') return send(200, []);
     reads++;
     if (failing) return send(500, { code: 'XX000', message: 'SZCZEGOL-BLEDU' });
@@ -104,13 +113,13 @@ test('ekran błędu: „Spróbuj ponownie” wczytuje stronę z serwera jeszcze 
   const retry = () => evaluate('document.querySelector("main button").click()');
 
   // Ekran błędu jest otwarty: ponowienie przy niedziałającej usłudze, a potem przy działającej.
-  const recover = async (path, title) => {
+  const recover = async (path, title, expected = errorScreen) => {
     const assertErrorScreen = async () => {
-      assert.equal(await screen(), errorScreen);
+      assert.equal(await screen(), expected);
       assert.doesNotMatch(await evaluate('document.body.innerText'), /SZCZEGOL-BLEDU|odczytać firm|wczytać firmy/);
       assert.equal(await evaluate('location.pathname'), path);
     };
-    await until(async () => await screen() === errorScreen, 'error screen');
+    await until(async () => await screen() === expected, 'error screen');
     await assertErrorScreen();
     reads = 0;
     await retry();
@@ -129,14 +138,25 @@ test('ekran błędu: „Spróbuj ponownie” wczytuje stronę z serwera jeszcze 
     await recover('/dashboard', 'Twoje firmy');
   });
 
-  await t.test('przejście linkiem w aplikacji', async () => {
-    const link = `document.querySelector('a[href="/dashboard/${company}"]')`;
+  const followLink = async (path, title, expected) => {
+    const link = `document.querySelector('a[href="${path}"]')`;
     // Kliknięcie przed hydratacją byłoby zwykłym wczytaniem dokumentu.
-    await until(() => evaluate(`Object.keys(${link} ?? {}).some(key => key.startsWith('__reactProps'))`), 'hydrated company link');
+    await until(() => evaluate(`Object.keys(${link} ?? {}).some(key => key.startsWith('__reactProps'))`), 'hydrated link');
     await evaluate('window.sameDocument = true');
     failing = true;
     await evaluate(`${link}.click()`);
-    await recover(`/dashboard/${company}`, companyName);
+    await recover(path, title, expected);
     assert.equal(await evaluate('window.sameDocument'), true, 'no full reload');
+  };
+
+  await t.test('przejście linkiem w aplikacji', () => followLink(`/dashboard/${company}`, companyName));
+
+  await t.test('proces sprzedaży operatora: pełne wczytanie adresu', async () => {
+    failing = true;
+    await send('Page.navigate', { url: `${base}/operator/sales` }, sessionId);
+    await recover('/operator/sales', 'Proces sprzedaży', salesErrorScreen);
   });
+
+  await t.test('proces sprzedaży operatora: przejście linkiem do zgłoszenia',
+    () => followLink(`/operator/sales/${lead.id}`, lead.company_name, salesErrorScreen));
 });
