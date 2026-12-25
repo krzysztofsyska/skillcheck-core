@@ -131,6 +131,8 @@ test('R1 SC-014a: competency test end to end in both modes, shortlist only, pack
     assert.match(grant.token, /^[0-9a-f]{64}$/);
     await assertOnlyShortlisted(m, [m.application.id]);
     m.grant = grant;
+    // SC-015s: test wydany, kandydat go jeszcze nie zaczął — raport mówi to wprost, nie „nie ma testu".
+    assert.deepEqual(await report(m, users.recruiter, m.owner), { kind: 'empty', message: 'Test kompetencji został wydany. Kandydat jeszcze go nie rozpoczął.' });
   });
 
   await t.test('manual: the shortlisted candidate answers; human assessment with a quote reaches the candidate report', async () => {
