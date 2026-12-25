@@ -101,7 +101,8 @@ async function render(status) {
   } });
   const page = load('app/operator/billing/page.tsx', {
     'server-only': {}, './actions': {}, './catalog-orders': {}, '../sales/sales.module.css': {},
-    '../sales/access': load('app/operator/sales/access.ts', { 'server-only': {}, [`${lib}supabase/server`]: server }),
+    '../sales/access': load('app/operator/sales/access.ts', {
+      'server-only': {}, [`${lib}supabase/server`]: server, [`${lib}auth-read-error`]: load('lib/auth-read-error.ts') }),
     [`${lib}sc19-operator`]: load('lib/sc19-operator.ts'), [`${lib}pricing/cv-pool`]: load('lib/pricing/cv-pool.ts'),
   }).default;
   return renderToStaticMarkup(await page({ searchParams: Promise.resolve({ status, q: search }) }));
