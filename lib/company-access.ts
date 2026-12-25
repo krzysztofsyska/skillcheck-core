@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { throwIfTemporaryAuthError } from "./auth-read-error.ts";
 import { RETURN_PATH_HEADER, companyLoginPath } from "./login-return.ts";
 import { createClient } from "./supabase/server";
 
@@ -12,7 +13,8 @@ export async function redirectToLogin(companyId: string): Promise<never> {
 
 export async function companyAccess(companyId: string) {
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  if (!user) throwIfTemporaryAuthError(authError);
   if (!user) return redirectToLogin(companyId);
   if (!/^[0-9a-f-]{36}$/i.test(companyId)) notFound();
   const { data: company, error } = await client.from("companies").select("*").eq("id", companyId).maybeSingle();
