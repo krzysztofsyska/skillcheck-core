@@ -70,12 +70,18 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   let response = next();
+  const isPanelAction = request.method === "POST" && request.headers.has("next-action") && request.nextUrl.pathname.startsWith("/dashboard/");
   const client = createServerClient<Database>(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(values) {
         values.forEach(({ name, value }) => request.cookies.set(name, value));
         response = next();
+        // SC-015q (#899): when a form action finds a dead session, Supabase only deletes its cookies. Next.js re-renders
+        // the page after an action whose response changes cookies, and that page would redirect to login and drop what
+        // was typed. The action still runs without the session (request cookies above); the browser's dead cookies are
+        // removed on its next page visit. Only the panel: a login form must always start without old cookies.
+        if (isPanelAction && values.every(({ value }) => !value)) return;
         // Session cookies stay host-only: a session from one company's domain is never sent to another's.
         values.forEach(({ name, value, options }) => response.cookies.set(name, value, hostOnlyCookieOptions(options)));
       },
