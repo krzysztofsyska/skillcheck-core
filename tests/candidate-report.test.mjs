@@ -841,7 +841,8 @@ const reviewRow = (overrides = {}) => ({
 });
 const responseBase = () => ({ attemptId, workSample, definitionId, companyId: cRoute.companyId,
   applicationId: cRoute.applicationId, recruitmentId: cRoute.recruitmentId });
-function competencyClient({ attempts, response, entry, entitlements, listError = null, responseError = null } = {}) {
+function competencyClient({ attempts, response, entry, entitlements, listError = null, responseError = null,
+  access, accessError = null } = {}) {
   const calls = [];
   const rpc = async (name, args) => {
     calls.push([name, args]);
@@ -849,6 +850,9 @@ function competencyClient({ attempts, response, entry, entitlements, listError =
       : { data: attempts ?? [{ id: attemptId, state: 'submitted', version: 2 }], error: null };
     if (name === 'read_competency_test_response') return responseError ? { data: null, error: responseError }
       : { data: response ?? { ...responseBase(), reviews: [reviewRow()] }, error: null };
+    // Domyślnie brak dostępów (jak dotąd); access/accessError podmieniają odczyt stanu dostępu.
+    if (name === 'list_competency_test_access') return { data: access === undefined
+      ? { cancelled: false, shortlisted: true, access: [] } : access, error: accessError };
     if (name === 'sc19_catalog_entitlements' && entitlements !== undefined) return { data: entitlements, error: null };
     throw new Error('unexpected rpc ' + name);
   };
@@ -1023,4 +1027,130 @@ test('R2-B: raport pokazuje najwyżej kilka najnowszych prób', async () => {
   const section = await loadCompetencyReportSection(competencyClient({ attempts: many }).client, cRoute, recruiter, true);
   assert.equal(section.tests.length, COMPETENCY_REPORT_LIMIT);
   assert.equal(section.truncated, true);
+});
+
+// SC-015s: pusta lista prób nie zawsze znaczy „nie ma testu" — test może być wydany, ale nierozpoczęty.
+const accessText = {
+  not_started: 'Test kompetencji został wydany. Kandydat jeszcze go nie rozpoczął.',
+  expired: 'Test kompetencji został wydany, ale termin minął, zanim kandydat go rozpoczął.',
+  revoked: 'Dostęp do testu kompetencji został odwołany, zanim kandydat go rozpoczął.',
+  unavailable: 'Test kompetencji został wydany, ale kandydata nie ma teraz na shortliście, więc nie może go rozpocząć.',
+  withdrawn: competencySectionMessages.withdrawn,
+};
+const accessRow = (state, n = 1, extra = {}) => ({ grantId: `0000002${n}-0000-4000-8000-00000000002${n}`, definitionId,
+  revision: 1, startBy: '2026-12-01T00:00:00Z', state, attemptId: null, deadlineAt: null, ...extra });
+const accessOf = (access, extra = {}) => ({ cancelled: false, shortlisted: true, access, ...extra });
+const withMessage = message => ({ kind: 'empty', message });
+
+test('SC-015s: wydany, nierozpoczęty dostęp pokazuje stan, nie „nie ma jeszcze testu"', async () => {
+  const { client } = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]) });
+  const section = await loadCompetencyReportSection(client, cRoute, recruiter, true);
+  assert.deepEqual(section, withMessage(accessText.not_started));
+  assert.notEqual(section.message, competencySectionMessages.empty);
+});
+
+test('SC-015s: każdy stan dostępu i wycofanie mają swój komunikat (kind empty)', async () => {
+  for (const state of ['not_started', 'expired', 'revoked', 'unavailable']) {
+    const section = await loadCompetencyReportSection(
+      competencyClient({ attempts: [], access: accessOf([accessRow(state)]) }).client, cRoute, recruiter, true);
+    assert.deepEqual(section, withMessage(accessText[state]), state);
+  }
+  // Wycofanie: baza zwraca stan withdrawn i cancelled = true.
+  const cancelled = await loadCompetencyReportSection(
+    competencyClient({ attempts: [], access: accessOf([accessRow('withdrawn')], { cancelled: true, shortlisted: false }) }).client,
+    cRoute, recruiter, true);
+  assert.deepEqual(cancelled, withMessage(accessText.withdrawn));
+  const cancelledNoRows = await loadCompetencyReportSection(
+    competencyClient({ attempts: [], access: accessOf([], { cancelled: true }) }).client, cRoute, recruiter, true);
+  assert.deepEqual(cancelledNoRows, withMessage(accessText.withdrawn));
+});
+
+test('SC-015s: przy kilku dostępach pierwszeństwo: not_started, unavailable, expired, revoked', async () => {
+  const pick = async states => (await loadCompetencyReportSection(
+    competencyClient({ attempts: [], access: accessOf(states.map((state, i) => accessRow(state, i + 1))) }).client,
+    cRoute, recruiter, true)).message;
+  assert.equal(await pick(['revoked', 'expired', 'unavailable', 'not_started']), accessText.not_started);
+  assert.equal(await pick(['not_started', 'revoked']), accessText.not_started);
+  assert.equal(await pick(['revoked', 'unavailable']), accessText.unavailable);
+  assert.equal(await pick(['expired', 'unavailable']), accessText.unavailable);
+  assert.equal(await pick(['expired', 'revoked']), accessText.expired);
+  assert.equal(await pick(['revoked']), accessText.revoked);
+});
+
+test('SC-015s: brak dostępów zostawia dotychczasowy tekst; pakiet dalej decyduje o treści', async () => {
+  const none = await loadCompetencyReportSection(
+    competencyClient({ attempts: [], access: accessOf([]) }).client, cRoute, recruiter, true);
+  assert.deepEqual(none, withMessage(competencySectionMessages.empty));
+  const noPackage = competencyClient({ attempts: [], access: accessOf([]),
+    entitlements: [{ code: 'package:PRESELEKCJA', available: 3, used: 0 }] });
+  assert.deepEqual(await loadCompetencyReportSection(noPackage.client, cRoute, recruiter, true),
+    withMessage(COMPETENCY_PACKAGE_MISSING_TEXT));
+});
+
+test('SC-015s: dostęp przy wykorzystanym pakiecie pokazuje stan dostępu, nie tekst o pakiecie', async () => {
+  const used = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]),
+    entitlements: [{ code: 'package:WERYFIKACJA', available: 0, used: 1 }] });
+  assert.deepEqual(await loadCompetencyReportSection(used.client, cRoute, recruiter, true),
+    withMessage(accessText.not_started));
+});
+
+test('SC-015s: in_progress lub submitted przy pustej liście to wyścig: błąd z prośbą o odświeżenie', async () => {
+  for (const state of ['in_progress', 'submitted']) {
+    const row = accessRow(state, 1, { attemptId });
+    const section = await loadCompetencyReportSection(
+      competencyClient({ attempts: [], access: accessOf([row]) }).client, cRoute, recruiter, true);
+    assert.deepEqual(section, { kind: 'error', message: competencySectionMessages.error }, state);
+  }
+});
+
+test('SC-015s: błędy odczytu dostępu: brak funkcji daje unavailable, reszta error; nigdy „nie ma testu"', async () => {
+  const run = access => loadCompetencyReportSection(competencyClient({ attempts: [], ...access }).client, cRoute, recruiter, true);
+  assert.deepEqual(await run({ accessError: { code: 'PGRST202' } }), { kind: 'unavailable', message: competencySectionMessages.unavailable });
+  assert.deepEqual(await run({ accessError: { code: '42883' } }), { kind: 'unavailable', message: competencySectionMessages.unavailable });
+  const neutral = { kind: 'error', message: competencySectionMessages.error };
+  const cases = [
+    { accessError: { code: '57014' } }, // chwilowy błąd
+    { accessError: { code: 'PT404' } }, // nie jest to wycofanie: odczyt dostępu nie czyta tego kodu jako stanu
+    { accessError: {} },
+    { access: null }, // brak danych bez błędu
+    { access: accessOf([accessRow('zmyslony')]) },
+    { access: accessOf([accessRow('not_started', 1, { startBy: 'nie-data' })]) },
+    { access: accessOf([accessRow('not_started', 1, { revision: 0 })]) },
+    { access: { cancelled: 'tak', shortlisted: true, access: [] } },
+    { access: { cancelled: false, access: [] } },
+    { access: { cancelled: false, shortlisted: true, access: 'x' } },
+  ];
+  for (const item of cases) assert.deepEqual(await run(item), neutral, JSON.stringify(item));
+  // Wyjątek sieci przy odczycie dostępu też daje neutralny błąd.
+  const base = competencyClient({ attempts: [] });
+  const throwing = { rpc: (name, args) => name === 'list_competency_test_access'
+    ? Promise.reject(new Error('network')) : base.client.rpc(name, args), from: base.client.from };
+  assert.deepEqual(await loadCompetencyReportSection(throwing, cRoute, recruiter, true), neutral);
+});
+
+test('SC-015s: dostęp czytany tylko przy pustej liście prób, po odczycie prób i po sprawdzeniu roli', async () => {
+  const withAttempts = competencyClient({ access: accessOf([accessRow('not_started')]) });
+  await loadCompetencyReportSection(withAttempts.client, cRoute, recruiter, true);
+  assert.ok(!withAttempts.calls.some(([name]) => name === 'list_competency_test_access'));
+  const empty = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]) });
+  await loadCompetencyReportSection(empty.client, cRoute, recruiter, true);
+  assert.deepEqual(empty.calls.map(([name]) => name), ['list_competency_test_attempts', 'list_competency_test_access']);
+  assert.deepEqual(empty.calls[1][1], { target: cRoute.applicationId });
+  // Osoba bez prawa do sekcji: żaden odczyt dostępu.
+  const viewer = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]) });
+  assert.equal((await loadCompetencyReportSection(viewer.client, cRoute, { ...recruiter, canEdit: false }, true)).kind, 'no_access');
+  assert.deepEqual(viewer.calls, []);
+});
+
+test('SC-015s: na produkcji pakiet sprawdzany przed dostępem; bez pakietu dostęp nie jest czytany', async () => {
+  const free = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]),
+    entitlements: [{ code: 'package:PRESELEKCJA', available: 3, used: 0 }] });
+  assert.deepEqual(await loadCompetencyReportSection(free.client, cRoute, recruiter, true, true),
+    withMessage(COMPETENCY_PACKAGE_MISSING_TEXT));
+  assert.deepEqual(free.calls.map(([name]) => name), ['sc19_catalog_entitlements']);
+  const paid = competencyClient({ attempts: [], access: accessOf([accessRow('not_started')]),
+    entitlements: [{ code: 'package:WERYFIKACJA', available: 1, used: 0 }] });
+  assert.deepEqual(await loadCompetencyReportSection(paid.client, cRoute, recruiter, true, true), withMessage(accessText.not_started));
+  assert.deepEqual(paid.calls.map(([name]) => name),
+    ['sc19_catalog_entitlements', 'list_competency_test_attempts', 'list_competency_test_access']);
 });

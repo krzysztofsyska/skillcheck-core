@@ -44,6 +44,11 @@ export const competencySectionMessages = {
   withdrawn: 'Kandydat wycofał się z tej rekrutacji albo wycofał zgodę. Test kompetencji i jego ocena nie są już dostępne.',
   unavailable: 'Testy kompetencji nie są jeszcze dostępne w tym środowisku.',
   error: 'Nie udało się teraz wczytać testu kompetencji. Odśwież raport — pozostała część raportu jest aktualna.',
+  // SC-015s: test wydany, ale kandydat go jeszcze nie rozpoczął (stany jak na ekranie zadań).
+  accessNotStarted: 'Test kompetencji został wydany. Kandydat jeszcze go nie rozpoczął.',
+  accessExpired: 'Test kompetencji został wydany, ale termin minął, zanim kandydat go rozpoczął.',
+  accessRevoked: 'Dostęp do testu kompetencji został odwołany, zanim kandydat go rozpoczął.',
+  accessUnavailable: 'Test kompetencji został wydany, ale kandydata nie ma teraz na shortliście, więc nie może go rozpocząć.',
 } as const;
 
 export type CompetencyReportCriterion = {
@@ -151,6 +156,43 @@ function parseAttemptIndex(value: unknown) {
   });
 }
 
+/** SC-015s: stany dostępu w kolejności pierwszeństwa, gdy wydano kilka dostępów. */
+const accessPriority = [
+  ['not_started', competencySectionMessages.accessNotStarted],
+  ['unavailable', competencySectionMessages.accessUnavailable],
+  ['expired', competencySectionMessages.accessExpired],
+  ['revoked', competencySectionMessages.accessRevoked],
+] as const;
+
+/**
+ * SC-015s: pusta lista prób. Najpierw stan dostępu (test wydany, kandydat go nie zaczął),
+ * dopiero bez dostępów dotychczasowy tekst (pakiet albo „nie ma jeszcze testu").
+ * Wywołane po sprawdzeniu roli i pakietu; błąd odczytu nigdy nie daje „nie ma testu".
+ */
+async function emptyCompetencySection(client: SupabaseClient<Database>, route: Route): Promise<CompetencyReportSection> {
+  const listed = await client.rpc('list_competency_test_access', { target: route.applicationId });
+  if (listed.error) {
+    return missingFunctionCodes.includes(listed.error.code ?? '')
+      ? { kind: 'unavailable', message: competencySectionMessages.unavailable }
+      : { kind: 'error', message: competencySectionMessages.error };
+  }
+  const access = parseCompetencyAccess(listed.data);
+  if (access.cancelled) return { kind: 'empty', message: competencySectionMessages.withdrawn };
+  if (!access.access.length) {
+    const state = await loadCompetencyPackageState(client, route.companyId);
+    return { kind: 'empty', message: competencyEmptyMessage(state) };
+  }
+  // Próba w stanie in_progress/submitted przy pustej liście: kandydat zaczął między dwoma odczytami.
+  if (access.access.some(row => row.state === 'in_progress' || row.state === 'submitted')) {
+    return { kind: 'error', message: competencySectionMessages.error };
+  }
+  for (const [state, message] of accessPriority) {
+    if (access.access.some(row => row.state === state)) return { kind: 'empty', message };
+  }
+  if (access.access.some(row => row.state === 'withdrawn')) return { kind: 'empty', message: competencySectionMessages.withdrawn };
+  return { kind: 'error', message: competencySectionMessages.error };
+}
+
 async function competencyAccessCancelled(client: SupabaseClient<Database>, applicationId: string): Promise<boolean> {
   const access = await client.rpc('list_competency_test_access', { target: applicationId });
   return !access.error && parseCompetencyAccess(access.data).cancelled;
@@ -236,10 +278,7 @@ export async function loadCompetencyReportSection(
         : { kind: 'error', message: competencySectionMessages.error };
     }
     const attempts = parseAttemptIndex(listed.data);
-    if (!attempts.length) {
-      const state = await loadCompetencyPackageState(client, route.companyId);
-      return { kind: 'empty', message: competencyEmptyMessage(state) };
-    }
+    if (!attempts.length) return await emptyCompetencySection(client, route);
     const tests: CompetencyReportTest[] = [];
     // Obie funkcje blokują to samo zgłoszenie: odczyty idą po kolei, nie równolegle.
     for (const attempt of attempts.slice(0, COMPETENCY_REPORT_LIMIT)) {
