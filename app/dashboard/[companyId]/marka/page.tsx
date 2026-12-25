@@ -42,10 +42,15 @@ export default async function BrandPage({ params, searchParams }: {
   }
 
   const { data, error } = await client.rpc("brand_editor_state", { target_company: companyId });
-  if (error) {
+  // SC-020e (#904): tylko brak funkcji w bazie to „niedostępna w tym środowisku”; inny błąd albo pusta odpowiedź to chwilowy błąd odczytu.
+  if (error || !data) {
+    const missing = ["PGRST202", "42883"].includes(error?.code ?? "");
     return <main className="workspace"><section>
       <nav><Link href={`/dashboard/${companyId}`}>← Panel firmy</Link></nav>
-      <h1>Wygląd panelu</h1><p className="notice">Konfiguracja marki nie jest jeszcze dostępna w tym środowisku.</p>
+      <h1>Wygląd panelu</h1>
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {missing ? <p className="notice">Konfiguracja marki nie jest jeszcze dostępna w tym środowisku.</p>
+        : <p role="alert">Nie udało się wczytać ustawień marki. <a href={`/dashboard/${companyId}/marka`}>Spróbuj ponownie</a></p>}
     </section></main>;
   }
   const state = data as unknown as EditorState;
