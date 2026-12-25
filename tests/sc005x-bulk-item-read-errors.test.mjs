@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
+import * as authReadError from '../lib/auth-read-error.ts';
 import * as bulk from '../lib/cv-bulk.ts';
 import * as bulkActions from '../lib/cv-bulk-actions.ts';
 import * as bulkExtract from '../lib/cv-bulk-extract.ts';
@@ -80,6 +81,7 @@ async function upload(options) {
   const route = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/bulk/[batchId]/items/[itemId]/route.ts', {
     'next/server': { after: () => { db.calls.after++; } },
     'lib/supabase/server': db.supabase,
+    'lib/auth-read-error': authReadError,
     'lib/cv-bulk': bulk,
     'lib/cv-bulk-extract': bulkExtract,
     'lib/cv-ocr': cvOcr,
