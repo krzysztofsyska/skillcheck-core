@@ -129,7 +129,15 @@ for (const item of cases) {
     assert.deepEqual(run.result, { error: SAVE });
     untouched(run);
   });
-  test(`${item.name}: brak sesji nadal przekierowuje do logowania`, async () => {
+  // SC-015q (#899): zapis statusu etapu bez sesji nie przekierowuje; notatka zostaje w formularzu.
+  if (item.name === 'saveAssessmentProgress') test(`${item.name}: brak sesji zostaje w formularzu i mówi, że nic nie zapisano`, async () => {
+    const run = await perform(item, { user: null });
+    assert.equal(run.thrown, undefined);
+    assert.deepEqual(run.result, { error: 'Sesja wygasła. Nic nie zapisano: notatka i wybrany status zostają w formularzu. '
+      + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.' });
+    untouched(run);
+  });
+  else test(`${item.name}: brak sesji nadal przekierowuje do logowania`, async () => {
     const run = await perform(item, { user: null });
     assert.match(String(run.thrown?.digest), /^NEXT_REDIRECT;.*\/login;/);
     untouched(run);

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
-import { accessForSave } from '../../../../../lib/action-access';
+import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
@@ -146,7 +146,7 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
   } catch (error) {
     // Autozapis działa w tle: przejście do logowania zabrałoby notatkę, której jeszcze nie zapisano,
     // a notFound() odrzuciłoby wywołanie bez żadnego komunikatu na stronie.
-    if (digest(error).startsWith('NEXT_REDIRECT;')) return { error: noteSessionExpired };
+    if (isLoginRedirect(error)) return { error: noteSessionExpired };
     if (digest(error) === 'NEXT_HTTP_ERROR_FALLBACK;404') return { error: noteNoAccess };
     return { error: errorMessage(error) };
   }
