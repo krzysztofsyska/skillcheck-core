@@ -29,6 +29,7 @@ export const sc19OperatorNotices = {
   reference_conflict: 'Ten numer rozliczenia został już użyty dla innej firmy.',
   missing_policy: 'Najpierw ustaw liczbę analiz w pakiecie PRESELEKCJA.',
   confirm: 'Zaznacz potwierdzenie przed zapisem.',
+  auth_retry: 'Nic nie zapisano: nie udało się sprawdzić logowania. Spróbuj ponownie.',
   failed: 'Operacja nie powiodła się. Odśwież stronę i spróbuj ponownie.',
 } as const;
 export type Sc19OperatorNotice = keyof typeof sc19OperatorNotices;
