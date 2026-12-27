@@ -140,6 +140,8 @@ Przegląd 26.11.2026: to SC-016, po R2. Gotowe, gdy jest zasada, kto może być 
 z dwoma asesorami na fikcyjnych uczestnikach przechodzi od ćwiczeń do raportu, a konto bez pakietu
 AC nie ma dostępu (konto z pakietem ma).
 
+SC-016an: gdy przy zapisie w sesji Assessment Center zerwie się połączenie z bazą albo odpowiedź nie ma kodu odmowy, ekran mówi, że nie wiadomo, czy zapis się udał, i co sprawdzić, zamiast „Nie zapisano”; odmowy zachowują dotychczasowe teksty — ZROBIONE (issue #959, PR #962).
+
 | Krok | Status | Dowód |
 |---|---|---|
 | Arkusze ćwiczeń i raport z dowodów | ZROBIONE | PR #272, #378 |
