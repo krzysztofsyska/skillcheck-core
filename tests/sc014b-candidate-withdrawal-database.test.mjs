@@ -23,7 +23,8 @@ let currentClient;
 let revalidated = [];
 const mocks = {
   'next/link': { __esModule: true, default: ({ children, href, ...rest }) => React.createElement('a', { href, ...rest }, children) },
-  'next/navigation': { notFound: () => { throw new NotFound(); }, redirect: to => { throw new Redirect(to); } },
+  'next/navigation': { notFound: () => { throw new NotFound(); }, redirect: to => { throw new Redirect(to); },
+    unstable_rethrow: error => { if (error instanceof Redirect || error instanceof NotFound) throw error; } },
   'next/cache': { revalidatePath: (...args) => { revalidated.push(args); } },
 };
 const cache = new Map();

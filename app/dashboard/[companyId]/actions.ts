@@ -7,6 +7,10 @@ import { parsePosition, type EditorState } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
 import { writeRejected } from "../../../lib/write-result";
 
+const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
+const unknownPositionEdit = "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.";
+const unknownRecruitment = "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście.";
+
 // SC-015 / #268 — oznaczenie jednego wymagania jako konieczne albo dodatkowe.
 // Zapis idzie wyłącznie przez funkcję bazy, która sama sprawdza dostęp do firmy
 // i zgodność tekstu wymagania z aktualnym profilem stanowiska. Nie dotyka
@@ -32,9 +36,11 @@ export async function setRequirementFlag(companyId: string, positionId: string, 
   return { saved: true };
 }
 
-export async function savePosition(companyId: string, positionId: string | null, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function savePosition(companyId: string, positionId: string | null, state: EditorState, form: FormData): Promise<EditorState> {
+  const unknown = positionId ? unknownPositionEdit : unknownPosition;
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
+  if (!access) return { error: state.error === unknown ? unknown : accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   let input;
@@ -45,9 +51,7 @@ export async function savePosition(companyId: string, positionId: string | null,
   const { data, error } = await query.select("id").single();
   if (error && writeRejected(error)) return { error: "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu." };
   // Edycja powtórzona nie tworzy drugiego rekordu, więc wystarczy sprawdzić stanowisko w nowej karcie.
-  if (error || !data) return { error: positionId
-    ? "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane."
-    : "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście." };
+  if (error || !data) return { error: unknown };
   revalidatePath("/dashboard/" + companyId);
   redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
 }
@@ -65,19 +69,21 @@ export async function saveProfile(companyId: string, _state: EditorState, form: 
   revalidatePath("/dashboard/" + companyId);
   return { saved: true };
 }
-export async function createRecruitment(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function createRecruitment(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
+  if (!access) return { error: state.error === unknownRecruitment ? unknownRecruitment : accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const name = String(form.get("name") ?? "").trim();
   const positionId = String(form.get("position_id") ?? "");
   if (!name || name.length > 200) return { error: "Podaj nazwę rekrutacji (do 200 znaków)." };
   const { data: position, error: positionError } = await client.from("positions").select("id,status").eq("company_id", companyId).eq("id", positionId).maybeSingle();
+  if (positionError && positionError.code !== '22P02' && state.error === unknownRecruitment) return { error: unknownRecruitment };
   if (positionError || !position || position.status === "archived") return { error: "Wybierz dostępne stanowisko swojej firmy." };
   const { data, error } = await client.from("recruitments").insert({company_id:companyId,position_id:position.id,name}).select("id").single();
   if (error && writeRejected(error)) return { error: "Nie udało się utworzyć rekrutacji." };
-  if (error || !data) return { error: "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście." };
+  if (error || !data) return { error: unknownRecruitment };
   revalidatePath("/dashboard/" + companyId);
   redirect(`/dashboard/${companyId}/recruitments/${data.id}`);
 }

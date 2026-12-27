@@ -54,8 +54,10 @@ function setup({ signedIn = true } = {}) {
     async rpc(name, args) { rpcs.push([name, args]); return { data: { withdrawn: true }, error: null }; },
   };
   const access = load('lib/company-access.ts', { 'next/navigation': navigation, './supabase/server': { createClient: async () => client } });
+  const actionAccess = load('lib/action-access.ts', { 'next/navigation': navigation });
   const actions = load(dir + 'actions.ts', {
     'next/cache': { revalidatePath() {} },
+    [lib + 'action-access']: actionAccess,
     [lib + 'company-access']: access,
     [lib + 'screening-report']: report,
     [lib + 'application-withdrawal']: withdrawal,
