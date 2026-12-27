@@ -4,9 +4,11 @@ import { accessForSave, accessReadFailed } from "../../../../../../lib/action-ac
 import { companyAccess } from "../../../../../../lib/company-access";
 import { readCvInput, suggestRedaction, validateCvText } from "../../../../../../lib/cv-text";
 import type { EditorState } from "../../../../../../lib/position-fields";
+import { writeRejected } from "../../../../../../lib/write-result";
 
 const path = (companyId: string, candidateId: string) => `/dashboard/${companyId}/candidates/${candidateId}/cv`;
 const failed = "Nie udało się zapisać CV. Sprawdź, czy moduł CV jest już uruchomiony. Dane pozostały w formularzu.";
+const unknownCv = "Nie wiemy, czy CV zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy nowe CV jest na liście dokumentów.";
 
 export async function addCv(companyId: string, candidateId: string, _state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
@@ -22,7 +24,8 @@ export async function addCv(companyId: string, candidateId: string, _state: Edit
   catch (error) { return {error: error instanceof Error ? error.message : "Sprawdź tekst CV."}; }
   const redacted_text = suggestRedaction(source_text,[candidate.first_name,candidate.last_name]);
   const result = await client.from('candidate_documents').insert({company_id:companyId,candidate_id:candidateId,source_text,redacted_text});
-  if(result.error) return {error:failed};
+  if(result.error && writeRejected(result.error)) return {error:failed};
+  if(result.error) return {error:unknownCv};
   revalidatePath(path(companyId,candidateId));
   return {saved:true};
 }
