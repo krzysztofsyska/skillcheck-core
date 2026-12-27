@@ -26,7 +26,7 @@ const field = (form: FormData, name: string) => { const value = form.get(name); 
 // SC-016an (#959): zapis, po którym nie wiadomo, czy baza go przyjęła (zerwane połączenie, 5xx, błąd bez kodu),
 // nie może brzmieć jak odmowa. Kody PT4xx z funkcji ac_* to odmowy (transakcja wycofana), a writeRejected ich nie zna.
 const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
-const unknownResult = 'Nie wiemy, czy zapis się udał. Jeśli wpisałeś tekst, skopiuj go, odśwież stronę i sprawdź, co zostało zapisane, zanim spróbujesz ponownie.';
+const unknownResult = 'Nie wiemy, czy zapis się udał. Skopiuj tekst, jeśli jest w formularzu, odśwież stronę i sprawdź, co zostało zapisane, zanim spróbujesz ponownie.';
 
 function failure(error: { code?: string; message?: string }): AcSessionActionState {
   const message = error.message ?? '';

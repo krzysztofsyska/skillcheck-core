@@ -11,9 +11,9 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as method from '../lib/method-profile.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as binding from '../lib/method-binding.ts';
 import * as paidPackageScreens from '../lib/paid-package-screens.ts';
-import * as writeResult from '../lib/write-result.ts';
 
 const {
   METHOD_LIMITS, alignMatrix, assessmentMethods, methodProfileError, methodProfileProblems, parseMethodProfileContent,
