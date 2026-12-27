@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave } from '../../../../../../../lib/action-access';
 import { companyAccess } from '../../../../../../../lib/company-access';
 import { isUuid } from '../../../../../../../lib/screening-report';
 import {
@@ -10,13 +11,16 @@ export type WithdrawalRoute = { companyId: string; candidateId: string; applicat
 
 export async function recordWithdrawal(route: WithdrawalRoute, _state: WithdrawalState, form: FormData): Promise<WithdrawalState> {
   const { companyId, candidateId, applicationId } = route;
-  const { client, canEdit } = await companyAccess(companyId);
+  // Chwilowy błąd odczytu przed zapisem: nic nie wysłano, więc mówimy wprost, że nic nie zapisano.
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: withdrawalMessages.readFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: withdrawalMessages.readOnly };
   if (!isUuid(candidateId) || !isUuid(applicationId)) return { error: withdrawalMessages.missing };
   // Zgłoszenie innej firmy i zgłoszenie nieistniejące dają tu ten sam brak wiersza i tę samą odpowiedź.
-  const application = await client.from('applications').select('id,recruitment_id,status')
-    .eq('company_id', companyId).eq('candidate_id', candidateId).eq('id', applicationId).maybeSingle();
-  if (application.error) return { error: withdrawalMessages.refresh };
+  const application = await accessForSave(Promise.resolve(client.from('applications').select('id,recruitment_id,status')
+    .eq('company_id', companyId).eq('candidate_id', candidateId).eq('id', applicationId).maybeSingle()));
+  if (!application || application.error) return { error: withdrawalMessages.readFailed };
   if (!application.data) return { error: withdrawalMessages.missing };
   if (form.get('confirmation') !== WITHDRAWAL_CONFIRMATION) return { error: withdrawalMessages.confirm };
   const requestKey = form.get('request_key');
