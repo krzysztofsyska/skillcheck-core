@@ -165,3 +165,72 @@ test('SC-014w formularz: błąd odczytu zgłoszenia pokazuje readFailed, a zazna
   assert.equal(tree.root.findByType('input').props.checked, true);
   assert.deepEqual(run.rpcs, []);
 });
+
+// Nieznany wynik zapisu (utracona odpowiedź): RPC się wykonało, ale wynik nie wrócił. Potem odczyt się psuje.
+const unknownWrite = { data: null, error: { code: '08006', message: RAW } };
+for (const path of ['companies', 'applications']) {
+  for (const kind of ['error', 'throw']) {
+    test(`SC-014w: po nieznanym wyniku zapisu, błąd odczytu (${path}, ${kind}) przy ponowieniu zwraca unknown, bez RPC`, async () => {
+      const reply = { result: unknownWrite };
+      const run = setup({ rpc: () => reply.result });
+      const first = await run.actions.recordWithdrawal(route, {}, form());
+      assert.deepEqual(first, { error: withdrawalMessages.unknown });
+      assert.equal(run.rpcs.length, 1);
+
+      run.fail[path] = kind;
+      const second = await run.actions.recordWithdrawal(route, first, form());
+      assert.deepEqual(second, { error: withdrawalMessages.unknown });
+      assert.equal(JSON.stringify(second).includes(RAW), false, 'surowy błąd nie trafia do formularza');
+
+      const third = await run.actions.recordWithdrawal(route, second, form());
+      assert.deepEqual(third, { error: withdrawalMessages.unknown });
+      assert.equal(run.rpcs.length, 1, 'ponowienie przy błędzie odczytu nie wysyła drugiego zapisu');
+    });
+
+    test(`SC-014w: błąd odczytu (${path}, ${kind}) po innym błędzie zwraca readFailed, nie unknown`, async () => {
+      const run = setup({ fail: { [path]: kind } });
+      const result = await run.actions.recordWithdrawal(route, { error: withdrawalMessages.readFailed }, form());
+      refusedWithout(run, result, readFailed);
+    });
+  }
+}
+
+test('SC-014w: po nieznanym wyniku zapisu i udanym odczycie ponowienie z tym samym kluczem zwraca saved', async () => {
+  const reply = { result: unknownWrite };
+  const run = setup({ rpc: () => reply.result });
+  const first = await run.actions.recordWithdrawal(route, {}, form());
+  assert.deepEqual(first, { error: withdrawalMessages.unknown });
+  run.fail.applications = 'error';
+  const second = await run.actions.recordWithdrawal(route, first, form());
+  assert.deepEqual(second, { error: withdrawalMessages.unknown });
+
+  delete run.fail.applications;
+  reply.result = { data: { withdrawn: true }, error: null };
+  const third = await run.actions.recordWithdrawal(route, second, form());
+  assert.deepEqual(third, { saved: true, message: withdrawalMessages.saved });
+  assert.equal(run.rpcs.length, 2);
+  assert.equal(run.rpcs[1][1].request_key, requestKey);
+  assert.equal(run.rpcs[0][1].request_key, requestKey);
+});
+
+test('SC-014w formularz: po nieznanym wyniku zapisu i błędzie odczytu przy ponowieniu widać „Nie wiemy…”', async t => {
+  const reply = { result: unknownWrite };
+  const run = setup({ rpc: () => reply.result });
+  const WithdrawalForm = load(dir + 'form.tsx', {
+    react: React, 'next/navigation': navigation, './actions': run.actions, [lib + 'application-withdrawal']: withdrawal,
+  }).WithdrawalForm;
+  let tree;
+  await act(async () => { tree = create(React.createElement(WithdrawalForm, { route })); });
+  t.after(() => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('input').props.onChange({ target: { checked: true } }));
+  const submit = async () => act(async () => {
+    React.startTransition(() => tree.root.findByType('form').props.action(form()));
+  });
+  await submit();
+  assert.equal(tree.root.findByProps({ role: 'alert' }).children.join(''), withdrawalMessages.unknown);
+
+  run.fail.applications = 'throw';
+  await submit();
+  assert.equal(tree.root.findByProps({ role: 'alert' }).children.join(''), withdrawalMessages.unknown);
+  assert.equal(run.rpcs.length, 1);
+});
