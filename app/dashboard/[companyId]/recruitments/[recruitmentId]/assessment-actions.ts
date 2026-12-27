@@ -1,18 +1,26 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { parseAssessmentStage, parseAssessmentProgress } from '../../../../../lib/assessment-fields';
 import type { EditorState } from '../../../../../lib/position-fields';
 
 const path = (companyId: string, recruitmentId: string) => `/dashboard/${companyId}/recruitments/${recruitmentId}`;
+const sessionExpired = 'Sesja wygasła. Nic nie zapisano: notatka i wybrany status zostają w formularzu. '
+  + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
 const conflict = 'Dane zmieniły się w innym oknie. Skopiuj notatkę, odśwież stronę i porównaj wersje.';
+// SC-015l (#836): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
+const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
 // The new row version lets the open form keep saving without a page refresh.
 export type AssessmentProgressState = EditorState & { updatedAt?: string };
 
 export async function addAssessmentStage(companyId: string, recruitmentId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   const recruitment = await client.from('recruitments').select('id').eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
+  if (temporary(recruitment.error)) return { error: 'Nie dodano etapu z powodu chwilowego błędu. Dane pozostały w formularzu. Spróbuj ponownie.' };
   if (recruitment.error || !recruitment.data) return { error: 'Nie znaleziono rekrutacji w tej firmie.' };
   let values;
   try { values = parseAssessmentStage(form); }
@@ -26,7 +34,14 @@ export async function addAssessmentStage(companyId: string, recruitmentId: strin
 export async function saveAssessmentProgress(companyId: string, recruitmentId: string, applicationId: string, stageId: string,
   _state: AssessmentProgressState, form: FormData): Promise<AssessmentProgressState> {
   const expectedUpdatedAt = String(form.get('expectedUpdatedAt') ?? '') || null;
-  const { client, canEdit } = await companyAccess(companyId);
+  // SC-015q (#899): bez sesji nie wolno przekierować, bo ekran logowania zastąpi wpisaną notatkę.
+  const access = await accessForSave(companyAccess(companyId)).catch(error => {
+    if (isLoginRedirect(error)) return 'login' as const;
+    throw error;
+  });
+  if (access === 'login') return { error: sessionExpired };
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   let values;
   try { values = parseAssessmentProgress(form); }
@@ -35,6 +50,7 @@ export async function saveAssessmentProgress(companyId: string, recruitmentId: s
     client.from('applications').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
     client.from('assessment_stages').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).maybeSingle(),
   ]);
+  if (temporary(application.error) || temporary(stage.error)) return { error: 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.' };
   if (application.error || stage.error || !application.data || !stage.data) return { error: 'Nie znaleziono zgłoszenia lub etapu w tej rekrutacji.' };
   const existing = await client.from('candidate_assessments').select('id,updated_at,status,completed_at')
     .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId).maybeSingle();

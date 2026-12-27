@@ -44,7 +44,7 @@ function load(file, mocks) {
   return mod.exports;
 }
 
-// Atrapa klienta: filtry eq działają na wierszach fikcyjnych, select zwraca wszystkie kolumny.
+// Atrapa klienta: filtry działają na wierszach fikcyjnych, select zwraca wszystkie kolumny.
 function fakeClient(tables) {
   return {
     from(name) {
@@ -53,7 +53,10 @@ function fakeClient(tables) {
         select() { return query; },
         order() { return query; },
         limit() { return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
+        neq(column, value) { rows = rows.filter(row => row[column] !== value); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         then(resolve, reject) { return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject); },
@@ -76,6 +79,7 @@ const linkMocks = {
 function recruitmentTables(status) {
   return {
     recruitments: [{ id: ids.recruitment, company_id: ids.company, name: 'Analityk danych', position_id: ids.position, status, created_at: '2027-01-02' }],
+    positions: [{ id: ids.position, company_id: ids.company, status: 'active' }],
     applications: [],
     candidates: [],
     assessment_stages: [],

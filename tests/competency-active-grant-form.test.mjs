@@ -47,6 +47,7 @@ test('C3 mounted grant form rotates consecutively and retries an uncertain recei
  const actions=load('competency-actions.ts',{
   'next/cache':{revalidatePath(){if(uncertain){uncertain=false;throw Error('Synthetic response lost after COMMIT');}}},
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
+  '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
   '../../../../../lib/competency-staff-response':response,

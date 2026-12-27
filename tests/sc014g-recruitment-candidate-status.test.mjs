@@ -91,7 +91,13 @@ function fakeClient(tables) {
           columns = list && list !== '*' ? list.split(',').map(c => c.trim()) : null;
           return query;
         },
-        order() { return query; },
+        order(column, options) {
+          const sign = options?.ascending === false ? -1 : 1;
+          rows.sort((a, b) => (a[column] === b[column] ? 0 : a[column] < b[column] ? -sign : sign));
+          return query;
+        },
+        limit(n) { rows = rows.slice(0, n); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: project(rows)[0] ?? null, error: null }),
@@ -174,12 +180,13 @@ test('wycofany kandydat ma „— Wycofany” obok nazwiska, bez otwierania kart
 
 test('status jest przy właściwej osobie, gdy zgłoszenia i kandydaci są w innej kolejności', async () => {
   // Kandydaci: Anna, Jan, Ewa, Piotr, Kasia. Zgłoszenia w rekrutacji A: Jan, Anna, Kasia.
+  // Lista idzie w kolejności id zgłoszenia (SC-005p): Kasia, Anna, Jan.
   const html = await renderRecruitment({ tables: fixtures({ annaA: 'rejected', jan: 'hired', kasia: 'withdrawn' }) });
   const rows = candidateRows(html);
   assert.deepEqual(rows.map(row => [row.name, row.between]), [
+    ['Kasia Wójcik', ' — Wycofany'],
     ['Anna Nowak', ' — Odrzucony'],
     ['Jan Kowalski', ' — Zatrudniony'],
-    ['Kasia Wójcik', ' — Wycofany'],
   ]);
 });
 
@@ -197,23 +204,23 @@ test('widz (canEdit false) widzi te same statusy', async () => {
   const viewer = candidateRows(await renderRecruitment({ canEdit: false, tables }));
   assert.deepEqual(viewer.map(row => [row.name, row.between]), editor.map(row => [row.name, row.between]));
   assert.deepEqual(viewer.map(row => [row.name, row.between]), [
+    ['Kasia Wójcik', ' — Zatrudniony'],
     ['Anna Nowak', ' — Wycofany'],
     ['Jan Kowalski', ' — Nowy'],
-    ['Kasia Wójcik', ' — Zatrudniony'],
   ]);
 });
 
-test('kolejność osób i wszystkie linki listy pozostają bez zmian', async () => {
+test('kolejność osób według id zgłoszenia i wszystkie linki listy', async () => {
   const rows = candidateRows(await renderRecruitment({ tables: fixtures({ annaA: 'withdrawn' }) }));
   assert.equal(rows.length, 3, 'Anna, Jan i Kasia; Ewa z innej rekrutacji i Piotr bez zgłoszenia są pominięci');
   assert.deepEqual(rows.map(row => row.links[0]), [
+    ['Kasia Wójcik', `${base}/candidates/${ids.kasia}`],
     ['Anna Nowak', `${base}/candidates/${ids.anna}`],
     ['Jan Kowalski', `${base}/candidates/${ids.jan}`],
-    ['Kasia Wójcik', `${base}/candidates/${ids.kasia}`],
   ]);
   assert.deepEqual(rows.map(row => row.links.slice(1)), [
+    candidateLinks(ids.kasia, ids.appKasiaA),
     candidateLinks(ids.anna, ids.appAnnaA),
     candidateLinks(ids.jan, ids.appJanA),
-    candidateLinks(ids.kasia, ids.appKasiaA),
   ]);
 });

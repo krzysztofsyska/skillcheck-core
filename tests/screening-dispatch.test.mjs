@@ -47,7 +47,7 @@ test('SC-006 exposes only authenticated orchestration, never an arbitrary attemp
   assert.deepEqual([...actions.matchAll(/export async function (\w+)/g)].map(m => m[1]), ['startAnalysis', 'retryAnalysis', 'reviewAnalysis', 'reviewEvidenceRow', 'addToShortlist', 'removeFromShortlist']);
   assert.doesNotMatch(actions, /form\.get\(['"]attempt/i);
   assert.doesNotMatch(actions, /dispatchScreeningWorker\s*\(/);
-  assert.equal((actions.match(/await companyAccess\(route.companyId\)/g) ?? []).length, 6);
+  assert.equal((actions.match(/await accessForSave\(companyAccess\(route.companyId\)\)/g) ?? []).length, 6);
 
   const dispatchSource = readFileSync(new URL('../lib/screening-dispatch.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(dispatchSource, /^['"]use server['"]/m);

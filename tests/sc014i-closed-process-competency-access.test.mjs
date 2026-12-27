@@ -188,7 +188,7 @@ test('widz (canEdit false) w zakończonym procesie nie widzi powodu ani przycisk
 
 test('błąd odczytu dostępów w zakończonym procesie: tylko dotychczasowy komunikat', async () => {
   const html = await render({ statuses: { ...open, recruitment: 'closed' },
-    accessResult: { data: null, error: { message: 'synthetic rpc error' } } });
+    accessResult: { data: null, error: { code: 'PGRST202', message: 'synthetic rpc error' } } });
   assert.ok(html.includes(UNAVAILABLE_READ));
   assert.ok(!html.includes(RECRUITMENT_CLOSED));
   assert.ok(!html.includes(NO_ACCESS_NOW));

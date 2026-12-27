@@ -2,13 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "../../lib/supabase/server";
+import { throwIfTemporaryAuthError } from "../../lib/auth-read-error.ts";
 import { logout } from "../auth/actions";
 import { SubmitButton } from "../components/submit-button";
 import { nextRedirectTarget, safeNextPath, withNext } from "../../lib/safe-next-path";
 import { TENANT_COMPANY_HEADER } from "../../lib/auth-url";
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ message?: string; next?: string }> }) {
   const client = await createClient();
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  if (!user) throwIfTemporaryAuthError(authError);
   if (!user) redirect("/login");
   const { data: allCompanies, error } = await client.from("companies").select("id,name").order("name");
   if (error) throw new Error("Nie udało się odczytać firm. Spróbuj ponownie.");

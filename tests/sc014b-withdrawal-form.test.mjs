@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import React from 'react';
 import jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
@@ -13,6 +14,7 @@ import * as withdrawal from '../lib/application-withdrawal.ts';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, create } = TestRenderer;
+const navigation = createRequire(import.meta.url)('next/navigation');
 const route = { companyId: randomUUID(), candidateId: randomUUID(), applicationId: randomUUID() };
 
 function load(recordWithdrawal) {
@@ -24,6 +26,7 @@ function load(recordWithdrawal) {
       if (name === 'react') return React;
       if (name === 'react/jsx-runtime') return jsxRuntime;
       if (name === './actions') return { recordWithdrawal };
+      if (name === 'next/navigation') return navigation;
       if (name.endsWith('/lib/application-withdrawal')) return withdrawal;
       throw new Error('Unexpected form dependency: ' + name);
     },

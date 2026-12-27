@@ -1,5 +1,5 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { setRequirementFlag } from "../../actions";
 import type { EditorState } from "../../../../../lib/position-fields";
 import {
@@ -13,17 +13,23 @@ function RequirementRow({ companyId, positionId, requirement, mark, canEdit }: {
   companyId: string; positionId: string; requirement: PositionRequirement;
   mark: RequirementMark; canEdit: boolean;
 }) {
-  const [state, action, pending] = useActionState<EditorState, FormData>(
-    setRequirementFlag.bind(null, companyId, positionId), {},
-  );
+  // React resets the select after every form action, including a refused one.
+  // Keep the chosen mark after a failed save; let the reset happen after a successful one.
+  const saved = useRef(false);
+  const save = setRequirementFlag.bind(null, companyId, positionId);
+  const [state, action, pending] = useActionState<EditorState, FormData>(async (previous, form) => {
+    const next = await save(previous, form);
+    saved.current = !next.error;
+    return next;
+  }, {});
   return <tr>
     <th scope="row"><small>{criterionKindLabels[requirement.kind]}</small><br />{requirement.text}</th>
     <td><strong>{requirementMarkLabels[mark]}</strong></td>
-    <td>{canEdit ? <form action={action}>
+    <td>{canEdit ? <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}>
       <input type="hidden" name="criterionId" value={requirement.id} />
       <input type="hidden" name="expectedText" value={requirement.text} />
       <label>Oznaczenie
-        <select name="flag" defaultValue={mark}>
+        <select name="flag" key={mark} defaultValue={mark}>
           {choices.map(choice => <option key={choice} value={choice}>{requirementMarkLabels[choice]}</option>)}
         </select>
       </label>

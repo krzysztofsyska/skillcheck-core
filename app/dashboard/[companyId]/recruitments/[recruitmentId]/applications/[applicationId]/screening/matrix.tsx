@@ -73,7 +73,9 @@ function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, doc
     <td><strong>{humanLabels[criterion.human_status]}</strong>{criterion.updated_at &&
       <p><small>Aktualizacja: {updatedLabel}<br />
         Autor: {authorLabel(criterion.updated_by, currentUserId)}</small></p>}{criterion.human_note && <p>{criterion.human_note}</p>}</td>
-    <td>{editable && <form action={submit} className={styles.matrixForm}>
+    {/* React resets a form after every action, also a refused one, and the controlled select then shows
+        its first option while the state keeps the choice. Every field here is controlled: never reset. */}
+    <td>{editable && <form action={submit} onReset={event => event.preventDefault()} className={styles.matrixForm}>
       <input type="hidden" name="updatedAt" value={draft.updatedAt} />
       <label>Werdykt po edycji<select name="verdict" value={draft.verdict} onChange={e => set({ verdict: e.target.value as typeof draft.verdict })}>
         {Object.entries(verdictLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}

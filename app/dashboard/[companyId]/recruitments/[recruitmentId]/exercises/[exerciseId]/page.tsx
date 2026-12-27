@@ -29,20 +29,32 @@ export default async function Exercise({params,searchParams}: {
   const rows = history.data.slice(0,20), entry = latest.data;
   const author = await loadEntryAuthorLabels(client,companyId,recruitmentId,user.id,company.owner_id,rows.map(row=>row.author_id));
   const aiReviewEnabled=process.env.EXERCISE_AI_ENABLED==='true' && canEdit && !before;
-  const reviewResult=aiReviewEnabled ? await client.rpc('read_exercise_ai_proposal',{
-    target_company:companyId,target_recruitment:recruitmentId,target_definition:entry.id,
-  }) : null;
+  // Wyjątek przy sprawdzaniu najnowszej wersji liczy się jak błąd: pokazuje alert niżej, nie kładzie strony.
+  let reviewResult=null;
+  if(aiReviewEnabled) try {
+    reviewResult=await client.rpc('read_exercise_ai_proposal',{
+      target_company:companyId,target_recruitment:recruitmentId,target_definition:entry.id,
+    });
+  } catch { /* nieznane, patrz reviewUnavailable */ }
   const noProposal=reviewResult?.error?.code==='PT404';
   const review=reviewResult && !reviewResult.error && exerciseAiReviewMatches(reviewResult.data,entry) ? reviewResult.data : null;
   const reviewUnavailable=aiReviewEnabled && !noProposal && !review;
   const provenance=review?.proposal.provenance;
   const lifecycle=exerciseAiLifecycle(provenance??null);
+  // Wersje, których pochodzenia nie udało się sprawdzić (inaczej niż PT404); ich wiersz mówi to jednym zdaniem.
+  const originUnknown=new Set<string>();
   const historyOrigins=new Map(await Promise.all(rows.map(async row=>{
     if(process.env.EXERCISE_AI_ENABLED!=='true' || !canEdit) return [row.id,null] as const;
     if(row.id===entry.id && review) return [row.id,review.proposal] as const;
     if(row.id===entry.id && !before) return [row.id,null] as const;
-    const result=await client.rpc('read_exercise_ai_proposal',{target_company:companyId,target_recruitment:recruitmentId,target_definition:row.id});
-    return [row.id,!result.error && exerciseAiReviewMatches(result.data,row) ? result.data.proposal : null] as const;
+    // Wyjątek jednego wiersza nie może położyć całej strony.
+    try {
+      const result=await client.rpc('read_exercise_ai_proposal',{target_company:companyId,target_recruitment:recruitmentId,target_definition:row.id});
+      if(result.error?.code==='PT404') return [row.id,null] as const;
+      if(!result.error && exerciseAiReviewMatches(result.data,row)) return [row.id,result.data.proposal] as const;
+    } catch { /* nieznane pochodzenie, patrz niżej */ }
+    originUnknown.add(row.id);
+    return [row.id,null] as const;
   })));
   const origin=provenance && typeof provenance==='object' && !Array.isArray(provenance) ? provenance : null;
   const changed = entry.position_id !== position.id || entry.position_updated_at !== position.updated_at;
@@ -89,6 +101,7 @@ export default async function Exercise({params,searchParams}: {
     {editable && !before && !review && !reviewUnavailable && <ExerciseForm companyId={companyId} initial={entry.definition} context={{recruitmentId,exerciseId,expectedVersion:entry.version,positionId:position.id,positionUpdatedAt:position.updated_at}}/>}
     <h2>Historia definicji</h2>
     {rows.map(row => <article key={row.id}><h3>Wersja {row.version} — {row.definition.title}</h3>
+      {originUnknown.has(row.id) && <p>Nie udało się sprawdzić, czy tę wersję przygotowała AI.</p>}
       {historyOrigins.get(row.id) && <p>Pochodzenie: AI{exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).edited ? ' z korektą rekrutera' : ''}.
         {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).state==='rejected' && <> Odrzucona: {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).reason}</>}
         {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).state==='superseded' && <> Zastąpiona nowszą wersją.</>}

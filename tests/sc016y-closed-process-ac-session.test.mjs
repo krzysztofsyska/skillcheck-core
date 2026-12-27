@@ -83,7 +83,8 @@ function fakeClient({ status, recruitment, position, role }) {
     const filters = [];
     const rows = () => (data[table] ?? []).filter(row => filters.every(([column, test]) => test(row[column])));
     const builder = {
-      select: () => builder, order: () => builder, limit: () => builder, gt: () => builder,
+      select: () => builder, order: () => builder, limit: () => builder,
+      gt: (column, value) => { filters.push([column, cell => cell > value]); return builder; },
       eq: (column, value) => { filters.push([column, cell => cell === value]); return builder; },
       in: (column, values) => { filters.push([column, cell => values.includes(cell)]); return builder; },
       is: (column, value) => { filters.push([column, cell => (cell ?? null) === value]); return builder; },

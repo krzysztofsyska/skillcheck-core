@@ -1,5 +1,6 @@
 'use client';
 import { useActionState, useRef, useState } from 'react';
+import { unstable_rethrow } from 'next/navigation';
 import { WITHDRAWAL_CONFIRMATION, withdrawalMessages, type WithdrawalState } from '../../../../../../../lib/application-withdrawal';
 import { recordWithdrawal, type WithdrawalRoute } from './actions';
 
@@ -11,7 +12,7 @@ export function WithdrawalForm({ route }: { route: WithdrawalRoute }) {
     requestKey.current ??= crypto.randomUUID();
     form.set('request_key', requestKey.current);
     try { return await recordWithdrawal(route, previous, form); }
-    catch { return { error: withdrawalMessages.unknown }; }
+    catch (error) { unstable_rethrow(error); return { error: withdrawalMessages.unknown }; }
   }, {});
   if (state.saved) return <p role="status">{state.message}</p>;
   return <form action={action} onReset={event => event.preventDefault()}>

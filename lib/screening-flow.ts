@@ -47,6 +47,9 @@ export async function loadScreeningContext(client: SupabaseClient<Database>, rou
   return { companyId, application: application.data, recruitment: recruitment.data, position: position.data, document: document.data };
 }
 
+// SC-005y (#842): nieudany odczyt przy ponowieniu to nie nieaktualny wynik (nowa analiza jest liczona).
+const retryReadError = 'Nie ponowiono analizy z powodu chwilowego błędu. Spróbuj ponownie.';
+
 export async function runScreeningCommand(input: {
   client: SupabaseClient<Database>; canEdit: boolean; enabled: boolean; route: ScreeningRoute;
   command: 'start' | 'retry'; analysisId?: string; idempotencyKey: string;
@@ -57,12 +60,17 @@ export async function runScreeningCommand(input: {
   if (!input.canEdit) throw new Error('Masz dostęp tylko do odczytu.');
   if (!input.enabled) throw new Error('Uruchamianie analizy AI jest obecnie wyłączone.');
   if (!isUuid(input.idempotencyKey)) throw new Error('Odśwież formularz i spróbuj ponownie.');
-  const prepared = prepareScreening(await loadScreeningContext(input.client, input.route));
+  const context = await loadScreeningContext(input.client, input.route).catch(error => {
+    if (input.command !== 'retry' || error instanceof ScreeningNotFoundError) throw error;
+    throw new Error(retryReadError);
+  });
+  const prepared = prepareScreening(context);
   let attemptId: string | null;
   if (input.command === 'retry') {
     if (!isUuid(input.analysisId)) throw new Error('Nie znaleziono analizy.');
     const analysis = await input.client.from('screening_analysis_versions').select('id,execution_status,stale_at,input_fingerprint').eq('company_id', input.route.companyId).eq('application_id', input.route.applicationId).eq('recruitment_id', input.route.recruitmentId).eq('id', input.analysisId).maybeSingle();
-    if (analysis.error || !analysis.data || analysis.data.stale_at || analysis.data.input_fingerprint !== prepared.fingerprint) throw new Error('Wynik jest nieaktualny. Uruchom nową analizę.');
+    if (analysis.error) throw new Error(retryReadError);
+    if (!analysis.data || analysis.data.stale_at || analysis.data.input_fingerprint !== prepared.fingerprint) throw new Error('Wynik jest nieaktualny. Uruchom nową analizę.');
     const result = await input.client.rpc('retry_screening_analysis', { target_analysis: analysis.data.id, request_idempotency_key: input.idempotencyKey });
     if (result.error?.code === 'PT402') throw new Error('Wykorzystano dostępny limit analiz CV. Wybierz pakiet PRESELEKCJA.');
     if (result.error || !result.data?.[0]) throw new Error('Nie można ponowić tej analizy. Odśwież stronę i sprawdź jej stan.');

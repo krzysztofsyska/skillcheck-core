@@ -17,6 +17,7 @@ import * as behavior from '../lib/behavior-assessment.ts';
 import * as paidScreens from '../lib/paid-package-screens.ts';
 import * as exerciseDefinition from '../lib/exercise-definition.ts';
 import * as polishDateTime from '../lib/polish-date-time.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const source = readFileSync(
   new URL('../app/dashboard/[companyId]/recruitments/[recruitmentId]/paired-assessor-sheets.tsx', import.meta.url),
@@ -30,9 +31,11 @@ const branch = source.slice(branchStart, branchEnd);
 
 test('gałąź bez pary sprawdza pakiet ASSESSMENT CENTER po kontroli dostępu', () => {
   assert.ok(branchStart >= 0 && branchEnd > branchStart, 'nie znaleziono gałęzi bez pary');
-  const accessCheck = branch.indexOf("company.owner_id !== user.id || !processOpen");
+  const accessCheck = branch.indexOf('if (company.owner_id !== user.id) return null;');
+  const processCheck = branch.indexOf('if (!processOpen) return closedNotice(');
   const packageRead = branch.indexOf('screen.state ?? await loadAcPackageState(client, company.id)');
-  assert.ok(accessCheck >= 0 && packageRead > accessCheck, 'odczyt pakietu musi być po kontroli dostępu');
+  assert.ok(accessCheck >= 0 && processCheck > accessCheck, 'powód zamknięcia tylko dla właściciela, po kontroli dostępu');
+  assert.ok(packageRead > processCheck, 'odczyt pakietu musi być po kontroli dostępu i stanu procesu');
 });
 
 test('przy braku pakietu renderuje AC_PACKAGE_MISSING_TEXT ze role="status" przed formularzem', () => {
@@ -138,6 +141,7 @@ async function render({ pair = noPair, read = { data: null, error: null }, names
     [up + 'paid-package-screens']: paidScreens,
     [up + 'assessment-center-pair']: acPairs,
     [up + 'behavior-assessment']: behavior,
+    [up + 'screening-closed']: screeningClosed,
     [up + 'exercise-definition']: exerciseDefinition,
     [up + 'polish-date-time']: polishDateTime,
     [up + 'assessment-center-session-export']: acExport,

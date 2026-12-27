@@ -15,6 +15,7 @@ import * as behavior from '../lib/behavior-assessment.ts';
 import * as acReport from '../lib/assessment-center-report.ts';
 import * as aiReview from '../lib/exercise-ai-review.ts';
 import * as exerciseLocked from '../lib/exercise-locked.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), definition: id('d'), exercise: id('e'),
@@ -96,6 +97,7 @@ async function render(screen, { entries, user = ids.owner, team = teamOk, names 
       '../../exercise-ai-approval': { ExerciseAiApproval: () => null, ExerciseAiRejection: () => null } })
     : load(R + 'applications/[applicationId]/exercises/[definitionId]/page.tsx', { ...shared,
       [up + 'behavior-context']: { loadBehaviorContext: async () => context }, [up + 'assessment-center-report']: acReport,
+      [up + 'screening-closed']: screeningClosed,
       '../../../../exercise-observation-form': { ExerciseObservationForm: () => null },
       '../../../../paired-assessor-sheets': { PairedAssessorSheets: () => null } });
   const element = await page.default({

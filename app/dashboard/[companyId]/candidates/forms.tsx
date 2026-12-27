@@ -14,7 +14,8 @@ export function CandidateForm({companyId}: {companyId: string}) {
 export function AssignmentForm({companyId,candidateId,recruitments}: {companyId:string;candidateId:string;recruitments:{id:string;name:string}[]}) {
   const [state, action] = useActionState(assignCandidate.bind(null,companyId,candidateId),{});
   const [selected,setSelected] = useState('');
-  return <form action={action}>{state.error && <p role="alert">{state.error}</p>}{state.saved && <p role="status">Przypisano do rekrutacji.</p>}
+  // SC-005z (#848): bez tego odmowa cofa listę wyboru do pierwszej rekrutacji.
+  return <form action={action} onReset={event => event.preventDefault()}>{state.error && <p role="alert">{state.error}</p>}{state.saved && <p role="status">Przypisano do rekrutacji.</p>}
     <label>Rekrutacja<select name="recruitment_id" required value={selected} onChange={e=>setSelected(e.target.value)}><option value="" disabled>Wybierz rekrutację</option>{recruitments.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
     <SubmitButton>Przypisz do rekrutacji</SubmitButton>
   </form>;

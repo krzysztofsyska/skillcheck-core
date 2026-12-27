@@ -13,6 +13,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as recruitmentStatus from '../lib/recruitment-status.ts';
 
 const companyId = '90000000-0000-4000-8000-0000000000c1';
 const otherCompanyId = '90000000-0000-4000-8000-0000000000c2';
@@ -48,6 +49,7 @@ function load(file, mocks) {
 
 const count = (html, text) => html.split(text).length - 1;
 const recruitment = (n, name, status) => ({ id: rid(n), company_id: companyId, name, status, position_id: rid('d1'), created_at: '2027-01-01' });
+const position = { id: rid('d1'), company_id: companyId, status: 'active' };
 const candidate = { id: candidateId, company_id: companyId, first_name: 'Anna', last_name: 'Nowak', email: null, phone: null };
 
 // Atrapa klienta: filtry eq działają na wierszach fikcyjnych; zbiory są awaitowalne jak w Supabase.
@@ -55,10 +57,22 @@ function fakeClient(tables, { recruitmentError = false } = {}) {
   return {
     from(table) {
       let rows = [...(tables[table] ?? [])];
+      const orders = [];
       const query = {
         select() { return query; },
-        order() { return query; },
+        order(column, options) {
+          orders.push([column, options?.ascending === false ? -1 : 1]);
+          rows.sort((a, b) => {
+            for (const [key, sign] of orders) if (a[key] !== b[key]) return a[key] < b[key] ? -sign : sign;
+            return 0;
+          });
+          return query;
+        },
+        limit(n) { rows = rows.slice(0, n); return query; },
+        range(from, to) { rows = rows.slice(from, to + 1); return query; },
+        gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
+        in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         then(resolve, reject) {
           const error = table === 'recruitments' && recruitmentError ? { message: 'syntetyczny błąd' } : null;
@@ -72,13 +86,14 @@ function fakeClient(tables, { recruitmentError = false } = {}) {
 
 async function render({ canEdit = true, recruitments = [], applications = [], recruitmentError = false } = {}) {
   const forms = [];
-  const client = fakeClient({ candidates: [candidate], applications, recruitments }, { recruitmentError });
+  const client = fakeClient({ candidates: [candidate], applications, recruitments, positions: [position] }, { recruitmentError });
   const mod = load(PAGE, {
     'next/link': { default: props => createElement('a', { href: props.href }, props.children) },
     'next/navigation': { notFound() { throw new Error('notFound'); } },
     '../../../../../lib/company-access': { companyAccess: async () => ({ client, canEdit, company: { id: companyId, owner_id: 'owner' }, user: { id: 'user' } }) },
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
+    '../../../../../lib/recruitment-status': recruitmentStatus,
     '../forms': { AssignmentForm: props => { forms.push(props); return createElement('i', { 'data-marker': 'assignment' }); } },
   });
   const element = await mod.default({
@@ -164,7 +179,7 @@ test('błąd odczytu rekrutacji: nadal odrzuca z komunikatem', async () => {
 function actionHarness({ canEdit = true, recruitments = [], recruitmentError = false } = {}) {
   const selects = [];
   const inserts = [];
-  const rows = { candidates: [{ id: candidateId, company_id: companyId }], recruitments };
+  const rows = { candidates: [{ id: candidateId, company_id: companyId }], recruitments, positions: [position] };
   const client = {
     from(table) {
       const filters = [];
@@ -188,6 +203,7 @@ async function assign(harness, recruitment = recruitmentId) {
   const mod = load(ACTION, {
     'next/cache': { revalidatePath() {} },
     'next/navigation': { redirect() { throw new Error('redirect'); } },
+    '../../../../lib/action-access': load('lib/action-access.ts', {}),
     '../../../../lib/company-access': { companyAccess: async () => ({ client: harness.client, canEdit: harness.canEdit }) },
     '../../../../lib/candidate-fields': { parseCandidate() { throw new Error('unused'); } },
     '../../../../lib/screening-closed': screeningClosed,
@@ -197,7 +213,7 @@ async function assign(harness, recruitment = recruitmentId) {
   return mod.assignCandidate(companyId, candidateId, {}, form);
 }
 
-const row = (status, company = companyId) => ({ id: recruitmentId, company_id: company, status });
+const row = (status, company = companyId) => ({ id: recruitmentId, company_id: company, status, position_id: position.id });
 
 test('akcja: podrobiony identyfikator rekrutacji wstrzymanej lub zamkniętej jest odrzucany bez wstawienia', async () => {
   for (const status of ['paused', 'closed']) {
@@ -230,9 +246,10 @@ test('akcja: widok tylko do odczytu nie wstawia zgłoszenia', async () => {
   assert.deepEqual(harness.inserts, []);
 });
 
-test('akcja: błąd odczytu rekrutacji zwraca dotychczasowy komunikat i nie wstawia', async () => {
+test('akcja: chwilowy błąd odczytu rekrutacji ma osobny komunikat i nie wstawia', async () => {
   const harness = actionHarness({ recruitments: [row('open')], recruitmentError: true });
-  assert.deepEqual(await assign(harness), { error: NOT_CHOSEN });
+  // SC-005v (#835): błąd odczytu nie brzmi już jak brak wiersza.
+  assert.deepEqual(await assign(harness), { error: 'Nie przypisano kandydata z powodu chwilowego błędu. Spróbuj ponownie.' });
   assert.deepEqual(harness.inserts, []);
 });
 

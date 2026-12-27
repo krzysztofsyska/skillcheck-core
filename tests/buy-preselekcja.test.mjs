@@ -253,7 +253,7 @@ async function renderRecruitmentPurchase(enabled) {
   const req=createRequire(abs);
   const recruitmentId='bbbbbbbb-1111-4222-8333-444444444444';
   const query=table=>{
-    const obj={select(){return this;},eq(){return this;},order(){return this;},in(){return this;},
+    const obj={select(){return this;},eq(){return this;},order(){return this;},limit(){return this;},gt(){return this;},in(){return this;},
       maybeSingle:async()=>({data:{id:recruitmentId,name:'Rekrutacja próbna',position_id:owned.id},error:null}),
       then(resolve){return Promise.resolve({data:[],error:null}).then(resolve);}};
     return obj;

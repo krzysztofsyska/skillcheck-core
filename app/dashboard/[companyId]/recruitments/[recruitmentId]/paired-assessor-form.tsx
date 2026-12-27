@@ -1,13 +1,20 @@
 'use client';
-import { useActionState, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
 import { behaviorRatings } from '../../../../../lib/behavior-assessment';
 import type { ExerciseDefinition } from '../../../../../lib/exercise-definition';
 import type { PairedAssessorActionState } from './paired-assessor-actions';
 
 type Action = (previous: PairedAssessorActionState, form: FormData) => Promise<PairedAssessorActionState>;
 export function PairedAssessorAssignmentForm({ action, options }: { action: Action; options: { id: string; label: string }[] }) {
-  const [state, submit, pending] = useActionState(action, {});
-  return <form action={submit}>
+  // React resets the selects after every form action, including a refused one.
+  // Keep the chosen people after a failed save; let the reset happen after a successful one.
+  const saved = useRef(false);
+  const [state, submit, pending] = useActionState(async (previous: PairedAssessorActionState, form: FormData) => {
+    const next = await action(previous, form);
+    saved.current = !next.error;
+    return next;
+  }, {});
+  return <form action={submit} onReset={event => { if (!saved.current) event.preventDefault(); }}>
     {state.error && <p role="alert">{state.error}</p>}
     <fieldset disabled={pending || state.saved}><legend>Przypisz dwie osoby</legend>
       {['first', 'second'].map((name, i) => <label key={name}>Asesor {i + 1}

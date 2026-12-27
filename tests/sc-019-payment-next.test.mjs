@@ -41,7 +41,7 @@ test('SC19 real Next routes: authenticated owner UI and disabled transport',asyn
  const {base,state}=await startNext(t,{packages:'true'});
  const owner=value=>{state.owner=value;};
  await t.test('anonymous redirects; owner renders checkout; non-owner receives no purchase UI',async()=>{
-  const anon=await fetch(base+path,{redirect:'manual'});assert.equal(anon.status,307);assert.equal(anon.headers.get('location'),'/login');
+  const anon=await fetch(base+path,{redirect:'manual'});assert.equal(anon.status,307);assert.equal(anon.headers.get('location'),`/login?next=${encodeURIComponent(path)}`);
   const page=await fetch(base+path,{headers});assert.equal(page.status,200);assert.match(await page.text(),/Pakiet PRESELEKCJA/);
   owner(false);assert.match(await (await fetch(base+path,{headers})).text(),/Zamówienie może złożyć właściciel firmy/);owner(true);
  });

@@ -180,6 +180,7 @@ function loadAction(context) {
     'next/cache': { revalidatePath: target => context.revalidated.push(target) },
     'next/navigation': { redirect: target => { throw Object.assign(new Error('NEXT_REDIRECT'), { target }); } },
     '../../../../../../lib/company-access': { companyAccess: async companyId => { context.accessChecked.push(companyId); return context.access; } },
+    '../../../../../../lib/action-access': { accessForSave: load => load, accessReadFailed: 'unused' },
     '../../../../../../lib/method-profile': method,
   };
   const require = createRequire(path);
@@ -294,7 +295,9 @@ function loadModule(file, mocks) {
 }
 const aiContext = { recruitmentId, exerciseId, definitionId, positionUpdatedAt: stamp };
 const lib = '../../../../../lib/';
+const actionAccess = { accessForSave: load => load, accessReadFailed: 'test' };
 const aiMocks = client => ({
+  [`${lib}action-access`]: actionAccess,
   'next/cache': { revalidatePath: () => {} },
   [`${lib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, editable: true, base: '/exercises' }) },
   [`${lib}exercise-ai-review`]: { validExerciseAiApprovalContext: () => true, exerciseAiApprovalError: code => `ai:${code}` },
@@ -314,6 +317,7 @@ const definitionPaths = {
     run: client => loadModule(`${recruitmentBase}exercise-actions.ts`, {
       'next/cache': { revalidatePath: () => {} },
       [`${lib}company-access`]: { companyAccess: async () => ({ client, canEdit: true }) },
+      [`${lib}action-access`]: actionAccess,
       [`${lib}exercise-definition`]: { parseExerciseFormData: () => ({ kind: 'competency_test' }) },
       [`${lib}exercise-editor`]: { validExerciseEditorContext: () => true, exerciseSaveError: code => `save:${code}` },
       [`${lib}method-binding`]: binding,
@@ -334,6 +338,7 @@ const definitionPaths = {
     run: client => withEnv({ EXERCISE_AI_ENABLED: 'true', OPENAI_API_KEY: 'synthetic-only', AI_GATEWAY_ENABLED: 'false' },
       () => loadModule(`${recruitmentBase}exercise-generation-action.ts`, {
         'next/cache': { revalidatePath: () => {} },
+        [`${lib}action-access`]: actionAccess,
         [`${lib}exercise-context`]: { exerciseUuid: /^[a-f0-9-]{36}$/i, exerciseContext: async () => ({ client, canEdit: true, editable: true,
           position: { id: positionId, updated_at: stamp }, base: '/exercises' }) },
         [`${lib}exercise-ai`]: { ExerciseAiError: class extends Error {} },
@@ -585,6 +590,7 @@ test('AC session template binds the method version once, after the saved definit
     } };
     const actions = loadModule(`${recruitmentBase}assessment-center/actions.ts`, {
       'next/cache': { revalidatePath: () => {} },
+      [`${acLib}action-access`]: { accessForSave: load => load, accessReadFailed: 'unused' },
       [`${acLib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, company: { owner_id: 'u' }, user: { id: 'u' },
         position: { id: positionId, updated_at: stamp } }) },
       [`${acLib}assessment-center-preview`]: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },

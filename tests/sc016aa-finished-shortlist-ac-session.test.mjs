@@ -83,7 +83,8 @@ function fakeClient({ state, recruitment, role, statuses, listed, failStatusOf }
     };
     const builder = {
       select: columns => { isStatusRead = table === 'applications' && columns.split(',').includes('status'); return builder; },
-      order: () => builder, limit: () => builder, gt: () => builder,
+      order: () => builder, limit: () => builder,
+      gt: (column, value) => { tests.push(row => row[column] > value); return builder; },
       eq: (column, value) => { filters[column] = value; tests.push(row => row[column] === value); return builder; },
       in: (column, values) => { filters[column] = values; tests.push(row => values.includes(row[column])); return builder; },
       is: (column, value) => { tests.push(row => (row[column] ?? null) === value); return builder; },

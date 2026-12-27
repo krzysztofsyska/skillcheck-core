@@ -21,6 +21,7 @@ test('catalog purchase actions validate consent, owner, quantities, and retain r
   const actions=load('app/dashboard/[companyId]/billing/checkout/catalog-actions.ts',{
    'next/navigation':{redirect},'next/cache':{revalidatePath(){}},
    '../../../../../lib/company-access':{companyAccess:async()=>({company:{owner_id:ownerId},user:{id:actor},client:{rpc:async(name,args)=>{calls.push({name,args});return {error};}}})},
+   '../../../../../lib/action-access':{accessForSave:load=>load},
    '../../../../../lib/sc19-catalog-orders':facade,
   });
   const form=()=>{const f=new FormData();for(const [k,v] of Object.entries({companyId,recruitmentId:companyId,requestId:memberId,quote:JSON.stringify(quote),accepted:'yes'}))f.set(k,v);return f;};
@@ -29,7 +30,7 @@ test('catalog purchase actions validate consent, owner, quantities, and retain r
   actor=memberId;await redirected(actions.placeCatalogOrder,form());assert.equal(calls.length,1);
   actor=ownerId;const noConsent=form();noConsent.delete('accepted');await redirected(actions.placeCatalogOrder,noConsent);assert.equal(calls.length,1);
   for(const quantity of [0,1001,1.5]){const f=form();f.set('quote',JSON.stringify({...quote,quantity}));await redirected(actions.placeCatalogOrder,f);}assert.equal(calls.length,1);
-  error={code:'22023',message:'internal SQL details'};const url=await redirected(actions.placeCatalogOrder,form());assert.match(url,/catalogStatus=changed/);assert.doesNotMatch(url,/internal/);
+  error={code:'22023',message:'commerce_stale_quote',details:'internal SQL details'};const url=await redirected(actions.placeCatalogOrder,form());assert.match(url,/catalogStatus=changed/);assert.doesNotMatch(url,/internal/);
  });}finally{if(original===undefined)delete process.env.SC19_CATALOG_ORDERS_ENABLED;else process.env.SC19_CATALOG_ORDERS_ENABLED=original;}
 });
 
@@ -49,6 +50,7 @@ test('catalog UI shows accepted terms and pending state; only operator action ca
  let authorized=false,calls=0;
  const action=load('app/operator/billing/catalog-order-actions.ts',{
   'next/navigation':{redirect},'next/cache':{revalidatePath(){}},'../../../lib/sc19-catalog-orders':facade,
+  '../../../lib/action-access':{accessForSave:load=>load},
   '../sales/access':{salesOperator:async()=>{if(!authorized)throw Error('unauthorized');return {rpc:async()=>{calls++;return {error:null};}};}},
  }).settleCatalogOrder;
  const f=new FormData();f.set('orderId',memberId);f.set('settlement','synthetic-paid-1');f.set('amountMinor','5000');f.set('confirm','yes');
@@ -85,8 +87,10 @@ function query(result) {
   const builder = {
     select() { return builder; },
     eq() { return builder; },
+    neq() { return builder; },
     order() { return builder; },
     limit() { return builder; },
+    range() { return builder; },
     maybeSingle: async () => result,
     then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
   };
@@ -142,6 +146,7 @@ function billingAction(access) {
     'next/cache': { revalidatePath() {} },
     'next/navigation': { redirect },
     '../../../../lib/company-access': access,
+    '../../../../lib/action-access': { accessForSave: load => load },
     '../../../../lib/sc19-trial-auto-server': { activateFreeWithWhitelist: flow.activateFreeWithWhitelist, trialStore: flow.trialStore },
   }).activateSc19Free;
 }

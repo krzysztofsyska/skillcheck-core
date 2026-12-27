@@ -84,7 +84,10 @@ async function startStub(t, requests) {
       res.statusCode = 404; return res.end(JSON.stringify({ code: 'PGRST202', message: 'unknown rpc' }));
     }
     let rows = [...(data[name] ?? [])];
-    for (const [key, value] of url.searchParams) if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+    for (const [key, value] of url.searchParams) {
+      if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+      if (value.startsWith('gt.')) rows = rows.filter(row => String(row[key]) > value.slice(3));
+    }
     res.end(JSON.stringify(req.headers.accept?.includes('application/vnd.pgrst.object+json') ? rows[0] ?? null : rows));
   });
   await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));

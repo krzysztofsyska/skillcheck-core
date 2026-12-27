@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../../../../lib/behavior-context';
 import { buildBehaviorGuide } from '../../../../../../../../lib/behavior-guide';
 import { behaviorEditingOpen, behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing } from '../../../../../../../../lib/behavior-assessment';
-import { closedProcessReason } from '../../../../../../../../lib/screening-closed';
+import { closedProcessReason, isKnownProcess } from '../../../../../../../../lib/screening-closed';
 import { BehaviorForm } from '../../../behavior-form';
 import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
 import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
@@ -18,8 +18,7 @@ export default async function Behaviors({ params }: { params: Promise<BehaviorRo
   const author = await loadEntryAuthorLabels(client, route.companyId, route.recruitmentId, user.id, company.owner_id,
     unavailable ? [] : (current.data ?? []).map(entry => entry.author_id));
   // SC-015j: nieznany status (spoza enumów w database.types.ts) nie ma powodu i nie otwiera formularza.
-  const known = ['new', 'in_progress', 'rejected', 'withdrawn', 'hired'].includes(application.status)
-    && ['draft', 'open', 'paused', 'closed'].includes(recruitment.status) && ['draft', 'active', 'archived'].includes(position.status);
+  const known = isKnownProcess({ application, recruitment, position });
   const open = known && behaviorEditingOpen(application.status, recruitment.status, position.status);
   const closedReason = known ? closedProcessReason({ application, recruitment, position }) : null;
   const recruitmentPath = `/dashboard/${route.companyId}/recruitments/${route.recruitmentId}`;

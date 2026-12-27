@@ -103,8 +103,9 @@ test('create: valid A/A path reserves exactly once and returns the verified batc
   assert.equal(calls.pumps, 0, 'creating a batch does not pump');
 });
 
+const NOT_CLOSED = 'Nie zamknięto wysyłania z powodu chwilowego błędu. Spróbuj ponownie.';
 test('close: foreign batch, foreign recruitment, bad ids, read-only, errors → refused before close/pump', async () => {
-  for (const [name, h, args] of [
+  for (const [name, h, args, error = 'Brak dostępu.'] of [
     ['batch of B via A/RA', {}, [A, RA, BATCH_B]],
     ['recruitment of B via company A', {}, [A, RB, BATCH_B]],
     ['A batch under B recruitment', {}, [A, RB, BATCH_A]],
@@ -112,12 +113,12 @@ test('close: foreign batch, foreign recruitment, bad ids, read-only, errors → 
     ['bad batch uuid', {}, [A, RA, 'x']],
     ['bad recruitment uuid', {}, [A, 'x', BATCH_A]],
     ['read-only', { canEdit: false }, [A, RA, BATCH_A]],
-    ['status rpc error', { rpcErrors: { cv_bulk_batch_status: 'down' } }, [A, RA, BATCH_A]],
-    ['company query error', { selectError: true }, [A, RA, BATCH_A]],
+    ['status rpc error', { rpcErrors: { cv_bulk_batch_status: 'down' } }, [A, RA, BATCH_A], NOT_CLOSED],
+    ['company query error', { selectError: true }, [A, RA, BATCH_A], NOT_CLOSED],
   ]) {
     const { deps, calls } = harness(h);
     const r = await closeBulkUploadCore(deps, ...args);
-    assert.deepEqual(r, { error: 'Brak dostępu.' }, name); noEffects(calls);
+    assert.deepEqual(r, { error }, name); noEffects(calls);
   }
 });
 

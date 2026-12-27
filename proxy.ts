@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "./lib/supabase/database.types";
 import { getSupabaseEnv } from "./lib/supabase/env";
 import { homeAuthFallback } from "./lib/auth-url";
+import { setReturnPath } from "./lib/login-return.ts";
 import { TENANT_COMPANY_HEADER, TENANT_HOST_HEADER, decideTenant, hostOnlyCookieOptions } from "./lib/tenant-domains";
 
 const plainText: Record<number, string> = {
@@ -24,6 +25,8 @@ export async function proxy(request: NextRequest) {
   const forwarded = new Headers(request.headers);
   forwarded.delete(TENANT_COMPANY_HEADER);
   forwarded.delete(TENANT_HOST_HEADER);
+  // SC-005ae: adres powrotu po logowaniu, zawsze z adresu żądania, nigdy z nagłówka przeglądarki.
+  setReturnPath(forwarded, request.nextUrl);
   const decision = await decideTenant({
     host: request.headers.get("host"),
     forwardedHost: request.headers.get("x-forwarded-host"),
@@ -67,12 +70,18 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   let response = next();
+  const isPanelAction = request.method === "POST" && request.headers.has("next-action") && request.nextUrl.pathname.startsWith("/dashboard/");
   const client = createServerClient<Database>(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(values) {
         values.forEach(({ name, value }) => request.cookies.set(name, value));
         response = next();
+        // SC-015q (#899): when a form action finds a dead session, Supabase only deletes its cookies. Next.js re-renders
+        // the page after an action whose response changes cookies, and that page would redirect to login and drop what
+        // was typed. The action still runs without the session (request cookies above); the browser's dead cookies are
+        // removed on its next page visit. Only the panel: a login form must always start without old cookies.
+        if (isPanelAction && values.every(({ value }) => !value)) return;
         // Session cookies stay host-only: a session from one company's domain is never sent to another's.
         values.forEach(({ name, value, options }) => response.cookies.set(name, value, hostOnlyCookieOptions(options)));
       },
@@ -96,5 +105,8 @@ export const config = {
     { source: "/", has: [{ type: "query", key: "code" }] },
     { source: "/", has: [{ type: "query", key: "error" }] },
     { source: "/", has: [{ type: "query", key: "error_code" }] },
+    // SC-005ae: a browser that sends the return-path header itself (RETURN_PATH_HEADER) always goes through the
+    // proxy, which strips it, also on routes skipped above. Ordinary visits never carry it.
+    { source: "/:path*", has: [{ type: "header", key: "x-skillcheck-return-path" }] },
   ],
 };

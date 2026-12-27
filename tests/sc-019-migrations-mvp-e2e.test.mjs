@@ -28,6 +28,7 @@ function activationAction(access) {
   mod.paths = Module._nodeModulePaths(fileURLToPath(new URL('../', import.meta.url)));
   const mocks = {
     '../../../../lib/company-access': { companyAccess: access },
+    '../../../../lib/action-access': { accessForSave: load => load },
     '../../../../lib/sc19-trial-auto-server': { activateFreeWithWhitelist, trialStore },
     'next/cache': { revalidatePath() {} },
     'next/navigation': { redirect(url) { throw Object.assign(new Error('NEXT_REDIRECT'), { url }); } },

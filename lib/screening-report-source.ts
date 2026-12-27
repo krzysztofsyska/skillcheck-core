@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { closedGroupNotice, closedProcessReason } from './screening-closed.ts';
 import { parseRequirementFlagRows } from './requirement-flags.ts';
 import {
@@ -47,6 +48,7 @@ export async function loadScreeningReport(
 ): Promise<ScreeningReport> {
   const p = reportParameters(companyId, recruitmentId, size);
   const { data: { user }, error: authError } = await client.auth.getUser();
+  if (isTemporaryAuthError(authError)) throw new ScreeningReportError('failed');
   if (authError || !user) throw new ScreeningReportError('unauthenticated');
   const readSource = async () => {
     const company = checked(await client.from('companies').select('id,name,updated_at').eq('id', p.companyId).maybeSingle());

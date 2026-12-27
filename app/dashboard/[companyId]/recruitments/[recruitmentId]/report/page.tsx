@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
+import { redirectToLogin } from '../../../../../../lib/company-access';
 import { createClient } from '../../../../../../lib/supabase/server';
 import { brandedTitle } from '../../../../../../lib/brand-server';
 import { loadScreeningReport } from '../../../../../../lib/screening-report-source';
@@ -25,7 +26,7 @@ export default async function ReportPage({ params, searchParams }: {
   const path = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
   try { report = await loadScreeningReport(await createClient(), companyId, recruitmentId, size); }
   catch (error) {
-    if (error instanceof ScreeningReportError && error.code === 'unauthenticated') redirect('/login');
+    if (error instanceof ScreeningReportError && error.code === 'unauthenticated') return redirectToLogin(companyId);
     if (error instanceof ScreeningReportError && error.code === 'not_found') notFound();
     const safe = error instanceof ScreeningReportError ? error : new ScreeningReportError('failed');
     return <main className="workspace"><section><Link href={path}>← Rekrutacja</Link><h1>Raport preselekcji</h1>

@@ -10,6 +10,9 @@ const notices: Record<string,string> = {
   invalid: 'Podaj prawidłowy polski NIP.',
   taken: 'Darmowa pula została już przypisana do tego NIP lub firmy.',
   failed: 'Nie udało się aktywować FREE. Skontaktuj się z obsługą SkillCheck.',
+  // SC-019g: the company could not be read for a moment, so nothing was tried.
+  // The redirect clears the field, so the copy asks for the NIP again.
+  retry: 'Pakiet FREE nie został aktywowany z powodu chwilowego błędu. Podaj NIP i spróbuj ponownie.',
   // SC-FREE-AUTO-001: the registry did not confirm the company, did not answer,
   // or automatic activation is switched off. All of them mean the same thing for
   // the company, and none of them grants anything.
