@@ -1,0 +1,179 @@
+// ROADMAP SC-015u (issue #953): po zerwanym połączeniu, odpowiedzi 5xx albo błędzie bez kodu zapis postępu etapu
+// albo dodanie etapu mogły przejść w bazie, więc nie wolno pisać „nie udało się”. Kody odrzucenia z bazy (22, 23, 42, 55, P0,
+// 57014) zachowują dotychczasowe teksty, 23505 też. Akcje (assessment-actions.ts) wykonywane naprawdę; prawdziwy klient
+// Supabase z atrapą fetch zwraca poprawne odczyty, a zmienia się tylko odpowiedź na zapis. Zapis jest wysłany raz.
+// Dane syntetyczne.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire, Module } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { createClient } from '@supabase/supabase-js';
+import ts from 'typescript';
+import * as assessmentFields from '../lib/assessment-fields.ts';
+
+const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ids = { company: uuid(1), recruitment: uuid(2), application: uuid(3), stage: uuid(4), row: uuid(5) };
+const STAMP = '2026-12-20T10:00:00.000Z';
+const NEW_STAMP = '2026-12-24T11:00:00.000Z';
+const RAW = 'synthetic raw database message';
+const PROGRESS_FAILED = 'Nie udało się zapisać postępu. Notatka pozostała w formularzu.';
+const PROGRESS_UNKNOWN = 'Nie wiemy, czy status i notatka zostały zapisane. Skopiuj notatkę, odśwież stronę i sprawdź.';
+const CONFLICT = 'Dane zmieniły się w innym oknie. Skopiuj notatkę, odśwież stronę i porównaj wersje.';
+const STAGE_FAILED = 'Nie udało się dodać etapu. Dane pozostały w formularzu.';
+const STAGE_UNKNOWN = 'Nie wiemy, czy etap został dodany. Odśwież stronę i sprawdź listę etapów, zanim spróbujesz ponownie.';
+const SEQUENCE_TAKEN = 'Ten numer kolejności jest już zajęty. Wybierz inny numer lub odśwież listę.';
+
+const json = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const html = status => async () => new Response(`<html>${RAW}</html>`, { status, headers: { 'content-type': 'text/html' } });
+
+// Odpowiedzi na zapis, przy których nie wiadomo, czy zapis przeszedł.
+const unknownReplies = {
+  'zerwane połączenie': async () => { throw new TypeError(RAW); },
+  '503 z JSON bez kodu': json(503, { message: RAW }),
+  '503 bez JSON': html(503),
+  '400 z pustym kodem': json(400, { code: '', message: RAW, details: RAW, hint: null }),
+  'kod spoza klas odrzucenia (08006)': json(503, { code: '08006', message: RAW, details: RAW, hint: null }),
+};
+// Kody odrzucenia z bazy: zapis się nie wykonał, dotychczasowe teksty.
+const rejectionReplies = {
+  '23505': json(409, { code: '23505', message: RAW, details: RAW, hint: null }),
+  '23503': json(409, { code: '23503', message: RAW, details: RAW, hint: null }),
+  '22P02': json(400, { code: '22P02', message: RAW, details: RAW, hint: null }),
+  '42501': json(403, { code: '42501', message: RAW, details: RAW, hint: null }),
+  '55P03': json(400, { code: '55P03', message: RAW, details: RAW, hint: null }),
+  P0001: json(400, { code: 'P0001', message: RAW, details: RAW, hint: null }),
+  '57014': json(500, { code: '57014', message: RAW, details: RAW, hint: null }),
+};
+
+// Wynik odczytu zależy od Accept, tak jak w PostgREST: `.single()` i `maybeSingle()` chcą obiektu albo nic.
+function rowsFor(accept, rows) {
+  if (accept?.includes('vnd.pgrst.object')) return rows.length === 1 ? rows[0] : null;
+  return rows;
+}
+
+function load(file, mocks) {
+  const absolute = fileURLToPath(new URL('../' + file, import.meta.url));
+  const mod = new Module(absolute);
+  const req = createRequire(absolute);
+  mod.filename = absolute;
+  mod.require = id => (Object.hasOwn(mocks, id) ? mocks[id] : req(id));
+  mod._compile(ts.transpileModule(readFileSync(absolute, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, absolute);
+  return mod.exports;
+}
+
+function formOf(values) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(values)) data.set(key, value);
+  return data;
+}
+
+const progressForm = expected => formOf({ status: 'in_progress', notes: 'Syntetyczna notatka.', ...(expected ? { expectedUpdatedAt: expected } : {}) });
+const stageForm = formOf({ name: 'Syntetyczny etap', description: '', sequence: '3' });
+
+// `existing` = czy wiersz oceny już istnieje; `reply` odpowiada tylko na zapis (POST/PATCH). Odczyty są poprawne.
+async function scenario(op, reply) {
+  const writes = [], reads = [], revalidated = [];
+  const client = createClient('http://supabase.invalid', 'test-only-public-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (input, init = {}) => {
+      const { pathname } = new URL(String(input));
+      const method = (init.method ?? 'GET').toUpperCase();
+      const accept = new Headers(init.headers).get('accept');
+      if (method !== 'GET') { writes.push(`${method} ${pathname}`); return reply(accept); }
+      reads.push(pathname);
+      const table = pathname.slice('/rest/v1/'.length);
+      const data = {
+        recruitments: [{ id: ids.recruitment }],
+        applications: [{ id: ids.application }],
+        assessment_stages: [{ id: ids.stage }],
+        candidate_assessments: op.existing ? [{ id: ids.row, updated_at: STAMP, status: 'pending', completed_at: null }] : [],
+      }[table];
+      if (!data) throw new Error(`unexpected request ${pathname}`);
+      return new Response(JSON.stringify(rowsFor(accept, data)), { status: 200, headers: { 'content-type': 'application/json' } });
+    } },
+  });
+  const lib = '../../../../../lib/';
+  const actions = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/assessment-actions.ts', {
+    'next/cache': { revalidatePath: (...args) => revalidated.push(args) },
+    [lib + 'action-access']: load('lib/action-access.ts', {}),
+    [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
+    [lib + 'assessment-fields']: assessmentFields,
+  });
+  const result = op.act(actions);
+  return { result: await result, writes, reads, revalidated };
+}
+
+const operations = {
+  'wstawienie postępu': {
+    existing: false, unknown: PROGRESS_UNKNOWN, failed: PROGRESS_FAILED, rejected23505: CONFLICT,
+    write: 'POST /rest/v1/candidate_assessments', success: { saved: true, updatedAt: NEW_STAMP },
+    successReply: accept => new Response(JSON.stringify(accept?.includes('vnd.pgrst.object') ? { updated_at: NEW_STAMP } : [{ updated_at: NEW_STAMP }]), { status: 201, headers: { 'content-type': 'application/json' } }),
+    act: actions => actions.saveAssessmentProgress(ids.company, ids.recruitment, ids.application, ids.stage, {}, progressForm()),
+  },
+  'aktualizacja postępu': {
+    existing: true, unknown: PROGRESS_UNKNOWN, failed: PROGRESS_FAILED, rejected23505: PROGRESS_FAILED,
+    write: 'PATCH /rest/v1/candidate_assessments', success: { saved: true, updatedAt: NEW_STAMP },
+    successReply: accept => new Response(JSON.stringify(accept?.includes('vnd.pgrst.object') ? { updated_at: NEW_STAMP } : [{ updated_at: NEW_STAMP }]), { status: 200, headers: { 'content-type': 'application/json' } }),
+    act: actions => actions.saveAssessmentProgress(ids.company, ids.recruitment, ids.application, ids.stage, {}, progressForm(STAMP)),
+  },
+  'dodanie etapu': {
+    existing: false, unknown: STAGE_UNKNOWN, failed: STAGE_FAILED, rejected23505: SEQUENCE_TAKEN,
+    write: 'POST /rest/v1/assessment_stages', success: { saved: true },
+    successReply: () => new Response(null, { status: 201 }),
+    act: actions => actions.addAssessmentStage(ids.company, ids.recruitment, {}, stageForm),
+  },
+};
+
+for (const [name, op] of Object.entries(operations)) {
+  for (const [replyName, reply] of Object.entries(unknownReplies)) {
+    test(`${name}: ${replyName} to wynik nieznany, zapis wysłany raz`, async () => {
+      const { result, writes, revalidated } = await scenario(op, reply);
+      assert.deepEqual(result, { error: op.unknown });
+      assert.ok(!JSON.stringify(result).includes(RAW), 'surowy komunikat bazy nie trafia na ekran');
+      assert.deepEqual(writes, [op.write]);
+      assert.deepEqual(revalidated, []);
+    });
+  }
+
+  for (const [code, reply] of Object.entries(rejectionReplies)) {
+    const expected = code === '23505' ? op.rejected23505 : op.failed;
+    test(`${name}: kod ${code} zachowuje dotychczasowy tekst, zapis wysłany raz`, async () => {
+      const { result, writes, revalidated } = await scenario(op, reply);
+      assert.deepEqual(result, { error: expected });
+      assert.ok(!JSON.stringify(result).includes(RAW), 'surowy komunikat bazy nie trafia na ekran');
+      assert.deepEqual(writes, [op.write]);
+      assert.deepEqual(revalidated, []);
+    });
+  }
+
+  test(`${name}: sukces zachowuje dotychczasowy wynik`, async () => {
+    const { result, writes, revalidated } = await scenario(op, op.successReply);
+    assert.deepEqual(result, op.success);
+    assert.deepEqual(writes, [op.write]);
+    assert.equal(revalidated.length, 1);
+  });
+}
+
+test('aktualizacja postępu: zmiana wersji w innym oknie zachowuje konflikt, bez zapisu', async () => {
+  const op = { ...operations['aktualizacja postępu'], act: actions => actions.saveAssessmentProgress(ids.company, ids.recruitment, ids.application, ids.stage, {}, progressForm(NEW_STAMP)) };
+  const { result, writes, revalidated } = await scenario(op, operations['aktualizacja postępu'].successReply);
+  assert.deepEqual(result, { error: CONFLICT });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(revalidated, []);
+});
+
+test('aktualizacja postępu: zapis bez dopasowanego wiersza (0 zmienionych) zachowuje konflikt', async () => {
+  const { result, writes } = await scenario(operations['aktualizacja postępu'], json(200, []));
+  assert.deepEqual(result, { error: CONFLICT });
+  assert.deepEqual(writes, ['PATCH /rest/v1/candidate_assessments']);
+});
+
+test('wstawienie postępu: wiersz już istnieje w odczycie (wersja nie zgadza się) zachowuje konflikt, bez zapisu', async () => {
+  const op = { ...operations['wstawienie postępu'], existing: true, act: actions => actions.saveAssessmentProgress(ids.company, ids.recruitment, ids.application, ids.stage, {}, progressForm()) };
+  const { result, writes } = await scenario(op, operations['wstawienie postępu'].successReply);
+  assert.deepEqual(result, { error: CONFLICT });
+  assert.deepEqual(writes, []);
+});
