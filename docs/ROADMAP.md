@@ -74,7 +74,7 @@ automatycznie. W obu trybach test dostaje tylko kandydat z shortlisty (reguła R
 
 Przegląd 26.11.2026: to SC-014. Gotowe, gdy test końcowy obu trybów (ręczny i automatyczny)
 przechodzi od wysłania testu do wyniku u rekrutera i w raporcie. Następne kroki po R0.
-SC-014x: gdy link do testu nie działa albo dostęp jest zablokowany, strona mówi kandydatowi, co zrobić dalej (otworzyć link jeszcze raz, odświeżyć stronę albo napisać do osoby, która go przysłała), zamiast prosić o zachowanie treści, której nie ma — ZROBIONE (issue #945, PR #PRNUM).
+SC-014x: gdy link do testu nie działa albo dostęp jest zablokowany, strona mówi kandydatowi, co zrobić dalej (otworzyć link jeszcze raz, odświeżyć stronę albo napisać do osoby, która go przysłała), zamiast prosić o zachowanie treści, której nie ma — ZROBIONE (issue #945, PR #946).
 
 | Krok | Status | Dowód |
 |---|---|---|
