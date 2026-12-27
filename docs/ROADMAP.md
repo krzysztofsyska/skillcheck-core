@@ -65,6 +65,7 @@ ranking i shortlista → raport i pobranie.
 | SC-001 — aplikacja się uruchamia, strona działa, jest połączenie z bazą | punkt w końcowym teście całej aplikacji przechodzi; bez osobnego zadania | DO ZROBIENIA (w końcowym teście) | — |
 | SC-008c: zmiana shortlisty przy zerwanym połączeniu | rekruter czyta, że nie wiadomo, czy zmiana się zapisała, i że trzeba to sprawdzić przed ponowieniem, zamiast „nie udało się zapisać” | ZROBIONE | issue #948, PR #950: `tests/sc008c-shortlist-unknown-result.test.mjs` |
 | SC-005ai: przycisk „Spróbuj ponownie” na ekranie „Nie udało się wczytać strony” | po chwilowym błędzie kliknięcie wczytuje stronę z serwera jeszcze raz; gdy usługa nadal nie działa, zostaje ten sam ekran | ZROBIONE | issue #919, PR #923: `tests/sc005ai-error-screen-retry.test.mjs` |
+| SC-005ak: zapis kandydata, CV, stanowiska i rekrutacji po zerwanym połączeniu | po zerwanym połączeniu albo błędzie 5xx rekruter czyta, że nie wiadomo, czy zapis się udał, i gdzie to sprawdzić przed ponowieniem; odmowa bazy zachowuje dotychczasowy tekst | ZROBIONE | issue #952, PR #955: `tests/sc005ak-create-unknown-result.test.mjs` |
 
 SC-010 cz. B (prawdziwe wysyłki wiadomości) — wstrzymane; termin powrotu wskaże właściciel (każda prawdziwa wysyłka wymaga jego zgody).
 
@@ -117,6 +118,7 @@ SC-015o: po odmowie zapisu status etapu i wybrany etap kandydata zostają na wyb
 SC-015n: gdy przy dodaniu etapu, zapisie postępu etapu lub ocenie zachowania chwilowo nie da się sprawdzić dostępu, wpisana treść zostaje w formularzu i można spróbować ponownie, zamiast ekranu błędu — ZROBIONE (issue #850, PR #884).
 SC-015p: gdy logowanie wygasło, zmiana etapów i decyzja prowadzą do logowania zamiast pokazywać kod techniczny, a autozapis notatki mówi, że notatka nie jest zapisana i zostaje w formularzu — ZROBIONE (issue #881, PR #898).
 SC-015q: gdy wygasło logowanie, zapis statusu etapu nie prowadzi do logowania; notatka i wybrany status zostają w formularzu, a komunikat mówi, że nic nie zapisano i żeby zalogować się w innej karcie — ZROBIONE (issue #899, PR #909).
+SC-015u: gdy przy zapisie statusu etapu albo dodawaniu etapu zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i jak to sprawdzić, zamiast „nie udało się zapisać” — ZROBIONE (issue #953, PR #954: `tests/sc015u-stage-save-unknown-result.test.mjs`).
 SC-015r: gdy usługa logowania chwilowo nie odpowiada, pobranie raportu kandydata, raportu preselekcji i pliku sesji Assessment Center mówi, że się nie udało i można spróbować ponownie, zamiast prosić zalogowaną osobę o logowanie — ZROBIONE (issue #908, PR #917).
 SC-015s: gdy test kompetencji jest wydany, ale kandydat go jeszcze nie rozpoczął, sekcja w raporcie mówi o stanie dostępu (nierozpoczęty, termin minął, odwołany, poza shortlistą) zamiast „Kandydat nie ma jeszcze testu kompetencji” — ZROBIONE (issue #942, PR #944).
 SC-015t: gdy przy autozapisie notatki zerwie się połączenie, ekran mówi, że nie wiadomo, czy notatka się zapisała, i jak to sprawdzić, zamiast „nie zapisano” — ZROBIONE (issue #949, PR #951).

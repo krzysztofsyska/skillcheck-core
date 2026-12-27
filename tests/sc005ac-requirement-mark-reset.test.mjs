@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import * as positionFields from '../lib/position-fields.ts';
 import * as requirementFlags from '../lib/requirement-flags.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const require = createRequire(import.meta.url);
 const compile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
@@ -225,6 +226,7 @@ function setup({ reads = {}, user = { id: 'user' }, rpcError = null } = {}) {
     '../../../lib/action-access': load('lib/action-access.ts', {}),
     '../../../lib/company-access': load('lib/company-access.ts', { './supabase/server': { createClient: async () => client } }),
     '../../../lib/position-fields': positionFields, '../../../lib/requirement-flags': requirementFlags,
+    '../../../lib/write-result': writeResult,
   });
   const form = new FormData();
   for (const [key, value] of Object.entries({ criterionId: requirement.id, expectedText: requirement.text, flag: 'required' })) form.set(key, value);

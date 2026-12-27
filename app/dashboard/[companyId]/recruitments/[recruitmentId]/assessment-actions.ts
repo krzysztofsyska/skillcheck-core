@@ -11,6 +11,11 @@ const sessionExpired = 'Sesja wygasła. Nic nie zapisano: notatka i wybrany stat
 const conflict = 'Dane zmieniły się w innym oknie. Skopiuj notatkę, odśwież stronę i porównaj wersje.';
 // SC-015l (#836): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
 const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
+// SC-015u (#953): kod z klasy odrzucenia bazy (22, 23, 42, 55, P0) albo 57014 znaczy, że zapis został odrzucony lub wycofany.
+// Każdy inny błąd, także bez kodu, to wynik nieznany: zapis mógł przejść, a odpowiedź do nas nie dotarła.
+const rejected = (error: { code?: string }) => /^(22|23|42|55|P0)\w{3}$/.test(error.code ?? '') || error.code === '57014';
+const unknownProgress = 'Nie wiemy, czy status i notatka zostały zapisane. Skopiuj notatkę, odśwież stronę i sprawdź.';
+const unknownStage = 'Nie wiemy, czy etap został dodany. Odśwież stronę i sprawdź listę etapów, zanim spróbujesz ponownie.';
 // The new row version lets the open form keep saving without a page refresh.
 export type AssessmentProgressState = EditorState & { updatedAt?: string };
 
@@ -26,7 +31,10 @@ export async function addAssessmentStage(companyId: string, recruitmentId: strin
   try { values = parseAssessmentStage(form); }
   catch (error) { return { error: error instanceof Error ? error.message : 'Sprawdź dane etapu.' }; }
   const result = await client.from('assessment_stages').insert({ company_id: companyId, recruitment_id: recruitmentId, ...values });
-  if (result.error) return { error: result.error.code === '23505' ? 'Ten numer kolejności jest już zajęty. Wybierz inny numer lub odśwież listę.' : 'Nie udało się dodać etapu. Dane pozostały w formularzu.' };
+  if (result.error) {
+    if (result.error.code === '23505') return { error: 'Ten numer kolejności jest już zajęty. Wybierz inny numer lub odśwież listę.' };
+    return { error: rejected(result.error) ? 'Nie udało się dodać etapu. Dane pozostały w formularzu.' : unknownStage };
+  }
   revalidatePath(path(companyId, recruitmentId), 'layout');
   return { saved: true };
 }
@@ -63,13 +71,16 @@ export async function saveAssessmentProgress(companyId: string, recruitmentId: s
     const result = await client.from('candidate_assessments').update({ ...values, completed_at })
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId)
       .eq('id', existing.data.id).eq('updated_at', expectedUpdatedAt!).select('updated_at').maybeSingle();
-    if (result.error) return { error: 'Nie udało się zapisać postępu. Notatka pozostała w formularzu.' };
+    if (result.error) return { error: rejected(result.error) ? 'Nie udało się zapisać postępu. Notatka pozostała w formularzu.' : unknownProgress };
     if (!result.data) return { error: conflict };
     updatedAt = result.data.updated_at;
   } else {
     const result = await client.from('candidate_assessments').insert({ company_id: companyId, recruitment_id: recruitmentId, application_id: applicationId, stage_id: stageId, ...values, completed_at })
       .select('updated_at').single();
-    if (result.error) return { error: result.error.code === '23505' ? conflict : 'Nie udało się zapisać postępu. Notatka pozostała w formularzu.' };
+    if (result.error) {
+      if (result.error.code === '23505') return { error: conflict };
+      return { error: rejected(result.error) ? 'Nie udało się zapisać postępu. Notatka pozostała w formularzu.' : unknownProgress };
+    }
     updatedAt = result.data.updated_at;
   }
   revalidatePath(path(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
