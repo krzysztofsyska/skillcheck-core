@@ -17,6 +17,9 @@ export function parseHumanDecision(decision: unknown, justification: unknown) {
   return { decision: decision as HumanDecision, reason };
 }
 
+// SC-015t (#949): zapis bez odpowiedzi bazy (np. zerwane połączenie) — nie wiemy, czy notatka została zapisana.
+export const noteUnknownResult = 'Nie wiemy, czy notatka została zapisana. Skopiuj ją, odśwież stronę i sprawdź.';
+
 export function parseInterviewNote(value: unknown) {
   if (typeof value !== 'string') throw new Error('Wpisz notatkę tekstową.');
   if (value.length > 10000) throw new Error('Skróć notatkę do 10 000 znaków.');
