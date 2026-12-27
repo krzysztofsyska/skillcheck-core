@@ -10,6 +10,7 @@ import { createClient } from '@supabase/supabase-js';
 import ts from 'typescript';
 import * as positionFields from '../lib/position-fields.ts';
 import * as requirementFlags from '../lib/requirement-flags.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as nextPath from '../lib/safe-next-path.ts';
 
 const company = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -120,7 +121,7 @@ function savePosition(s) {
   const { savePosition: save } = load('app/dashboard/[companyId]/actions.ts', {
     'next/cache': { revalidatePath() {} }, '../../../lib/company-access': s.access,
     '../../../lib/action-access': load('lib/action-access.ts', {}), '../../../lib/position-fields': positionFields,
-    '../../../lib/requirement-flags': requirementFlags,
+    '../../../lib/requirement-flags': requirementFlags, '../../../lib/write-result': writeResult,
   });
   const form = new FormData();
   for (const [key, value] of Object.entries(position)) form.set(key, value);

@@ -13,6 +13,7 @@ import * as candidateFields from '../lib/candidate-fields.ts';
 import * as positionFields from '../lib/position-fields.ts';
 import * as requirementFlags from '../lib/requirement-flags.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const company = 'aaaaaaaa-1111-4222-8333-444444444444', id = 'bbbbbbbb-1111-4222-8333-444444444444';
 const TEMPORARY = 'Nie zapisano z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.';
@@ -63,7 +64,7 @@ function setup(reads = {}, user = { id: 'user' }) {
   const access = load('lib/company-access.ts', { './supabase/server': { createClient: async () => client } });
   const modules = { 'action-access': load('lib/action-access.ts', {}), 'company-access': access, 'cv-text': cvText,
     'candidate-fields': candidateFields, 'position-fields': positionFields, 'requirement-flags': requirementFlags,
-    'screening-closed': screeningClosed };
+    'screening-closed': screeningClosed, 'write-result': writeResult };
   const actions = (file, up) => load(dashboard + file, {
     'next/cache': { revalidatePath: path => revalidated.push(path) },
     ...Object.fromEntries(Object.entries(modules).map(([name, value]) => [up + 'lib/' + name, value])),
