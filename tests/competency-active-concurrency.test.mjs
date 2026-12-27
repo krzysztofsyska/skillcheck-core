@@ -1,3 +1,5 @@
+// SC-014k: sc19-migrations.yml runs this file on PostgreSQL 16 and 17, so the withdrawal race runs on both.
+import './sc014k-withdrawal-final-status-database.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

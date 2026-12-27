@@ -152,3 +152,5 @@
 20261127170000_r7_competency_test_package_gate.sql
 # R7 SC-019c (#656): LIVE WERYFIKACJA / ASSESSMENT CENTER Stripe orders: a NEW policy lets the payment adapter roles also create, read and settle LIVE package orders of the KTIG account (prices still pinned by package_orders_price_list); grant_package, buyer, close_expired_order and invoice_buyer accept a LIVE package order (same signatures, owner, grants, security definer, empty search_path). Sales stay off: the application sells them live only with SC19_LIVE_EXTENDED_PACKAGES_ENABLED=true, and on preview a live key is refused. Erasure signature unchanged, nothing for anon/authenticated, nothing sent.
 20261218090000_r7_live_extended_packages.sql
+# R1 SC-014k (#781): public.withdraw_competency_test_access refuses the application scope for hired / rejected (PT412) under the row lock, before any write; a retry of a saved withdrawal, new / in_progress and confirmed_subject unchanged. Function body only, same owner, grants, security definer and search_path, erasure signature unchanged, no data change, nothing sent.
+20261223090000_r1_withdrawal_final_status.sql
