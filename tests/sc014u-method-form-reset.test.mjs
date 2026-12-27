@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import * as method from '../lib/method-profile.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const require = createRequire(import.meta.url);
 const folder = 'app/dashboard/[companyId]/positions/[positionId]/metoda/';
@@ -264,7 +265,8 @@ async function perform(intent, { reads = {}, user = { id: 'user' } } = {}) {
   const { saveMethodProfile } = load(folder + 'actions.ts', { ...next,
     [lib + 'action-access']: load('lib/action-access.ts', next),
     [lib + 'company-access']: load('lib/company-access.ts', { ...next, './supabase/server': { createClient: async () => client } }),
-    [lib + 'method-profile']: method });
+    [lib + 'method-profile']: method,
+    [lib + 'write-result']: writeResult });
   const run = { calls, revalidated };
   const log = console.error;
   console.error = () => {};
