@@ -10,6 +10,7 @@ import ts from 'typescript';
 import * as cvText from '../lib/cv-text.ts';
 import * as candidateFields from '../lib/candidate-fields.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -75,7 +76,7 @@ function form(values) {
 function cvActions(run) {
   const lib = '../../../../../../lib/';
   return load('app/dashboard/[companyId]/candidates/[candidateId]/cv/actions.ts', {
-    ...run.next, [lib + 'action-access']: load('lib/action-access.ts', {}), [lib + 'company-access']: run.access, [lib + 'cv-text']: cvText,
+    ...run.next, [lib + 'action-access']: load('lib/action-access.ts', {}), [lib + 'company-access']: run.access, [lib + 'cv-text']: cvText, [lib + 'write-result']: writeResult,
   });
 }
 
@@ -97,7 +98,7 @@ async function assign(reads = {}) {
   const run = setup(reads), lib = '../../../../lib/';
   const actions = load('app/dashboard/[companyId]/candidates/actions.ts', {
     ...run.next, [lib + 'action-access']: load('lib/action-access.ts', {}), [lib + 'company-access']: run.access, [lib + 'candidate-fields']: candidateFields,
-    [lib + 'screening-closed']: screeningClosed,
+    [lib + 'screening-closed']: screeningClosed, [lib + 'write-result']: writeResult,
   });
   run.result = await actions.assignCandidate(ids.company, ids.candidate, {},
     form({ recruitment_id: ids.recruitment }));

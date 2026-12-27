@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const uuid = n => `90000000-0000-4000-8000-0000000000${n}`;
 const companyId = uuid('c1');
@@ -176,6 +177,7 @@ async function assign(pairs, { canEdit = true, positionError = false, id = recru
     '../../../../lib/company-access': { companyAccess: async () => access(fake.client, canEdit) },
     '../../../../lib/candidate-fields': { parseCandidate() { throw new Error('unused'); } },
     '../../../../lib/screening-closed': screeningClosed,
+    '../../../../lib/write-result': writeResult,
   });
   const form = new FormData();
   form.set('recruitment_id', id);
