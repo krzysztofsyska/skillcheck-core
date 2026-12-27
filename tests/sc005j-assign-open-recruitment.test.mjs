@@ -13,6 +13,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 
 const companyId = '90000000-0000-4000-8000-0000000000c1';
@@ -207,6 +208,7 @@ async function assign(harness, recruitment = recruitmentId) {
     '../../../../lib/company-access': { companyAccess: async () => ({ client: harness.client, canEdit: harness.canEdit }) },
     '../../../../lib/candidate-fields': { parseCandidate() { throw new Error('unused'); } },
     '../../../../lib/screening-closed': screeningClosed,
+    '../../../../lib/write-result': writeResult,
   });
   const form = new FormData();
   form.set('recruitment_id', recruitment);
