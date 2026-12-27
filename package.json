@@ -80,7 +80,7 @@
     "test:ai-cost": "node --test tests/ai-cost-dashboard.test.mjs tests/sc021b-ai-cost-auth-error.test.mjs",
     "test:ai-cost-db": "node --test --test-concurrency=1 tests/ai-cost-dashboard-database.test.mjs tests/ai-cost-stripe-packages-database.test.mjs",
     "test:competency": "node --test tests/competency-test.test.mjs",
-    "test:method": "node --experimental-strip-types --test tests/method-profile.test.mjs",
+    "test:method": "node --experimental-strip-types --test tests/method-profile.test.mjs tests/sc014y-method-unknown-result.test.mjs",
     "test:process": "node --experimental-strip-types --test tests/process-diagnostics.test.mjs",
     "test:process-db": "node --experimental-strip-types --test --test-concurrency=1 tests/process-diagnostics-database.test.mjs",
     "test:method-db": "node --experimental-strip-types --test --test-concurrency=1 tests/method-profile-database.test.mjs",
