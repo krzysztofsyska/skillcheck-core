@@ -9,6 +9,7 @@ import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
 import * as paidPackage from '../lib/paid-package-screens.ts';
 import * as acSession from '../lib/assessment-center-session.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as template from '../lib/assessment-center-session-template.ts';
 import { ids, sessionPayload } from './helpers/ac-session-payload.mjs';
 
@@ -55,6 +56,7 @@ function setup({ find = { data: ids.session, error: null }, writeError = null } 
     [UP + 'assessment-center-session']: acSession,
     [UP + 'assessment-center-session-template']: template,
     [UP + 'method-binding']: { bindMethodToDefinitions: async () => {} },
+    [UP + 'write-result']: writeResult,
   });
   return { actions, calls, revalidated };
 }

@@ -9,6 +9,7 @@ import { paidPackageRefusal, resolvePaidPackageScreen } from '../../../../../../
 import { AC_NOT_SHORTLISTED_TEXT, AC_PACKAGE_MISSING_TEXT, acChangeAssessments, acNotShortlisted, acStageTypes, parseAssessmentCenterSession, parseReconciliationForm } from '../../../../../../lib/assessment-center-session';
 import { hrbpCaseTemplate } from '../../../../../../lib/assessment-center-session-template';
 import { bindMethodToDefinitions } from '../../../../../../lib/method-binding';
+import { writeRejected } from '../../../../../../lib/write-result';
 
 /**
  * SC-AC-SESSION (#276) server actions. Every action re-derives the session from the
@@ -21,6 +22,11 @@ type EntryKind = 'first_attempt' | 'feedback' | 'revised_attempt' | 'change_proo
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const path = (route: AcSessionRoute) => `/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/assessment-center`;
 const field = (form: FormData, name: string) => { const value = form.get(name); return typeof value === 'string' ? value : ''; };
+
+// SC-016an (#959): zapis, po którym nie wiadomo, czy baza go przyjęła (zerwane połączenie, 5xx, błąd bez kodu),
+// nie może brzmieć jak odmowa. Kody PT4xx z funkcji ac_* to odmowy (transakcja wycofana), a writeRejected ich nie zna.
+const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
+const unknownResult = 'Nie wiemy, czy zapis się udał. Jeśli wpisałeś tekst, skopiuj go, odśwież stronę i sprawdź, co zostało zapisane, zanim spróbujesz ponownie.';
 
 function failure(error: { code?: string; message?: string }): AcSessionActionState {
   const message = error.message ?? '';
@@ -37,7 +43,8 @@ function failure(error: { code?: string; message?: string }): AcSessionActionSta
   if (acNotShortlisted(message)) return { error: AC_NOT_SHORTLISTED_TEXT };
   if (message.includes('Session is not open')) return { error: 'Sesja nie jest otwarta. W szkicu i po zamknięciu nie można dodawać ocen, uzgodnień ani zapisów.' };
   if (message.includes('Assessor required')) return { error: 'Ten zapis może dodać tylko asesor przypisany do tego etapu.' };
-  return { error: 'Nie zapisano. Sprawdź uprawnienia oraz stan rekrutacji i sesji.' };
+  if (refusal(error)) return { error: 'Nie zapisano. Sprawdź uprawnienia oraz stan rekrutacji i sesji.' };
+  return { error: unknownResult };
 }
 
 type Failure = { error: string };
@@ -86,20 +93,23 @@ export async function createAcSessionFromTemplate(route: AcSessionRoute, _previo
   const created = await client.rpc('ac_session_create', { recruitment: route.recruitmentId,
     session_title: hrbpCaseTemplate.title, competencies: hrbpCaseTemplate.plannedCompetencies });
   if (created.error) return failure(created.error);
+  if (!created.data) return { error: unknownResult };
   let savedDefinitions = 0;
-  const partial = async (): Promise<AcSessionActionState> => {
+  // Odmowa bazy zachowuje dotychczasowy tekst; wynik nieznany (np. zerwane połączenie) każe najpierw sprawdzić listę etapów.
+  const partial = async (error: { code?: string | null } | null): Promise<AcSessionActionState> => {
     if (savedDefinitions > 0) await bindMethodToDefinitions(client, route.companyId, route.recruitmentId);
     revalidatePath(path(route));
-    return { error: 'Utworzono sesję, ale nie wszystkie etapy szablonu. Dodaj brakujące etapy ręcznie.' };
+    if (error && refusal(error)) return { error: 'Utworzono sesję, ale nie wszystkie etapy szablonu. Dodaj brakujące etapy ręcznie.' };
+    return { error: 'Utworzono sesję, ale nie wiemy, czy wszystkie etapy szablonu zostały dodane. Odśwież stronę i sprawdź, które etapy są w sesji, zanim dodasz brakujące ręcznie.' };
   };
   for (const stage of hrbpCaseTemplate.stages) {
     const revision = await client.rpc('save_exercise_definition', { target_recruitment: route.recruitmentId, target_exercise: randomUUID(),
       new_definition: stage.definition, expected_version: 0, expected_position_id: position.id, expected_position_updated_at: position.updated_at });
-    if (revision.error || !revision.data) return partial();
+    if (revision.error || !revision.data) return partial(revision.error);
     savedDefinitions += 1;
     const added = await client.rpc('ac_session_add_stage', { session: created.data, kind: stage.type, stage_title: stage.title,
       revision: revision.data, counterpart: stage.counterpartBrief });
-    if (added.error) return partial();
+    if (added.error) return partial(added.error);
   }
   await bindMethodToDefinitions(client, route.companyId, route.recruitmentId);
   return done(route);

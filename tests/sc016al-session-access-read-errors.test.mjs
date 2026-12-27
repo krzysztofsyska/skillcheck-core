@@ -14,6 +14,7 @@ import * as acSession from '../lib/assessment-center-session.ts';
 import * as template from '../lib/assessment-center-session-template.ts';
 import * as paidPackage from '../lib/paid-package-screens.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
+import * as writeResult from '../lib/write-result.ts';
 import { ids, sessionPayload } from './helpers/ac-session-payload.mjs';
 
 const companyId = '90000000-0000-4000-8000-0000000000c1';
@@ -81,6 +82,7 @@ function setup({ reads = {}, user = { id: ids.owner } } = {}) {
       loadAcPackageState: async () => { throw new Error('package read outside live mode'); } },
     'paid-package-screens': paidPackage,
     'method-binding': { bindMethodToDefinitions: async () => {} },
+    'write-result': writeResult,
   };
   const actions = file => {
     const up = file === SESSION ? '../../../../../../lib/' : '../../../../../lib/';
