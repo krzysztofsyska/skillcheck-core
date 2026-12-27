@@ -66,7 +66,7 @@ test('SC-009: real Next routes with synthetic authenticated PostgREST boundary',
   assert.ok(ready,'Next started');
   const read=(suffix='',authenticated=true)=>fetch(base+path+suffix,{redirect:'manual',headers:authenticated?{Cookie:cookie}:{}});
   await t.test('anonymous HTML redirects and export rejects before reads',async()=>{
-    const html=await read('',false);assert.equal(html.status,307);assert.equal(html.headers.get('location'),'/login');
+    const html=await read('',false);assert.equal(html.status,307);assert.equal(html.headers.get('location'),`/login?next=${encodeURIComponent(path)}`);
     const csv=await read('/export',false);assert.equal(csv.status,401);assert.equal(requests.length,0);
   });
   await t.test('authenticated screen and CSV work through real SDK and route wiring',async()=>{

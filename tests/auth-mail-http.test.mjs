@@ -23,6 +23,7 @@ test('real Next actions send PKCE email redirects to a local protocol stub (no e
       const jwt = ['{"alg":"none"}',JSON.stringify({sub:'00000000-0000-0000-0000-000000000001',exp,aud:'authenticated'}),''].map((p,i)=>i<2?Buffer.from(p).toString('base64url'):'synthetic').join('.');
       res.end(JSON.stringify({access_token:jwt,token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'synthetic',user:{id:'00000000-0000-0000-0000-000000000001',aud:'authenticated',email:'test@example.invalid'}}));
     }
+    else if (url.pathname === '/auth/v1/token' && body.auth_code === 'busy-code') { res.statusCode=503; res.end(JSON.stringify({msg:'Synthetic outage'})); }
     else { res.statusCode=400; res.end(JSON.stringify({error:'invalid_grant',error_description:'Test expired code'})); }
   });
   await new Promise(resolve => auth.listen(0,'127.0.0.1',resolve));
@@ -86,7 +87,7 @@ test('real Next actions send PKCE email redirects to a local protocol stub (no e
     const cookies=response.headers.getSetCookie();
     assert.ok(cookies.some(cookie=>cookie.includes('code-verifier')),'PKCE verifier is saved for the callback');
   }
-  for (const [code,status,message] of [['over_email_send_rate_limit',429,'rate-limit'],['unexpected_failure',500,'unavailable']]) {
+  for (const [code,status,message] of [['over_email_send_rate_limit',429,'rate-limit'],['unexpected_failure',500,'temporary'],['over_request_rate_limit',429,'temporary'],['validation_failed',400,'unavailable']]) {
     recoveryError = {code,status};
     const html = await (await fetch(base+'/forgot-password')).text();
     const action = html.match(/name="(\$ACTION_ID_[^"]+)"/);
@@ -97,6 +98,7 @@ test('real Next actions send PKCE email redirects to a local protocol stub (no e
     assert.equal(new URL(response.headers.get('location'),base).search,'?message='+message);
     const feedback = await (await fetch(base+'/forgot-password?message='+message)).text();
     if (message === 'rate-limit') assert.match(feedback,/Osiągnięto limit wysyłki wiadomości aplikacji/);
+    else if (message === 'temporary') assert.match(feedback,/Usługa logowania chwilowo nie odpowiada\. Spróbuj ponownie za chwilę/);
     else assert.match(feedback,/Nie udało się wysłać instrukcji/);
   }
   // Supabase Site URL fallback: the home page forwards the code, and the stored PKCE verifier still says
@@ -116,6 +118,13 @@ test('real Next actions send PKCE email redirects to a local protocol stub (no e
     const started=await fetch(base+page,{method:'POST',body:form,headers:{Origin:base},redirect:'manual'});
     assert.equal(new URL(started.headers.get('location'),base).pathname+new URL(started.headers.get('location'),base).search,sent,page);
     const cookie=started.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+    // #920: a temporary failure of the exchange has its own message and leaves the browser's cookies, the PKCE verifier included.
+    const recovery=page==='/forgot-password';
+    const busy=await fetch(base+'/auth/callback?code=busy-code'+(recovery?'&flow=recovery':''),{headers:{Cookie:cookie},redirect:'manual'});
+    assert.equal(busy.status,307);
+    assert.equal(new URL(busy.headers.get('location'),base).pathname+new URL(busy.headers.get('location'),base).search,(recovery?'/forgot-password':'/login')+'?message=link-temporary');
+    assert.ok(requests.at(-1).body.code_verifier);
+    assert.deepEqual(busy.headers.getSetCookie(),[]);
     const forwarded=await fetch(base+'/?code=good-code',{headers:{Cookie:cookie},redirect:'manual'});
     assert.equal(forwarded.status,307);
     assert.equal(new URL(forwarded.headers.get('location'),base).pathname+new URL(forwarded.headers.get('location'),base).search,'/auth/callback?code=good-code');

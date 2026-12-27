@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
 import { loadScreeningContext } from './screening-flow.ts';
 import { prepareScreening } from './screening.ts';
+import { closedProcessReason } from './screening-closed.ts';
 import { screeningStatus, type ScreeningRoute } from './screening-ui.ts';
 import {
   countRequirementMarks, parseRequirementFlagRows, positionRequirements, resolveRequirementMarks, sortByRequirementMark,
@@ -55,6 +56,8 @@ export type CandidateReport = {
   documentVersion: number | null;
   /** Analiza jest, ale CV albo wymagania zmieniły się po niej. */
   stale: boolean;
+  /** SC-015h: zakończony proces (zgłoszenie, rekrutacja, stanowisko) — powód, bez zaproszenia do nowej analizy. */
+  closedReason: string | null;
   /** Rekruter odesłał tę analizę do powtórzenia (`needs_reanalysis`). */
   reanalysisRequested: boolean;
   /** Analiza nie zawiera macierzy dowodów (sprzed Step 3). */
@@ -197,6 +200,7 @@ export async function loadCandidateReport(
     analysisVersion: analysis?.analysis_version ?? null,
     documentVersion: analysis?.candidate_document_version ?? null,
     stale,
+    closedReason: closedProcessReason(context),
     /** Rekruter odesłał tę analizę do powtórzenia. */
     reanalysisRequested,
     // Analiza częściowo zmigrowana też zasługuje na ostrzeżenie: wystarczy jeden wiersz bez werdyktu.

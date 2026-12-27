@@ -13,18 +13,23 @@ export default async function CatalogOrders({client,companyId,isOwner,recruitmen
   catalogRpc(client,'sc19_catalog_orders',{target_company:companyId}),
   catalogRpc(client,'sc19_catalog_entitlements',{target_company:companyId}),
  ]);
- if(options.error||history.error||balance.error)return <p role="status">Nie można teraz odczytać zamówień katalogowych. Spróbuj ponownie później.</p>;
- let quotes,orders,entitlements;
- try {quotes=catalogQuotes(options.data);orders=catalogOrders(history.data);entitlements=catalogEntitlements(balance.data);}catch{return <p role="status">Nie można teraz odczytać zamówień katalogowych.</p>;}
- const pending=orders.some(o=>o.status==='pending');
  const notices:Record<string,string>={created:'Zamówienie zapisane. Obsługa przygotuje rozliczenie; jednostki pojawią się po potwierdzeniu wpłaty.',
   pending:'Istnieje już zamówienie oczekujące na płatność albo użyto wcześniej tego numeru żądania. Sprawdź listę poniżej i status płatności online.',
   changed:'Oferta lub dostępność zmieniła się. Sprawdź aktualne warunki przed ponownym zamówieniem.',
-  cancelled:'Zamówienie anulowane. Nie przyznano jednostek.',failed:'Nie udało się zapisać zmiany. Odśwież stronę i spróbuj ponownie.'};
+  cancelled:'Zamówienie anulowane. Nie przyznano jednostek.',failed:'Nie udało się zapisać zmiany. Odśwież stronę i spróbuj ponownie.',
+  // SC-019h: a failed access read (nothing was tried), a refusal by the database, a write with no answer.
+  retry:'Nic nie zamówiono ani nie anulowano z powodu chwilowego błędu. Spróbuj ponownie.',
+  refused:'Zamówienie nie zostało złożone. Może je złożyć tylko właściciel firmy po jej weryfikacji. W razie pytań skontaktuj się z obsługą SkillCheck.',
+  unknown:'Nie wiemy, czy zmiana została zapisana. Odśwież stronę i sprawdź listę zamówień poniżej, zanim spróbujesz ponownie.'};
+ const notice=status&&notices[status]&&<p role="status">{notices[status]}</p>;
+ if(options.error||history.error||balance.error)return <>{notice}<p role="status">Nie można teraz odczytać zamówień katalogowych. Spróbuj ponownie później.</p></>;
+ let quotes,orders,entitlements;
+ try {quotes=catalogQuotes(options.data);orders=catalogOrders(history.data);entitlements=catalogEntitlements(balance.data);}catch{return <>{notice}<p role="status">Nie można teraz odczytać zamówień katalogowych.</p></>;}
+ const pending=orders.some(o=>o.status==='pending');
  return <section aria-label="Zamówienia pakietów i dodatków">
   <h2>Pakiety i dodatki z katalogu</h2>
   {entitlements.length>0?<ul aria-label="Zakupione pakiety i pozostałe jednostki">{entitlements.map(e=><li key={e.code}>{e.code.startsWith('package:')?`Zakupiony pakiet ${catalogOrderName(e.code.slice(8))}`:`${catalogOrderName(e.code)}: dostępne ${e.available}, wykorzystane ${e.used}`}</li>)}</ul>:null}
-  {status&&notices[status]&&<p role="status">{notices[status]}</p>}
+  {notice}
   <p>Zakup rozliczany przez obsługę na podstawie potwierdzonej wpłaty. Nowy pakiet kupujesz w całości — zachowujesz pozostałe jednostki, bez częściowego zwrotu za poprzedni pakiet.</p>
   {quotes.length===0?<p>Obecnie brak dodatkowych produktów gotowych do zamówienia. Niewdrożonych usług nie sprzedajemy.</p>:quotes.map(quote=><form key={`${quote.kind}:${quote.code}:${quote.packageCode}`} action={placeCatalogOrder}>
    <h3>{catalogOrderName(quote.code)}{quote.kind==='addon'?` — dodatek do ${catalogOrderName(quote.packageCode)}`:''}</h3>

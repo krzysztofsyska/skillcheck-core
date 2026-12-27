@@ -9,7 +9,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as reviewHelpers from '../lib/exercise-ai-review.ts';
 import * as definitionHelpers from '../lib/exercise-definition.ts';
 import * as contextIdentity from '../lib/exercise-context-identity.ts';
+import * as exerciseLocked from '../lib/exercise-locked.ts';
 import * as autoAccessHelpers from '../lib/exercise-ai-auto-access.ts';
+import * as entryAuthor from '../lib/entry-author.ts';
+import * as polishDateTimeHelpers from '../lib/polish-date-time.ts';
 
 const ids={company:'aaaaaaaa-1111-4222-8333-444444444444',recruitment:'bbbbbbbb-1111-4222-8333-444444444444',exercise:'cccccccc-1111-4222-8333-444444444444',definition:'dddddddd-1111-4222-8333-444444444444'};
 const stamp='2026-11-06T10:00:00+00:00';
@@ -36,7 +39,8 @@ function access(options={}) {
  from(table){const query={select(){return query;},eq(){return query;},order(){return query;},limit(){return query;},lt(){return query;},maybeSingle:async()=>({data:entry,error:null}),
  then(resolve,reject){return Promise.resolve({data:[entry],error:null}).then(resolve,reject);}};return query;}};
  return {calls,value:{client,canEdit:options.canEdit??true,editable:options.editable??true,base:'/dashboard/'+ids.company+'/recruitments/'+ids.recruitment+'/exercises',
- position:{id:entry.position_id,updated_at:'2026-11-07T11:00:00Z',title:'New current profile'},user:{id:'owner'}}};
+ recruitment:{id:ids.recruitment,name:'Rekrutacja',status:'open'},
+ position:{id:entry.position_id,updated_at:'2026-11-07T11:00:00Z',title:'New current profile'},user:{id:'owner'},company:{id:ids.company,owner_id:'owner'}}};
 }
 async function render(options={}) {
  const a=access(options),forms=[];
@@ -44,8 +48,11 @@ async function render(options={}) {
  'next/link':{default:({children,...props})=>createElement('a',props,children)},
  'next/navigation':{notFound:()=>{throw Error('not found');}},
  '../../../../../../../lib/exercise-context':{exerciseContext:async()=>a.value,exerciseUuid:/^[a-f0-9-]{36}$/i},
+ '../../../../../../../lib/exercise-locked':exerciseLocked,
  '../../../../../../../lib/behavior-assessment':{parseHistoryBefore:()=>null,behaviorSchemaMissing:()=>false},
  '../../../../../../../lib/exercise-ai-review':reviewHelpers,
+ '../../../../../../../lib/entry-author':entryAuthor,
+ '../../../../../../../lib/polish-date-time':polishDateTimeHelpers,
  '../../exercise-form':{ExerciseForm:props=>createElement('div',{[props.aiContext?'data-ai-editor':'data-manual']:'yes'},'Editor')},
  '../../exercise-ai-approval':{ExerciseAiRejection:()=>createElement('div',{'data-rejection':'yes'},'Reject'),ExerciseAiApproval:props=>{forms.push(props);return createElement('div',{'data-approval':'yes'},'Approval');}},
  });
@@ -83,6 +90,7 @@ async function action(options={},form=new FormData(),ctx=context) {
  const a=access(options),revalidated=[];
  const mod=load(basePath+'exercise-ai-actions.ts',{
  'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>a.value},
  '../../../../../lib/exercise-ai-review':reviewHelpers,
  '../../../../../lib/exercise-definition':definitionHelpers,
@@ -126,6 +134,7 @@ test('C6 rejected proposal shows reason and history, offers a new correction but
 async function mutation(name,options={},form=new FormData(),ctx=context) {
  const a=access(options),revalidated=[];
  const mod=load(basePath+'exercise-ai-actions.ts',{'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>a.value},'../../../../../lib/exercise-ai-review':reviewHelpers,
  '../../../../../lib/exercise-definition':definitionHelpers,
  '../../../../../lib/method-binding':{bindMethodToDefinitions:async()=>{}},});
@@ -156,6 +165,7 @@ async function autoReleaseAction(options={},mode='auto') {
  const {calls,client}=switchClient(options.result??{data:mode==='auto',error:null}),revalidated=[];
  const mod=load(basePath+'exercise-ai-auto-release-action.ts',{
  'next/cache':{revalidatePath:(...args)=>revalidated.push(args)},
+ '../../../../../lib/action-access':{accessForSave:load=>load},
  '../../../../../lib/exercise-context':{exerciseContext:async()=>({client,canEdit:options.canEdit??true,editable:options.editable??true})},
  '../../../../../lib/exercise-ai-review':reviewHelpers,
  });
@@ -188,6 +198,7 @@ async function renderSwitch(options={}) {
  'next/link':{default:props=>createElement('a',{href:props.href},props.children)},
  './exercise-ai-auto-release':{ExerciseAiAutoReleaseSwitch:props=>{rendered.push(props);return createElement('div',{'data-switch':'yes'},'Switch');}},
  '../../../../../lib/exercise-ai-auto-access':autoAccessHelpers,
+ '../../../../../lib/polish-date-time':polishDateTimeHelpers,
  });
  const element=await withFlag(options.flag??'true',()=>mod.ExerciseAiAutoReleaseSection({client,companyId:ids.company,recruitmentId:ids.recruitment,canEdit:options.canEdit??true,editable:true}));
  return {element,calls,rendered};
@@ -203,7 +214,7 @@ test('R1-SWITCH form shows both modes, current state, R1 note and promises no ca
  const html=renderToStaticMarkup(createElement(mod.ExerciseAiAutoReleaseSwitch,{companyId:ids.company,recruitmentId:ids.recruitment,current:false,editable:true}));
  assert.match(html,/Zatwierdzam zadania sam/);assert.match(html,/Automatycznie/);assert.match(html,/Obecny tryb: <strong>Zatwierdzam zadania sam/);
  assert.match(html,/<input[^>]*checked=""[^>]*value="manual"/);assert.doesNotMatch(html,/<input[^>]*checked=""[^>]*value="auto"/);
- assert.match(html,/tylko kandydat z krótkiej listy/);assert.match(html,/niczego nie wysyła kandydatom/);
+ assert.match(html,/tylko kandydat z shortlisty/);assert.match(html,/niczego nie wysyła kandydatom/);
  assert.doesNotMatch(html,/wyśl[ea]my|zostanie wysłan|wysyłamy/i);
  const closed=renderToStaticMarkup(createElement(mod.ExerciseAiAutoReleaseSwitch,{companyId:ids.company,recruitmentId:ids.recruitment,current:null,editable:false}));
  assert.match(closed,/Nie udało się odczytać obecnego trybu/);assert.match(closed,/<fieldset disabled/);
@@ -222,6 +233,7 @@ async function renderExercisesPage(contextValue) {
  'next/link':{default:props=>createElement('a',{href:props.href},props.children)},
  'next/navigation':{notFound(){throw new Error('notFound');}},
  '../../../../../../lib/exercise-context':{exerciseContext:async()=>contextValue,exerciseUuid:/^[a-f0-9-]{36}$/i},
+ '../../../../../../lib/exercise-locked':exerciseLocked,
  '../../../../../../lib/behavior-assessment':{behaviorSchemaMissing:()=>false},
  '../exercise-generation-form':{ExerciseGenerationForm:()=>null},
  '../exercise-ai-auto-release-section':{ExerciseAiAutoReleaseSection:props=>{sections.push(props);return null;}},

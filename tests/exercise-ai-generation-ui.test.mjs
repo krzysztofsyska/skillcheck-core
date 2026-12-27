@@ -25,6 +25,7 @@ async function run(options={}){
   return {error:null,data:name.startsWith('reserve')?{status:'reserved',claimed:options.claimed??true}:{status:'completed',exercise_id:'saved'}};
  }};
  const mod=load(base+'exercise-generation-action.ts',{'next/cache':{revalidatePath:()=>calls.push('revalidate')},
+ '../../../../../lib/action-access':{accessForSave:load=>load},
  '../../../../../lib/exercise-context':{exerciseUuid:/^[a-f0-9-]{36}$/i,exerciseContext:async()=>{calls.push('access');return {client,canEdit:options.canEdit??true,editable:true,position,base:'/exercises'};}},
  '../../../../../lib/exercise-ai':contract,
  // SC-METHOD binding after a completed generation is tested in tests/method-profile.test.mjs.

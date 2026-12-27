@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { companyAccess } from '../../../../../lib/company-access';
+import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
 import { parseExerciseFormData } from '../../../../../lib/exercise-definition';
 import { validExerciseEditorContext, exerciseSaveError } from '../../../../../lib/exercise-editor';
 import type { ExerciseEditorContext } from '../../../../../lib/exercise-editor';
@@ -8,7 +9,9 @@ import { bindMethodToDefinitions } from '../../../../../lib/method-binding';
 
 export async function saveExerciseDefinition(companyId: string, context: ExerciseEditorContext,
   _previous: { error?: string; entryId?: string }, form: FormData): Promise<{ error?: string; entryId?: string }> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!context || !validExerciseEditorContext(context)) return { error: 'Odśwież stronę, aby wczytać bieżące dane zadania.' };
   let definition;

@@ -9,6 +9,7 @@ import TestRenderer from 'react-test-renderer';
 import ts from 'typescript';
 import {activeBoot} from './helpers/competency-active-fixture.mjs';
 import * as staff from '../lib/competency-staff.ts';
+import * as access from '../lib/competency-access.ts';
 import * as evaluation from '../lib/competency-test.ts';
 import * as response from '../lib/competency-staff-response.ts';
 // SC-016f: competency-actions.ts reads the screen mode/package gate from this module (real module; Preview mode reads no package).
@@ -46,6 +47,7 @@ test('C3 mounted grant form rotates consecutively and retries an uncertain recei
  const actions=load('competency-actions.ts',{
   'next/cache':{revalidatePath(){if(uncertain){uncertain=false;throw Error('Synthetic response lost after COMMIT');}}},
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
+  '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
   '../../../../../lib/competency-staff-response':response,
@@ -59,7 +61,7 @@ test('C3 mounted grant form rotates consecutively and retries an uncertain recei
    const completion=reducer(...args);actionFinished.resolve(completion);return completion;
   },...options);
  }};
- const {CompetencyGrantForm}=load('competency-forms.tsx',{'./competency-actions':actions,react:observedReact});
+ const {CompetencyGrantForm}=load('competency-forms.tsx',{'./competency-actions':actions,'../../../../../lib/competency-access':access,react:observedReact});
  let props={route,definitionId:f.definitionId,canIssue:true},tree;
  await act(async()=>{tree=create(React.createElement(CompetencyGrantForm,props));});
  t.after(async()=>{await act(async()=>tree.unmount());});

@@ -43,6 +43,10 @@ const data = {
 let payload;
 const who = { id: ids.owner };
 const calls = [];
+// SC-016u (#710): the active shortlist as the page reads it; `fail` = that read is refused.
+const shortlist = { fail: false };
+const allListed = data.recruitment_shortlist_entries;
+const removedRow = application_id => ({ ...allListed[0], application_id, removed_at: ts });
 function freshPayload(status = 'open') {
   const next = sessionPayload({ status });
   next.finalists[0].expertNotes = [];
@@ -58,6 +62,7 @@ function recordEntry(args, res) {
   const kinds = stage.entries.map(entry => entry.kind);
   const isAssessor = stage.pair.sheets.some(sheet => sheet.authorId === who.id);
   if (payload.session.status !== 'open') return reject(res, 'PT409', 'Session is not open');
+  if (!data.recruitment_shortlist_entries.some(row => row.application_id === args.application && row.removed_at === null)) return reject(res, '42501', 'Finalist must be shortlisted');
   if (args.entry_kind === 'expert_consultation') {
     payload.finalists[0].expertNotes.push({ note: args.entry.note, authorId: who.id, createdAt: at() });
     return res.end(JSON.stringify(uuid(98)));
@@ -89,8 +94,13 @@ async function startStub(t) {
       }
       res.statusCode = 404; return res.end(JSON.stringify({ code: 'PGRST202', message: 'unknown rpc' }));
     }
+    if (name === 'recruitment_shortlist_entries' && shortlist.fail) return reject(res, '42501', 'synthetic shortlist outage');
     let rows = [...(data[name] ?? [])];
-    for (const [key, value] of url.searchParams) if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+    for (const [key, value] of url.searchParams) {
+      if (value.startsWith('eq.')) rows = rows.filter(row => String(row[key]) === value.slice(3));
+      if (value.startsWith('gt.')) rows = rows.filter(row => String(row[key]) > value.slice(3));
+      if (value === 'is.null') rows = rows.filter(row => row[key] === null);
+    }
     res.end(JSON.stringify(req.headers.accept?.includes('application/vnd.pgrst.object+json') ? rows[0] ?? null : rows));
   });
   await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));
@@ -200,6 +210,71 @@ test('R3 #276 HTTP: second attempt and expert note written through the real form
     for (const legend of ['Zapisz pierwszą próbę', 'Informacja zwrotna asesora', 'Zapisz poprawioną pracę', 'Dowód zmiany']) noForm(part, legend);
     // The report is evidence only: no points, no ranking position, no hire or reject suggestion.
     assert.doesNotMatch((await get(ids.owner)).html, /\bpunkt(y|ów)?\b|\bwynik łączny|rekomend|odrzuc|zatrudnij|miejsce \d/i);
+  });
+
+  // SC-016u (#710): F1, F2 and F5 of docs/checks/r3-r1-preview-shortlist-walk-2026-12-21.md.
+  await t.test('SC-016u: a finalist off the shortlist is marked in the draft and in the open session; never removed or added back = no mark', async () => {
+    const marked = /Ta osoba nie jest już na shortliście\./;
+    const visible = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
+    const openForm = html => html.match(/<form(?:(?!<\/form>)[\s\S])*<legend>Otwarcie sesji<\/legend>[\s\S]*?<\/form>/)?.[0];
+    try {
+      for (const status of ['draft', 'open']) for (const user of [ids.owner, ids.recruiter]) {
+        const label = `${status}, ${user === ids.owner ? 'owner' : 'recruiter'}`;
+        reset(status);
+        data.recruitment_shortlist_entries = allListed;
+        const never = visible((await get(user)).html);
+        assert.doesNotMatch(never, /nie jest już na shortliście|Poza shortlistą|Nie udało się sprawdzić shortlisty/, `never removed, ${label}`);
+        assert.doesNotMatch(never, /krótk(iej|a|ą) li/, `one name for the shortlist, ${label}`);
+        assert.equal(never.includes('Finalistów dodaje właściciel firmy.'), user !== ids.owner, `who adds finalists, ${label}`);
+
+        data.recruitment_shortlist_entries = [removedRow(appA), allListed[1]];
+        const removed = visible((await get(user)).html);
+        assert.match(finalistOne(removed), marked, `removed, ${label}`);
+        assert.equal(removed.match(/nie jest już na shortliście/g).length, 1, `only the removed finalist is marked, ${label}`);
+        assert.ok(finalistOne(removed).includes(`/applications/${appA}/screening"`), `link to the shortlist, ${label}`);
+        if (status === 'open') assert.match(finalistOne(removed), /Dopóki nie wróci na shortlistę, w tej sesji nie da się zapisać dla niej niczego nowego\. Wcześniejsze zapisy zostają\./);
+        else assert.match(finalistOne(removed), user === ids.owner ? /Przed otwarciem sesji dodaj ją z powrotem do shortlisty albo usuń z sesji\./
+          : /Przed otwarciem sesji dodaj ją z powrotem do shortlisty albo poproś właściciela firmy o usunięcie jej z sesji\./);
+        const opening = openForm(removed);
+        if (status === 'draft' && user === ids.owner) {
+          assert.match(opening, /role="alert">Poza shortlistą: Anna Finalistka\. Po otwarciu sesji/);
+          assert.match(opening, /<button>Otwórz sesję<\/button>/, 'opening is warned about, not blocked');
+        } else assert.equal(opening, undefined, label);
+
+        data.recruitment_shortlist_entries = [removedRow(appA), ...allListed];
+        assert.doesNotMatch(visible((await get(user)).html), /nie jest już na shortliście|Poza shortlistą/, `added back, ${label}`);
+
+        // A failed read is unknown, never "removed" and never "nobody left to add".
+        shortlist.fail = true;
+        const unknown = visible((await get(user)).html);
+        shortlist.fail = false;
+        assert.match(unknown, /Nie udało się sprawdzić shortlisty\. Odśwież stronę\./, `unknown, ${label}`);
+        assert.doesNotMatch(unknown, /nie jest już na shortliście|Poza shortlistą|nie ma kolejnych osób/, `unknown, ${label}`);
+        if (status === 'draft' && user === ids.owner) assert.match(openForm(unknown), /Nie wiadomo, czy wszyscy finaliści są nadal na shortliście\./);
+      }
+      // A viewer still gets nothing, and a closed session needs no shortlist at all.
+      data.recruitment_shortlist_entries = [removedRow(appA), allListed[1]];
+      reset('draft');
+      const seen = await get(viewer);
+      assert.equal(seen.res.status, 404); assert.doesNotMatch(seen.html, /Anna Finalistka|nie jest już na shortliście/);
+      reset('closed');
+      assert.doesNotMatch(visible((await get(ids.owner)).html), /nie jest już na shortliście|Nie udało się sprawdzić shortlisty|Finalistów dodaje/);
+    } finally { data.recruitment_shortlist_entries = allListed; shortlist.fail = false; }
+  });
+
+  await t.test('SC-016u: an attempt or a note refused because of the shortlist names that reason', async () => {
+    reset();
+    const { html } = await get(ids.recruiter);
+    const attempt = formWith(stageOne(html), 'Zapisz pierwszą próbę'), note = formWith(expertBlock(html), 'Dodaj notatkę z konsultacji eksperta');
+    try {
+      data.recruitment_shortlist_entries = [removedRow(appA), allListed[1]];
+      for (const [form, values] of [[attempt, { work: FIRST }], [note, { note: NOTE }]]) {
+        const refused = await submit(ids.recruiter, form, values);
+        assert.match(refused.text, /role="alert">Nie zapisano, bo tej osoby nie ma teraz na shortliście\. Dodaj ją do shortlisty w nowej karcie, a potem wróć tutaj i zapisz ponownie\./, form.legend);
+      }
+      assert.equal(calls.length, 2);
+      assert.deepEqual([payload.finalists[0].expertNotes, payload.finalists[0].stages[0].entries], [[], []]);
+    } finally { data.recruitment_shortlist_entries = allListed; }
   });
 
   await t.test('proof "insufficient data" is stored without evidence text and shown as "brak danych"', async () => {

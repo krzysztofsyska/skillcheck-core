@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '../../../lib/supabase/server';
+import { isTemporaryAuthError } from '../../../lib/auth-read-error';
 import { parseGrantForm, parsePolicyForm, parseReleaseForm, parseTrialForm, sc19OperatorError, type Sc19OperatorNotice } from '../../../lib/sc19-operator';
 
 const done = (status: Sc19OperatorNotice, search = ''): never => {
@@ -19,6 +20,8 @@ async function rpc(name: 'sc19_operator_set_package_policy' | 'sc19_operator_app
   args: Record<string, string | number | boolean>, success: Sc19OperatorNotice, search: string) {
   const client = await createClient();
   const { data: { user }, error: authError } = await client.auth.getUser();
+  // The login service did not answer: nothing was sent to the database, so say so instead of asking for a new login.
+  if (!user && isTemporaryAuthError(authError)) done('auth_retry', search);
   if (authError || !user) redirect('/login');
   const { error } = await client.rpc(name, args as never);
   if (error?.code === '42501') notFound();

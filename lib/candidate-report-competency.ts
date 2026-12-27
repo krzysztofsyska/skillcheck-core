@@ -16,12 +16,12 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
-import { competencyReport } from './competency-staff.ts';
+import { competencyReport, parseCompetencyAccess } from './competency-staff.ts';
 import { parseExerciseDefinition } from './exercise-definition.ts';
 import type { CompetencyRating } from './competency-test.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
 import { catalogEntitlements, catalogRpc } from './sc19-catalog-orders.ts';
-import { paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
+import { PAID_PACKAGE_CHECK_FAILED_TEXT, paidPackageRefusal, paidPackageScreensEnabled, paidPackageScreensMode, resolvePaidPackageScreen, type PaidPackageScreensMode } from './paid-package-screens.ts';
 
 type Route = { companyId: string; recruitmentId: string; applicationId: string };
 /** Kto czyta raport: potrzebne tylko do etykiety „kto ocenił" i do uprawnień. */
@@ -41,8 +41,14 @@ export const competencySectionMessages = {
   hidden: '',
   noAccess: 'Wynik testu kompetencji widzą właściciel konta firmy i rekruterzy tej firmy.',
   empty: 'Kandydat nie ma jeszcze testu kompetencji w tej rekrutacji.',
+  withdrawn: 'Kandydat wycofał się z tej rekrutacji albo wycofał zgodę. Test kompetencji i jego ocena nie są już dostępne.',
   unavailable: 'Testy kompetencji nie są jeszcze dostępne w tym środowisku.',
   error: 'Nie udało się teraz wczytać testu kompetencji. Odśwież raport — pozostała część raportu jest aktualna.',
+  // SC-015s: test wydany, ale kandydat go jeszcze nie rozpoczął (stany jak na ekranie zadań).
+  accessNotStarted: 'Test kompetencji został wydany. Kandydat jeszcze go nie rozpoczął.',
+  accessExpired: 'Test kompetencji został wydany, ale termin minął, zanim kandydat go rozpoczął.',
+  accessRevoked: 'Dostęp do testu kompetencji został odwołany, zanim kandydat go rozpoczął.',
+  accessUnavailable: 'Test kompetencji został wydany, ale kandydata nie ma teraz na shortliście, więc nie może go rozpocząć.',
 } as const;
 
 export type CompetencyReportCriterion = {
@@ -114,9 +120,11 @@ export function competencyScreensMode(env: Record<string, string | undefined> = 
  */
 export async function competencyScreenAccess(
   mode: PaidPackageScreensMode, client: SupabaseClient<Database>, companyId: string,
-): Promise<{ allowed: boolean; refusal: string | null }> {
+): Promise<{ allowed: boolean; refusal: string | null; checkFailed?: true }> {
   const screen = await resolvePaidPackageScreen(mode, () => loadCompetencyPackageState(client, companyId));
-  return { allowed: screen.allowed, refusal: mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null };
+  const refusal = mode === 'live' && !screen.allowed ? paidPackageRefusal(screen.state, COMPETENCY_PACKAGE_MISSING_TEXT) : null;
+  // SC-014n: stanu pakietu nie udało się odczytać — to nie to samo co brak pakietu.
+  return { allowed: screen.allowed, refusal, ...(refusal === PAID_PACKAGE_CHECK_FAILED_TEXT ? { checkFailed: true as const } : {}) };
 }
 
 /** SC-016f: na produkcji sekcja wymaga opłaconego pakietu WERYFIKACJA lub ASSESSMENT CENTER. */
@@ -146,6 +154,48 @@ function parseAttemptIndex(value: unknown) {
     seen.add(row.id);
     return { id: row.id, state: row.state as 'in_progress' | 'submitted', version: Number(row.version) };
   });
+}
+
+/** SC-015s: stany dostępu w kolejności pierwszeństwa, gdy wydano kilka dostępów. */
+const accessPriority = [
+  ['not_started', competencySectionMessages.accessNotStarted],
+  ['unavailable', competencySectionMessages.accessUnavailable],
+  ['expired', competencySectionMessages.accessExpired],
+  ['revoked', competencySectionMessages.accessRevoked],
+] as const;
+
+/**
+ * SC-015s: pusta lista prób. Najpierw stan dostępu (test wydany, kandydat go nie zaczął),
+ * dopiero bez dostępów dotychczasowy tekst (pakiet albo „nie ma jeszcze testu").
+ * Wywołane po sprawdzeniu roli i pakietu; błąd odczytu nigdy nie daje „nie ma testu".
+ */
+async function emptyCompetencySection(client: SupabaseClient<Database>, route: Route): Promise<CompetencyReportSection> {
+  const listed = await client.rpc('list_competency_test_access', { target: route.applicationId });
+  if (listed.error) {
+    return missingFunctionCodes.includes(listed.error.code ?? '')
+      ? { kind: 'unavailable', message: competencySectionMessages.unavailable }
+      : { kind: 'error', message: competencySectionMessages.error };
+  }
+  const access = parseCompetencyAccess(listed.data);
+  if (access.cancelled) return { kind: 'empty', message: competencySectionMessages.withdrawn };
+  if (!access.access.length) {
+    const state = await loadCompetencyPackageState(client, route.companyId);
+    return { kind: 'empty', message: competencyEmptyMessage(state) };
+  }
+  // Próba przy pustej liście: kandydat zaczął między odczytami. Stan grantu może ją już maskować.
+  if (access.access.some(row => row.attemptId !== null || row.state === 'in_progress' || row.state === 'submitted')) {
+    return { kind: 'error', message: competencySectionMessages.error };
+  }
+  for (const [state, message] of accessPriority) {
+    if (access.access.some(row => row.state === state)) return { kind: 'empty', message };
+  }
+  if (access.access.some(row => row.state === 'withdrawn')) return { kind: 'empty', message: competencySectionMessages.withdrawn };
+  return { kind: 'error', message: competencySectionMessages.error };
+}
+
+async function competencyAccessCancelled(client: SupabaseClient<Database>, applicationId: string): Promise<boolean> {
+  const access = await client.rpc('list_competency_test_access', { target: applicationId });
+  return !access.error && parseCompetencyAccess(access.data).cancelled;
 }
 
 async function submittedTest(
@@ -219,15 +269,16 @@ export async function loadCompetencyReportSection(
     }
     const listed = await client.rpc('list_competency_test_attempts', { target: route.applicationId });
     if (listed.error) {
+      // SC-014b: po zapisaniu wycofania baza odmawia odczytu prób; to stan trwały, nie chwilowy błąd.
+      if (listed.error.code === 'PT404' && await competencyAccessCancelled(client, route.applicationId)) {
+        return { kind: 'empty', message: competencySectionMessages.withdrawn };
+      }
       return missingFunctionCodes.includes(listed.error.code ?? '')
         ? { kind: 'unavailable', message: competencySectionMessages.unavailable }
         : { kind: 'error', message: competencySectionMessages.error };
     }
     const attempts = parseAttemptIndex(listed.data);
-    if (!attempts.length) {
-      const state = await loadCompetencyPackageState(client, route.companyId);
-      return { kind: 'empty', message: competencyEmptyMessage(state) };
-    }
+    if (!attempts.length) return await emptyCompetencySection(client, route);
     const tests: CompetencyReportTest[] = [];
     // Obie funkcje blokują to samo zgłoszenie: odczyty idą po kolei, nie równolegle.
     for (const attempt of attempts.slice(0, COMPETENCY_REPORT_LIMIT)) {

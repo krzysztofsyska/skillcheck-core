@@ -5,6 +5,8 @@ import { prepareScreening } from '../../../../../../../../lib/screening';
 import { loadScreeningContext, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { screeningStatus, screeningPath, isUuid, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { buildInterviewGaps } from '../../../../../../../../lib/interview-gaps';
+import { fallbackGapQuestion } from '../../../../../../../../lib/gap-question';
+import { closedProcessNotice, closedProcessReason, closedProcessStaleText } from '../../../../../../../../lib/screening-closed';
 import { voicePlanPreviewEnabled } from '../../../../../../../../lib/voice/plan-preview';
 import { loadVoiceOrderCheck, voiceOrderAllowed, voiceOrderMessages, voicePoolLabel } from '../../../../../../../../lib/voice/order-check';
 import { VoiceOrderPanel } from './voice-order-panel';
@@ -37,6 +39,8 @@ export default async function CandidateInterview({ params }: { params: Promise<S
   const matrix = buildInterviewGaps(rows.data ?? []);
   const stale = !!analysis && screeningStatus(analysis, fingerprint) === 'stale';
   const base = `/dashboard/${companyId}/recruitments/${recruitmentId}`;
+  // SC-005g: zakończony proces — jedno zdanie o powodzie, bez zaproszenia do nowej analizy.
+  const closedReason = closedProcessReason(context);
   // R6: voice interview pool and cost-cap check, Preview only (never in Production), owner or recruiter only.
   const voiceOrder = voiceOrderAllowed({ route, canEdit }) ? await loadVoiceOrderCheck(client, route) : null;
 
@@ -48,10 +52,17 @@ export default async function CandidateInterview({ params }: { params: Promise<S
       Nie są oceną kandydata. Aplikacja nie oznacza kandydatów do zatrudnienia ani do odrzucenia. Kolejny krok wybiera człowiek.</p>
     <p><Link href={`${base}/applications/${route.applicationId}/assessments`}>Notatki z rozmowy, etap i decyzja</Link></p>
 
-    {!analysis && <p role="status">Dla tego zgłoszenia nie ma jeszcze zestawienia dowodów. <Link href={screeningPath(route)}>Uruchom analizę</Link>, aby przygotować pytania o brakujące informacje.</p>}
+    {closedReason && <p role="status" className="notice">{closedProcessNotice(closedReason)}</p>}
+    {!analysis && (closedReason
+      ? <p role="status">Dla tego zgłoszenia nie ma jeszcze zestawienia dowodów.</p>
+      : <p role="status">Dla tego zgłoszenia nie ma jeszcze zestawienia dowodów. <Link href={screeningPath(route)}>Uruchom analizę</Link>, aby przygotować pytania o brakujące informacje.</p>)}
     {analysis && analysis.execution_status !== 'completed' && <p role="status">Zestawienie dowodów nie jest jeszcze gotowe. <Link href={screeningPath(route)}>Sprawdź stan analizy</Link>.</p>}
-    {analysis?.execution_status === 'completed' && matrix.total === 0 && <p role="status">Ostatnia analiza jest starszego typu i nie zawiera zestawienia dowodów. <Link href={screeningPath(route)}>Uruchom nową analizę</Link>.</p>}
-    {stale && <p className="notice">Materiał (CV lub wymagania) zmienił się po analizie. Pytania mogą być nieaktualne. <Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>}
+    {analysis?.execution_status === 'completed' && matrix.total === 0 && (closedReason
+      ? <p role="status">Ostatnia analiza jest starszego typu i nie zawiera zestawienia dowodów.</p>
+      : <p role="status">Ostatnia analiza jest starszego typu i nie zawiera zestawienia dowodów. <Link href={screeningPath(route)}>Uruchom nową analizę</Link>.</p>)}
+    {stale && (closedReason
+      ? <p className="notice">{closedProcessStaleText} Pytania mogą być nieaktualne.</p>
+      : <p className="notice">Materiał (CV lub wymagania) zmienił się po analizie. Pytania mogą być nieaktualne. <Link href={screeningPath(route)}>Uruchom analizę ponownie</Link>.</p>)}
 
     {matrix.total > 0 && <>
       <p role="status">Analiza w wersji {analysis?.analysis_version}, CV v{analysis?.candidate_document_version}: {matrix.supported} z {matrix.total} wymagań ma potwierdzenie w CV sprawdzone przez rekrutera, {matrix.gaps.length} do wyjaśnienia na rozmowie.</p>
@@ -66,7 +77,7 @@ export default async function CandidateInterview({ params }: { params: Promise<S
         {gap.source === 'unverified' && <p className="notice">AI wskazało potwierdzenie w CV, ale nikt go jeszcze nie sprawdził. <Link href={screeningPath(route)}>Sprawdź wiersz w macierzy</Link> albo zweryfikuj to wymaganie na rozmowie.</p>}
         {gap.missingInfo && <><h4>Czego brakuje</h4><p>{gap.missingInfo}</p></>}
         <h4>Pytanie na rozmowę</h4>
-        <p>{gap.question ?? 'Poproś o konkretny przykład z pracy, który pokazuje to wymaganie: sytuację, własne działania i rezultat.'}</p>
+        <p>{gap.question ?? fallbackGapQuestion}</p>
       </article>)}
       <p>Brak informacji w CV oznacza brak danych, a nie ocenę negatywną. Zapisz odpowiedź i to, czego nadal nie udało się ustalić.</p>
     </>}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fallbackGapQuestion } from './gap-question.ts';
 import { parseExerciseDefinition, type ExerciseDefinition } from './exercise-definition.ts';
 import type { InterviewGap } from './interview-gaps.ts';
 import type { CompanyProfile, PositionSnapshot } from './supabase/database.types';
@@ -531,7 +532,10 @@ export function buildIndividualQuestions(
     const question = gap.question?.trim();
     const requirement = gap.requirement?.trim();
     if (!question || !requirement) continue;
-    const key = question.normalize('NFKC').toLocaleLowerCase('pl-PL').replace(/\s+/g, ' ');
+    // The neutral question reads the same for every requirement, so it is a
+    // duplicate only when the requirement is the same too.
+    const key = (question === fallbackGapQuestion ? `${question} ${requirement}` : question)
+      .normalize('NFKC').toLocaleLowerCase('pl-PL').replace(/\s+/g, ' ');
     if (seen.has(key)) continue;
     seen.add(key);
     questions.push({

@@ -20,7 +20,9 @@ function useFields() {
 export function PositionForm({companyId, position}: {companyId:string;position?:Position}) {
   const field = useFields();
   const [state, action] = useActionState(savePosition.bind(null, companyId, position?.id ?? null), {});
-  return <form action={action}><Feedback state={state}/>
+  // SC-005z (#848): React resetuje formularz po każdej akcji, także odmownej; lista wyboru wracała wtedy
+  // do pierwszej pozycji i ponowny zapis wysłałby inną wartość niż wybrana.
+  return <form action={action} onReset={event => event.preventDefault()}><Feedback state={state}/>
     <label>Jak nazywa się stanowisko?<input {...field("title",position?.title)} required maxLength={200}/></label>
     <label>Po co tworzysz to stanowisko? Jaki problem ma rozwiązać?<textarea {...field("description",position?.description ?? "")} rows={3} maxLength={10000}/></label>
     <label>Jakie zadania będzie wykonywać ta osoba?<small>Jedno zadanie w każdym wierszu.</small><textarea {...field("tasks",position?.tasks.join("\n"))} rows={5} required/></label>
@@ -51,7 +53,7 @@ export function ProfileForm({companyId, profile}: {companyId:string;profile:Comp
 export function RecruitmentForm({companyId,positions}: {companyId:string;positions:Pick<Position,"id"|"title">[]}) {
   const field = useFields();
   const [state,action]=useActionState(createRecruitment.bind(null,companyId),{});
-  return <form action={action}><Feedback state={state}/><label>Nazwa rekrutacji<input {...field("name")} maxLength={200} required/></label>
+  return <form action={action} onReset={event => event.preventDefault()}><Feedback state={state}/><label>Nazwa rekrutacji<input {...field("name")} maxLength={200} required/></label>
     <label>Stanowisko<select {...field("position_id")} required><option value="" disabled>Wybierz stanowisko</option>{positions.map(p=><option value={p.id} key={p.id}>{p.title}</option>)}</select></label>
     <SubmitButton>Utwórz rekrutację</SubmitButton>
   </form>;

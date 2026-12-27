@@ -5,11 +5,14 @@ import { parseHistoryBefore, behaviorSchemaMissing } from '../../../../../../../
 import { ExerciseForm } from '../../exercise-form';
 import { ExerciseAiApproval, ExerciseAiRejection } from '../../exercise-ai-approval';
 import { exerciseAiReviewMatches, exerciseAiLifecycle } from '../../../../../../../lib/exercise-ai-review';
+import { loadEntryAuthorLabels } from '../../../../../../../lib/entry-author';
+import { polishDateTime } from '../../../../../../../lib/polish-date-time';
+import { exerciseLockedNotice } from '../../../../../../../lib/exercise-locked';
 export default async function Exercise({params,searchParams}: {
   params:Promise<{companyId:string;recruitmentId:string;exerciseId:string}>; searchParams:Promise<{before?:string}>;
 }) {
   const {companyId,recruitmentId,exerciseId} = await params;
-  const {client,base,editable,position,user,canEdit} = await exerciseContext(companyId,recruitmentId);
+  const {client,base,editable,position,user,canEdit,company,recruitment} = await exerciseContext(companyId,recruitmentId);
   if (!exerciseUuid.test(exerciseId)) notFound();
   let before: number | null;
   try { before = parseHistoryBefore((await searchParams).before); } catch { notFound(); }
@@ -24,25 +27,40 @@ export default async function Exercise({params,searchParams}: {
   const history = await query;
   if (history.error) throw new Error('Nie udało się wczytać historii zadania.');
   const rows = history.data.slice(0,20), entry = latest.data;
+  const author = await loadEntryAuthorLabels(client,companyId,recruitmentId,user.id,company.owner_id,rows.map(row=>row.author_id));
   const aiReviewEnabled=process.env.EXERCISE_AI_ENABLED==='true' && canEdit && !before;
-  const reviewResult=aiReviewEnabled ? await client.rpc('read_exercise_ai_proposal',{
-    target_company:companyId,target_recruitment:recruitmentId,target_definition:entry.id,
-  }) : null;
+  // Wyjątek przy sprawdzaniu najnowszej wersji liczy się jak błąd: pokazuje alert niżej, nie kładzie strony.
+  let reviewResult=null;
+  if(aiReviewEnabled) try {
+    reviewResult=await client.rpc('read_exercise_ai_proposal',{
+      target_company:companyId,target_recruitment:recruitmentId,target_definition:entry.id,
+    });
+  } catch { /* nieznane, patrz reviewUnavailable */ }
   const noProposal=reviewResult?.error?.code==='PT404';
   const review=reviewResult && !reviewResult.error && exerciseAiReviewMatches(reviewResult.data,entry) ? reviewResult.data : null;
   const reviewUnavailable=aiReviewEnabled && !noProposal && !review;
   const provenance=review?.proposal.provenance;
   const lifecycle=exerciseAiLifecycle(provenance??null);
+  // Wersje, których pochodzenia nie udało się sprawdzić (inaczej niż PT404); ich wiersz mówi to jednym zdaniem.
+  const originUnknown=new Set<string>();
   const historyOrigins=new Map(await Promise.all(rows.map(async row=>{
     if(process.env.EXERCISE_AI_ENABLED!=='true' || !canEdit) return [row.id,null] as const;
     if(row.id===entry.id && review) return [row.id,review.proposal] as const;
     if(row.id===entry.id && !before) return [row.id,null] as const;
-    const result=await client.rpc('read_exercise_ai_proposal',{target_company:companyId,target_recruitment:recruitmentId,target_definition:row.id});
-    return [row.id,!result.error && exerciseAiReviewMatches(result.data,row) ? result.data.proposal : null] as const;
+    // Wyjątek jednego wiersza nie może położyć całej strony.
+    try {
+      const result=await client.rpc('read_exercise_ai_proposal',{target_company:companyId,target_recruitment:recruitmentId,target_definition:row.id});
+      if(result.error?.code==='PT404') return [row.id,null] as const;
+      if(!result.error && exerciseAiReviewMatches(result.data,row)) return [row.id,result.data.proposal] as const;
+    } catch { /* nieznane pochodzenie, patrz niżej */ }
+    originUnknown.add(row.id);
+    return [row.id,null] as const;
   })));
   const origin=provenance && typeof provenance==='object' && !Array.isArray(provenance) ? provenance : null;
   const changed = entry.position_id !== position.id || entry.position_updated_at !== position.updated_at;
+  const notice = exerciseLockedNotice({canEdit,recruitment,position});
   return <main className="workspace"><section><Link href={base}>← Zadania</Link><h1>{entry.definition.title}</h1>
+    {notice && <p role="status">{notice}</p>}
     {changed && <p role="status">Profil stanowiska zmienił się od ostatniego zapisu. Sprawdź instrukcję i kryteria przed zapisaniem nowej wersji.</p>}
     {reviewUnavailable && <p role="alert">Nie udało się sprawdzić propozycji AI. Odśwież stronę przed edycją lub zatwierdzeniem zadania.</p>}
     {review && <section aria-label="Przegląd propozycji AI">
@@ -83,12 +101,13 @@ export default async function Exercise({params,searchParams}: {
     {editable && !before && !review && !reviewUnavailable && <ExerciseForm companyId={companyId} initial={entry.definition} context={{recruitmentId,exerciseId,expectedVersion:entry.version,positionId:position.id,positionUpdatedAt:position.updated_at}}/>}
     <h2>Historia definicji</h2>
     {rows.map(row => <article key={row.id}><h3>Wersja {row.version} — {row.definition.title}</h3>
+      {originUnknown.has(row.id) && <p>Nie udało się sprawdzić, czy tę wersję przygotowała AI.</p>}
       {historyOrigins.get(row.id) && <p>Pochodzenie: AI{exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).edited ? ' z korektą rekrutera' : ''}.
         {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).state==='rejected' && <> Odrzucona: {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).reason}</>}
         {exerciseAiLifecycle(historyOrigins.get(row.id)!.provenance).state==='superseded' && <> Zastąpiona nowszą wersją.</>}
         {historyOrigins.get(row.id)!.approvedAt && <> Zatwierdzona.</>}
       </p>}
-      <p>{row.created_at} · Autor: {row.author_id === user.id ? 'Ty' : row.author_id}</p>
+      <p>{polishDateTime(row.created_at)} · Autor: {author(row.author_id)}</p>
       <p>{row.definition.kind === 'competency_test' ? 'Test kompetencji' : 'Assessment Center'} · {row.definition.durationMinutes} min</p>
       <h4>Instrukcja</h4><p className="cv-text">{row.definition.instructions}</p>
       <h4>Oczekiwany rezultat</h4><p className="cv-text">{row.definition.expectedOutput}</p>

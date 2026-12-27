@@ -153,6 +153,7 @@ type ExpectedFunctions =
   | "revoke_competency_test_grant"
   | "save_competency_test_review"
   | "read_competency_test_response"
+  | "withdraw_competency_test_access"
   | "read_exercise_ai_proposal"
   | "approve_exercise_ai_proposal"
   | "edit_exercise_ai_proposal"

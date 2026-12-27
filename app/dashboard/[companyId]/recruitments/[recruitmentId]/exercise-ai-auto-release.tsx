@@ -8,7 +8,8 @@ type Props = { companyId: string; recruitmentId: string; current: boolean | null
 
 /** Przełącznik R1-SWITCH. `current === null` znaczy, że obecnego trybu nie udało się odczytać. */
 export function ExerciseAiAutoReleaseSwitch({ companyId, recruitmentId, current, editable }: Props) {
-  // Wybór jest kontrolowany, więc po błędzie zapisu formularz zachowuje zaznaczenie.
+  // Wybór jest kontrolowany, ale to nie wystarcza: React 19 resetuje formularz po każdej akcji, więc reset
+  // jest anulowany (onReset niżej), żeby zaznaczenie w DOM nie wracało do początkowego (SC-014t).
   const [mode, setMode] = useState<Mode | null>(current === null ? null : current ? 'auto' : 'manual');
   const save = setExerciseAiAutoRelease.bind(null, companyId, recruitmentId);
   const [state, action, pending] = useActionState(async (previous: ExerciseAiAutoReleaseState, form: FormData) => {
@@ -17,7 +18,7 @@ export function ExerciseAiAutoReleaseSwitch({ companyId, recruitmentId, current,
     return next;
   }, {});
   const saved = state.autoRelease === undefined ? current : state.autoRelease;
-  return <form action={action}>
+  return <form action={action} onReset={event => event.preventDefault()}>
     <h2>Zatwierdzanie zadań przygotowanych przez AI</h2>
     {saved === null
       ? <p role="alert">Nie udało się odczytać obecnego trybu. Wybierz tryb i zapisz go ponownie.</p>
@@ -31,7 +32,7 @@ export function ExerciseAiAutoReleaseSwitch({ companyId, recruitmentId, current,
       <label><input type="radio" name="mode" value="auto" required checked={mode === 'auto'} onChange={() => setMode('auto')}/>
         {' '}<strong>Automatycznie</strong> — nowe zadania przygotowane przez AI są zatwierdzane od razu, bez Twojej lektury.
         Zapisujemy, że zatwierdził je automat. Twoje poprawki zadania nadal czekają na Twoje zatwierdzenie.</label>
-      <p>W obu trybach test kompetencji może dostać tylko kandydat z krótkiej listy tej rekrutacji. To ustawienie niczego nie wysyła kandydatom.</p>
+      <p>W obu trybach test kompetencji może dostać tylko kandydat z shortlisty tej rekrutacji. To ustawienie niczego nie wysyła kandydatom.</p>
       {!editable && <p>Rekrutacja jest zamknięta albo stanowisko jest zarchiwizowane — trybu nie można zmienić.</p>}
       <button type="submit">{pending ? 'Zapisywanie…' : 'Zapisz tryb zatwierdzania'}</button>
     </fieldset>

@@ -38,5 +38,6 @@ test('pair assignment maps PT402 to the package text, PT409 to the conflict text
   assert.match(AC_PAIR_PACKAGE_MISSING_TEXT, /^Przypisanie asesorów/);
   assert.equal(assessmentCenterPairAssignError('PT409'), 'Asesorzy zostali już przypisani. Odśwież stronę.');
   assert.equal(assessmentCenterPairAssignError('42501'), 'Nie przypisano asesorów. Sprawdź skład zespołu i stan rekrutacji.');
+  assert.match(assessmentCenterPairAssignError('42501', 'Finalist must be shortlisted'), /^Nie zapisano, bo tej osoby nie ma teraz na shortliście\./);
   assert.equal(assessmentCenterPairAssignError(undefined), 'Nie przypisano asesorów. Sprawdź skład zespołu i stan rekrutacji.');
 });
