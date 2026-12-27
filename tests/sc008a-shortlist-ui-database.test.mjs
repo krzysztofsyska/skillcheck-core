@@ -24,7 +24,8 @@ let currentClient;
 let revalidated = [];
 const mocks = {
   'next/link': { __esModule: true, default: ({ children, href, ...rest }) => React.createElement('a', { href, ...rest }, children) },
-  'next/navigation': { notFound: () => { throw new NotFound(); }, redirect: to => { throw new Redirect(to); }, useRouter: () => ({ refresh() {} }) },
+  'next/navigation': { notFound: () => { throw new NotFound(); }, redirect: to => { throw new Redirect(to); }, useRouter: () => ({ refresh() {} }),
+    unstable_rethrow: error => { if (error instanceof Redirect || error instanceof NotFound) throw error; } },
   'next/cache': { revalidatePath: (...args) => { revalidated.push(args); } },
 };
 const cache = new Map();
@@ -79,6 +80,7 @@ function dataApiClient(db, userId) {
     return {
       select(value = '*') { fields = value === '*' ? '*' : value.split(',').map(item => ident(item.trim())).join(','); return this; },
       eq(key, value) { filters.push([key, value]); return this; },
+      gt(key, value) { conditions.push(p => `${ident(key)} > ${p(value)}`); return this; },
       is(key, value) { assert.equal(value, null); conditions.push(() => `${ident(key)} is null`); return this; },
       in(key, values) { conditions.push(p => `${ident(key)}::text in (${values.map(p).join(',')})`); return this; },
       order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ''}`); return this; },

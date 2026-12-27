@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { companyAccess } from '../../../../../../../../lib/company-access';
 import { prepareScreening, type PreparedScreening } from '../../../../../../../../lib/screening';
+import { closedProcessReason, closedProcessStaleText } from '../../../../../../../../lib/screening-closed';
 import { loadScreeningContext, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
 import { ratingLabels, reviewLabels, screeningStatus, screeningPath, isUuid, statusLabels, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
@@ -50,6 +51,10 @@ export default async function Screening({ params, searchParams }: { params: Prom
   const stale = historical || screeningStatus(analysis, prepared?.fingerprint) === 'stale';
   const status = stale ? 'stale' : screeningStatus(analysis, prepared?.fingerprint);
   const enabled = screeningAiUserEnabled();
+  // SC-005h: w zakończonym procesie nic nie trzeba uzupełniać. Zmienia się tylko opis; `stale` i `status` dalej sterują kontrolkami.
+  const closedReason = closedProcessReason(context);
+  const closedLatest = !!closedReason && !!analysis && !historical && stale;
+  const unfinished = closedLatest && analysis.execution_status !== 'completed';
   const ranking = await client.rpc('get_screening_ranking', { target_recruitment: recruitmentId }).eq('application_id', route.applicationId);
   const shortlist = shortlistState({ row: ranking.error ? null : ranking.data?.[0], analysis, reviewId: review?.id, historical, stale, materialProblem: reason });
   // Formatted on the server so the page shows the same Polish time in every browser (SC-005e, issue #727).
@@ -64,8 +69,9 @@ export default async function Screening({ params, searchParams }: { params: Prom
     <p><Link href={`${base}/candidates/${context.application.candidate_id}/cv`}>Sprawdź CV i anonimizację</Link> · <Link href={`${base}/positions/${context.position.id}`}>Sprawdź wymagania stanowiska</Link></p>
     {reason && <p role="status" className="notice">{reason}</p>}
     <h2>Stan analizy</h2>
-    <p role="status">{!analysis && !prepared ? 'Materiał wymaga uzupełnienia' : statusLabels[status]}{analysis ? ` · wersja ${analysis.analysis_version}` : ''}</p>
-    {stale && <p className="notice">To wynik historyczny lub oparty na nieaktualnym materiale. Nie można zatwierdzić go jako aktualnego.</p>}
+    <p role="status">{!analysis && !prepared ? (closedReason ? 'Brak analizy CV' : 'Materiał wymaga uzupełnienia') : statusLabels[unfinished ? analysis.execution_status : status]}{analysis ? ` · wersja ${analysis.analysis_version}` : ''}</p>
+    {stale && !unfinished && <p className="notice">{closedLatest ? `${closedProcessStaleText} Nie można go teraz zatwierdzić.`
+      : 'To wynik historyczny lub oparty na nieaktualnym materiale. Nie można zatwierdzić go jako aktualnego.'}</p>}
     {status === 'failed' && <p role="alert">{analysis?.failure_message ?? 'Nie udało się ukończyć analizy.'} Możesz ponowić próbę dla tego samego, nadal aktualnego materiału.</p>}
     <RefreshStatus active={!!analysis && ['pending', 'processing'].includes(analysis.execution_status) && !stale} />
     {canEdit && !historical && status !== 'processing' && <AnalysisControl key={`${analysis?.id ?? 'new'}:${status}`} route={route} requestId={randomUUID()}

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import React from 'react';
 import jsxRuntime from 'react/jsx-runtime';
 import TestRenderer from 'react-test-renderer';
@@ -13,6 +14,7 @@ import * as withdrawal from '../lib/application-withdrawal.ts';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, create } = TestRenderer;
+const navigation = createRequire(import.meta.url)('next/navigation');
 const route = { companyId: randomUUID(), candidateId: randomUUID(), applicationId: randomUUID() };
 
 function load(recordWithdrawal) {
@@ -24,6 +26,7 @@ function load(recordWithdrawal) {
       if (name === 'react') return React;
       if (name === 'react/jsx-runtime') return jsxRuntime;
       if (name === './actions') return { recordWithdrawal };
+      if (name === 'next/navigation') return navigation;
       if (name.endsWith('/lib/application-withdrawal')) return withdrawal;
       throw new Error('Unexpected form dependency: ' + name);
     },
@@ -80,6 +83,9 @@ test('SC-014b komunikaty błędów są po polsku i nie mówią „nic nie zapisa
   for (const code of ['PT404', '42501']) assert.equal(withdrawalError(code), withdrawalMessages.refused);
   assert.equal(withdrawalError('PGRST202'), withdrawalMessages.unavailable);
   for (const code of [undefined, '', '08006']) assert.equal(withdrawalError(code), withdrawalMessages.unknown);
+  // SC-014k: baza odmówiła, bo status jest już końcowy — ten sam komunikat co na ekranie.
+  for (const status of ['hired', 'rejected']) assert.equal(withdrawalError('PT412', status), withdrawal.finishedText(status));
+  for (const details of [undefined, null, '', 'new']) assert.equal(withdrawalError('PT412', details), withdrawalMessages.refresh);
   assert.doesNotMatch(withdrawalMessages.unknown, /Nic nie zapisano/);
   assert.deepEqual(['new', 'in_progress', 'withdrawn', 'rejected', 'hired'].map(withdrawal.withdrawalStage), ['open', 'open', 'withdrawn', 'finished', 'finished']);
 });

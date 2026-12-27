@@ -16,11 +16,14 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/database.types';
+import { isTemporaryAuthError } from './auth-read-error.ts';
 import { CandidateReportError, loadCandidateReport, noMissingDataDisclaimer, requirementStatusLabels, type CandidateReport } from './candidate-report.ts';
 import { criterionKindLabels, requirementMarkLabels, requirementMarkOrder } from './requirement-flags.ts';
 import { ScreeningNotFoundError } from './screening-flow.ts';
+import { closedProcessNotice, closedProcessStaleText } from './screening-closed.ts';
 import { csvCell } from './screening-report.ts';
 import { isUuid, type ScreeningRoute } from './screening-ui.ts';
+import { polishDateTime } from './polish-date-time.ts';
 
 export const CANDIDATE_REPORT_EXPORT_VERSION = 'candidate-report-csv-v1';
 export const candidateReportExportHeaders = {
@@ -52,6 +55,8 @@ export const candidateReportFilename = (applicationId: string) =>
 /** Te same informacje o stanie analizy, które ekran pokazuje nad wymaganiami. */
 function analysisNotes(report: CandidateReport): string[] {
   const notes: string[] = [];
+  // SC-015h: zakończony proces to jedna notatka, tak samo jak na ekranie.
+  if (report.closedReason) notes.push(closedProcessNotice(report.closedReason));
   if (!report.analysisStatus) notes.push('Dla tego zgłoszenia nie ma jeszcze analizy CV.');
   if (report.analysisStatus === 'pending' || report.analysisStatus === 'processing') {
     notes.push('Analiza CV jeszcze trwa. Wymagania czekają na wynik — to nie to samo co brak informacji w CV.');
@@ -59,7 +64,9 @@ function analysisNotes(report: CandidateReport): string[] {
   if (report.analysisStatus === 'failed' || report.analysisStatus === 'cancelled') notes.push('Ostatnia analiza nie zakończyła się wynikiem.');
   if (report.legacyAnalysis) notes.push('Zakończona analiza nie zawiera pełnej macierzy dowodów (starszy format lub brak wyników).');
   if (report.reanalysisRequested) notes.push('Rekruter odesłał tę analizę do powtórzenia, więc jej wyniki nie są pokazywane jako aktualne.');
-  if (report.stale) notes.push('CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.');
+  if (report.stale) notes.push(report.closedReason
+    ? closedProcessStaleText
+    : 'CV albo wymagania zmieniły się po tej analizie, więc wynik może być nieaktualny.');
   return notes;
 }
 
@@ -124,6 +131,7 @@ export async function exportCandidateReport(
       applicationId: route.applicationId.toLowerCase(),
     };
     const { data: auth, error: authError } = await client.auth.getUser();
+    if (isTemporaryAuthError(authError)) throw new CandidateExportError('failed');
     if (authError || !auth?.user) throw new CandidateExportError('unauthenticated');
     let report: CandidateReport;
     try { report = await load(client, normalized); }
@@ -201,8 +209,26 @@ export function exportHistoryView(history: ExportHistory): ExportHistoryView {
     truncated: history.entries.length >= EXPORT_HISTORY_LIMIT,
     items: history.entries.map((entry, index) => ({
       key: `${entry.exportedAt}-${index}`,
-      when: new Date(entry.exportedAt).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' }),
+      when: polishDateTime(entry.exportedAt),
       who: entry.isMe ? `Ty (${exportActorRoleLabels[entry.actorRole].toLowerCase()})` : exportActorRoleLabels[entry.actorRole],
     })),
   };
+}
+
+// SC-015g (issue #745) — ekran raportu nie pokazuje linku CSV, gdy kandydat się wycofał.
+// To tylko ekran: baza (public.record_candidate_report_export) nadal blokuje pobranie.
+// Każdy błąd, wyjątek albo brak wiersza = false, więc link zostaje jak dotąd.
+export const candidateReportWithdrawnMessage = 'Pliku CSV nie można pobrać, bo kandydat wycofał się z tej rekrutacji.';
+
+export async function isApplicationWithdrawn(client: SupabaseClient<Database>, route: ScreeningRoute): Promise<boolean> {
+  try {
+    if (!route || ![route.companyId, route.recruitmentId, route.applicationId].every(isUuid)) return false;
+    const { data, error } = await client.from('applications').select('status')
+      .eq('company_id', route.companyId.toLowerCase())
+      .eq('recruitment_id', route.recruitmentId.toLowerCase())
+      .eq('id', route.applicationId.toLowerCase())
+      .maybeSingle();
+    if (error || !data) return false;
+    return data.status === 'withdrawn';
+  } catch { return false; }
 }

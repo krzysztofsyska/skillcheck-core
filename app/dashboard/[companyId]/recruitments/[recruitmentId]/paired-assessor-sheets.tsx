@@ -1,5 +1,6 @@
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../lib/behavior-context';
-import { behaviorRatings } from '../../../../../lib/behavior-assessment';
+import { behaviorEditingOpen, behaviorRatings } from '../../../../../lib/behavior-assessment';
+import { closedProcessReason, isKnownProcess } from '../../../../../lib/screening-closed';
 import type { ExerciseDefinition } from '../../../../../lib/exercise-definition';
 import { parseAssessmentCenterPair } from '../../../../../lib/assessment-center-pair';
 import { assessmentCenterPreviewEnabled, assessmentCenterScreensMode } from '../../../../../lib/assessment-center-preview';
@@ -10,6 +11,9 @@ import { polishDateTime } from '../../../../../lib/polish-date-time';
 import { assignAssessmentCenterPair, submitAssessmentCenterSheet } from './paired-assessor-actions';
 import { PairedAssessorAssignmentForm, PairedAssessorForm } from './paired-assessor-form';
 
+// SC-016ai (issue #828): brak funkcji w bazie nie minie po ponowieniu.
+const missingFunction = (error: { code?: string }) => ['PGRST202', '42883'].includes(error.code ?? '');
+
 export async function PairedAssessorSheets({ route, definition }: {
   route: BehaviorRoute & { definitionId: string }; definition: ExerciseDefinition;
 }) {
@@ -19,12 +23,20 @@ export async function PairedAssessorSheets({ route, definition }: {
   // SC-016f: production (live sales on) needs the paid package, checked after the access check.
   const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(client, company.id));
   if (!screen.allowed) return <p role="status">{paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT)}</p>;
-  const processOpen = ['new', 'in_progress'].includes(application.status)
-    && ['draft', 'open'].includes(recruitment.status) && position.status !== 'archived';
+  // SC-016ac (issue #791): dokładny powód zamknięcia; nieznany status nie ma powodu i nie otwiera formularza.
+  const known = isKnownProcess({ application, recruitment, position });
+  const processOpen = known && behaviorEditingOpen(application.status, recruitment.status, position.status);
+  const closedReason = known ? closedProcessReason({ application, recruitment, position }) : null;
+  const closedNotice = (blocked: string) => <section><h2>Niezależne arkusze asesorów</h2>
+    <p role="status">{closedReason && `${closedReason} `}{blocked}</p>
+  </section>;
+  // Jedno zdanie dla obu odczytów: nie zdradza, czy para istnieje ani co z drugim arkuszem.
+  const retry = () => <p role="alert">Nie udało się wczytać arkuszy asesorów. <a href={`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}/applications/${route.applicationId}/exercises/${route.definitionId}`}>Spróbuj ponownie</a></p>;
   const pair = await client.rpc('ac_find_pair', { application: route.applicationId, revision: route.definitionId });
-  if (pair.error) return <p>Arkusze dwóch asesorów są niedostępne w tym środowisku.</p>;
+  if (pair.error) return missingFunction(pair.error) ? <p>Arkusze dwóch asesorów są niedostępne w tym środowisku.</p> : retry();
   if (!pair.data) {
-    if (company.owner_id !== user.id || !processOpen) return null;
+    if (company.owner_id !== user.id) return null;
+    if (!processOpen) return closedNotice('Nie można teraz przypisać asesorów.');
     // ROADMAP R3 SC-016o: bez pakietu ASSESSMENT CENTER nie pokazujemy formularza (baza i tak odrzuci PT402).
     const acState = screen.state ?? await loadAcPackageState(client, company.id);
     if (acState === 'missing') return <section><h2>Niezależne arkusze asesorów</h2><p role="status">{AC_PACKAGE_MISSING_TEXT}</p></section>;
@@ -41,7 +53,8 @@ export async function PairedAssessorSheets({ route, definition }: {
     </section>;
   }
   const result = await client.rpc('ac_read_pair', { pair_id: pair.data });
-  if (result.error) return <p>Nie udało się wczytać arkuszy.</p>;
+  if (result.error) return result.error.code === '42501' || missingFunction(result.error)
+    ? <p>Nie udało się wczytać arkuszy.</p> : retry();
   let report;
   try { report = parseAssessmentCenterPair(route.definitionId, definition, result.data); }
   catch { return <p>Nie udało się zweryfikować arkuszy dla tej wersji ćwiczenia.</p>; }
@@ -70,7 +83,7 @@ export async function PairedAssessorSheets({ route, definition }: {
     </section>;
   }
   if (report.ownSubmitted !== false) return <p>Porównanie będzie dostępne po oddaniu obu arkuszy.</p>;
-  if (!processOpen) return <p>Proces jest zamknięty. Nie można oddać kolejnego arkusza.</p>;
+  if (!processOpen) return closedNotice('Nie można teraz oddać niezależnego arkusza.');
   return <section><h2>Niezależna ocena</h2>
     <p>Przy ocenie wpisz dowód (co najmniej 10 znaków) oraz kontekst obserwacji (co najmniej 5 znaków). Przy braku danych pozostaw dowód pusty. Po oddaniu arkusz zostaje zamknięty.</p>
     <PairedAssessorForm action={submitAssessmentCenterSheet.bind(null, route, pair.data)} definition={definition} />

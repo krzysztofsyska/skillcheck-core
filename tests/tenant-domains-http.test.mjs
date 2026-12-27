@@ -90,7 +90,7 @@ test('proxy: host spoofing, tenant routing and safe fallback on a real server', 
   assert.match(onboarding.headers.location, new RegExp(`/dashboard/${A}$`));
   const own = await get(port, `/dashboard/${A}`, a);
   assert.equal(own.status, 307, 'own panel still needs a session');
-  assert.match(own.headers.location, /\/login$/);
+  assert.ok(own.headers.location.endsWith(`/login?next=${encodeURIComponent(`/dashboard/${A}`)}`), own.headers.location);
   assert.equal((await get(port, '/login', a)).status, 200);
   // Company B's domain never serves A.
   assert.equal((await get(port, `/dashboard/${A}`, { host: 'jobs.firma-b.pl' })).status, 404);
@@ -98,7 +98,7 @@ test('proxy: host spoofing, tenant routing and safe fallback on a real server', 
   // Unknown / unverified host: platform behaviour, no company picked, forged header ignored.
   const unknown = await get(port, `/dashboard/${B}`, { host: 'unknown.firma-c.pl', 'x-skillcheck-tenant-company': A });
   assert.equal(unknown.status, 307);
-  assert.match(unknown.headers.location, /\/login$/);
+  assert.ok(unknown.headers.location.endsWith(`/login?next=${encodeURIComponent(`/dashboard/${B}`)}`), unknown.headers.location);
   assert.ok(lookups.includes('unknown.firma-c.pl'));
   const before = lookups.length;
   await get(port, '/login', { host: `127.0.0.1:${port}` });

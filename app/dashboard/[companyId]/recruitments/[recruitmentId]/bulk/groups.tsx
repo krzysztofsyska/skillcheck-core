@@ -13,6 +13,8 @@ export type GroupRow = {
   stale: boolean;
   /** Current analysis without human review: not outdated, but the score is not shown yet. */
   unreviewed: boolean;
+  /** SC-015i: server-computed text for an outdated group of a finished process. */
+  closed_notice?: string;
 };
 
 function MoveForm({ companyId, recruitmentId, row }: { companyId: string; recruitmentId: string; row: GroupRow }) {
@@ -45,7 +47,7 @@ export function PreselectionGroups({ companyId, recruitmentId, rows, canEdit }: 
         <h3>{groupLabel[group]} ({list.length})</h3>
         {list.length ? <ol>{list.map(r => <li key={r.application_id}>
           <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${r.application_id}/screening`}>{r.candidate_name}</Link>
-          {r.stale || r.unreviewed ? <strong> · {groupStateNotice[r.stale ? 'stale' : 'unreviewed']}</strong> : <>
+          {r.stale || r.unreviewed ? <strong> · {r.stale ? r.closed_notice ?? groupStateNotice.stale : groupStateNotice.unreviewed}</strong> : <>
             {r.raw_score !== null && <> · {Math.round(Number(r.raw_score))} pkt</>}
             {r.coverage !== null && <> · pokrycie kryteriów {Math.round(Number(r.coverage) * 100)}%</>}
           </>}

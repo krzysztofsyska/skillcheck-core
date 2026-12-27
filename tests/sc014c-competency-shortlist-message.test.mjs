@@ -13,6 +13,7 @@ import * as staff from '../lib/competency-staff.ts';
 import * as staffAccess from '../lib/competency-access.ts';
 import * as staffResponse from '../lib/competency-staff-response.ts';
 import * as polishDateTime from '../lib/polish-date-time.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -69,7 +70,8 @@ async function render({ canEdit = true, accessResult = accessPayload(false, []) 
     'next/link': { default: props => createElement('a', { href: props.href }, props.children) },
     'next/navigation': { notFound() { throw new Error('notFound'); } },
     '../../../../../../../../lib/behavior-context': {
-      loadBehaviorContext: async () => ({ client: client(accessResult), candidate: { first_name: 'Anna', last_name: 'Nowak' }, canEdit }),
+      loadBehaviorContext: async () => ({ client: client(accessResult), candidate: { first_name: 'Anna', last_name: 'Nowak' }, canEdit,
+        application: { status: 'in_progress' }, recruitment: { status: 'open' }, position: { status: 'active' } }),
     },
     '../../../../../../../../lib/behavior-assessment': { behaviorSchemaMissing: () => false },
     '../../../../../../../../lib/exercise-context': { exerciseUuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
@@ -77,6 +79,7 @@ async function render({ canEdit = true, accessResult = accessPayload(false, []) 
     '../../../../../../../../lib/competency-staff': staff,
     '../../../../../../../../lib/competency-access': staffAccess,
     '../../../../../../../../lib/polish-date-time': polishDateTime,
+    '../../../../../../../../lib/screening-closed': screeningClosed,
     '../../../competency-forms': {
       CompetencyGrantForm: () => createElement('p', null, 'FORMULARZ DOSTĘPU'),
       CompetencyReviewForm: () => null,
@@ -119,7 +122,7 @@ test('osoba poza shortlistą tylko z odwołanym dostępem: bez mowy o odwołaniu
 });
 
 test('osoba poza shortlistą, gdy odczyt dostępów się nie powiódł: ani zdanie, ani link', async () => {
-  const html = await render({ accessResult: { data: null, error: { message: 'synthetic rpc error' } } });
+  const html = await render({ accessResult: { data: null, error: { code: 'PGRST202', message: 'synthetic rpc error' } } });
   assert.ok(!html.includes(NOT_ON_SHORTLIST));
   assert.ok(!html.includes(REVOKE));
   assert.ok(!html.includes(screeningLink));

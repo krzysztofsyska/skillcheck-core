@@ -54,6 +54,7 @@ export const AI_COST_NOTICES = {
   confirm: 'Zaznacz potwierdzenie przed zapisem.',
   conflict: 'Nic nie zmieniono: ten wpis był już poprawiony albo formularz wysłano drugi raz z inną treścią. Odśwież stronę.',
   company: 'Nie ma takiej firmy.',
+  auth_retry: 'Nic nie zapisano: nie udało się sprawdzić logowania. Spróbuj ponownie.',
   failed: 'Zapis nie powiódł się. Odśwież stronę i spróbuj ponownie.',
 } as const;
 export type AiCostNotice = keyof typeof AI_COST_NOTICES;

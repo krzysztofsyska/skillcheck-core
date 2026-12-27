@@ -31,13 +31,28 @@ test('odczyt przez list_company_report_exports: firma małymi literami, strona 1
   assert.equal(view.kind, 'list');
   assert.equal(view.nextHref, null);
   assert.deepEqual(view.items.map(item => item.who), ['Ty (właściciel konta firmy)', 'Rekruter']);
-  assert.match(view.items[0].when, /11:00:00/, 'czas w strefie Warszawy');
+  assert.equal(view.items[0].when, '16 listopada 2026 11:00 (czasu polskiego)', 'czas w strefie Warszawy');
   assert.equal(view.items[0].recruitmentName, 'Kurier — listopad');
   assert.equal(view.items[0].recruitmentHref, `/dashboard/${company}/recruitments/${recruitment}`);
   assert.equal(view.items[0].reportHref, `/dashboard/${company}/recruitments/${recruitment}/applications/${application}/report`);
   assert.ok(!JSON.stringify(view.items.map(({ when, who, recruitmentName }) => [when, who, recruitmentName])).includes(actor),
     'identyfikator konta nie trafia do tekstu na ekranie');
   assert.ok(COMPANY_EXPORT_HISTORY_PAGE <= COMPANY_EXPORT_HISTORY_MAX);
+});
+
+test('czas z firmowej historii: zima i lato z dopiskiem „czasu polskiego”, także dla spacji zamiast T', () => {
+  const entry = (exportedAt, exportId1) => ({
+    exportId: exportId1, exportedAt, actorId: actor, actorRole: 'recruiter', isMe: false,
+    recruitmentId: recruitment, applicationId: application,
+  });
+  const view = companyExportHistoryView(company, { ok: true, next: null, entries: [
+    entry('2027-01-10 10:00:00+00:00', exportId(1)),
+    entry('2026-07-10T10:00:00+00:00', exportId(2)),
+  ] });
+  assert.deepEqual(view.items.map(item => item.when), [
+    '10 stycznia 2027 11:00 (czasu polskiego)',
+    '10 lipca 2026 12:00 (czasu polskiego)',
+  ]);
 });
 
 test('brak nazwy rekrutacji nie ukrywa wpisu; pusty stan', async () => {

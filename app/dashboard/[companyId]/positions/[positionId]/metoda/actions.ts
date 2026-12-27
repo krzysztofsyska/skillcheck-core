@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { accessForSave, accessReadFailed } from "../../../../../../lib/action-access";
 import { companyAccess } from "../../../../../../lib/company-access";
 import { methodProfileError, methodProfileProblems, parseMethodProfileForm } from "../../../../../../lib/method-profile";
 import type { Json } from "../../../../../../lib/supabase/database.types";
@@ -14,7 +15,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Nie dotyka public.positions, więc nie unieważnia analiz CV; nie zmienia też
 // żadnej istniejącej definicji zadania ani rozpoczętej próby.
 export async function saveMethodProfile(companyId: string, positionId: string, _state: MethodFormState, form: FormData): Promise<MethodFormState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   if (!uuid.test(positionId)) return { error: "Nie rozpoznano stanowiska. Odśwież stronę." };
   const expected = Number(form.get("expectedRevision"));

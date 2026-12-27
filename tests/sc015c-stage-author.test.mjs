@@ -15,9 +15,11 @@ import * as entryAuthor from '../lib/entry-author.ts';
 import * as polishDateTime from '../lib/polish-date-time.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
 import * as behaviorGuide from '../lib/behavior-guide.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 import * as assessmentFields from '../lib/assessment-fields.ts';
 import * as interviewDecision from '../lib/interview-decision.ts';
 import * as step4Database from '../lib/step4-database.ts';
+import * as applicationWithdrawal from '../lib/application-withdrawal.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), position: id('f'),
@@ -109,9 +111,11 @@ async function renderPage(screen, { user = ids.owner, tables, team = teamOk, nam
     [lib + 'polish-date-time']: polishDateTime,
     [lib + 'behavior-assessment']: behavior,
     [lib + 'behavior-guide']: behaviorGuide,
+    [lib + 'screening-closed']: screeningClosed,
     [lib + 'assessment-fields']: assessmentFields,
     [lib + 'interview-decision']: interviewDecision,
     [lib + 'step4-database']: step4Database,
+    [lib + 'application-withdrawal']: applicationWithdrawal,
     '../../../assessment-forms': { AssessmentForm: () => null, CandidateStageForm: () => null, HumanDecisionForm: () => null },
     '../../../behavior-form': { BehaviorForm: () => null },
   };

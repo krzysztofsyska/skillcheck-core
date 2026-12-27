@@ -81,7 +81,14 @@ export function ReviewControl({ route, analysisId, version, criteria, stale, rev
     }];
   })));
 
-  return <form action={submit}>
+  // React resets a form after every action, also a refused one, and a controlled select then shows its first
+  // option while the state keeps the choice. Cancel that reset; only the confirmation is cleared, so a
+  // human confirms every save again.
+  return <form action={submit} onReset={event => {
+    event.preventDefault();
+    const confirmed = event.currentTarget.elements.namedItem('confirmed') as HTMLInputElement;
+    confirmed.checked = false;
+  }}>
     <h2>Przegląd przez rekrutera</h2>
     <p>Zatwierdzasz analizę i dowody. Nie jest to decyzja o zatrudnieniu.</p>
     <input type="hidden" name="reviewVersion" value={version} />

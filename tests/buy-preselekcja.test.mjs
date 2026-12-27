@@ -15,6 +15,9 @@ import * as nextPath from '../lib/safe-next-path.ts';
 import * as marketingConsent from '../lib/marketing-consent.ts';
 import * as companyCatalog from '../lib/sc19-company-catalog.ts';
 import * as cvPool from '../lib/pricing/cv-pool.ts';
+import * as applicationWithdrawal from '../lib/application-withdrawal.ts';
+import * as recruitmentStatus from '../lib/recruitment-status.ts';
+import * as screeningClosed from '../lib/screening-closed.ts';
 // SC-CONSENT-001 also lives in app/auth/actions.ts, so loading that module here
 // needs its two consent dependencies mocked as well. The real signing module
 // stands in for the 'server-only' wrapper the action imports, exactly as
@@ -250,7 +253,7 @@ async function renderRecruitmentPurchase(enabled) {
   const req=createRequire(abs);
   const recruitmentId='bbbbbbbb-1111-4222-8333-444444444444';
   const query=table=>{
-    const obj={select(){return this;},eq(){return this;},order(){return this;},in(){return this;},
+    const obj={select(){return this;},eq(){return this;},order(){return this;},limit(){return this;},gt(){return this;},in(){return this;},
       maybeSingle:async()=>({data:{id:recruitmentId,name:'Rekrutacja próbna',position_id:owned.id},error:null}),
       then(resolve){return Promise.resolve({data:[],error:null}).then(resolve);}};
     return obj;
@@ -263,9 +266,13 @@ async function renderRecruitmentPurchase(enabled) {
     './assessment-forms':{StageForm:()=>null,StageControls:()=>null},
     './bulk/groups':{PreselectionGroups:()=>null},
     '../../../../../lib/screening-report':{groupAnalysisCurrent:()=>false},
+    '../../../../../lib/application-withdrawal':applicationWithdrawal,
+    '../../../../../lib/recruitment-status':recruitmentStatus,
+    '../../../../../lib/screening-closed':screeningClosed,
     '../../../../../lib/preselection-currency':{
       loadCurrentRanking:async()=>new Map(),
       withGroupCurrency:rows=>rows.map(row=>({...row,group_current:false})),
+      withClosedNotice:async(_client,_company,_recruitment,rows)=>rows,
     },
     // SC-AC-SESSION (#276): same rule as lib/assessment-center-preview.ts, so the
     // session link stays hidden here exactly as it is outside Preview/development.

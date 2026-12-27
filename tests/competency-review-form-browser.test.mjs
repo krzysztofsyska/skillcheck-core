@@ -58,6 +58,7 @@ for(const scenario of ['invalid quote','version conflict'])test('review preserve
  const mocks={
   'next/cache':{revalidatePath(){revalidated++;}},
   '../../../../../lib/behavior-context':{loadBehaviorContext:async()=>({client,canEdit:true})},
+  '../../../../../lib/action-access':{accessForSave:load=>load,accessReadFailed:'test'},
   '../../../../../lib/exercise-context':{exerciseUuid:/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/},
   '../../../../../lib/competency-staff':staff,'../../../../../lib/competency-test':evaluation,
   '../../../../../lib/competency-staff-response':response,

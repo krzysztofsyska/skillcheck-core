@@ -134,7 +134,8 @@ const baseTables = (overrides = {}) => ({
   ...overrides,
 });
 const args = { companyId: uuid(1), recruitmentId: uuid(2), canEdit: true, flag: 'true' };
-const deps = { fingerprint: async () => FP };
+const material = fingerprint => async () => ({ fingerprint, closedReason: null });
+const deps = { material: material(FP) };
 
 test('loader: flag off or no edit rights → null and no database reads', async () => {
   for (const extra of [{ flag: undefined }, { flag: 'false' }, { flag: 'TRUE' }, { canEdit: false }]) {
@@ -251,7 +252,7 @@ test('single: same human-approval gate as the list', async () => {
   const client = fakeClient(baseTables({ screening_result_reviews: () => ({ data: [], error: null }) }));
   assert.equal((await loadCandidateIndividualQuestions(client, one, deps)).status, 'awaiting_review');
   const stale = fakeClient(baseTables());
-  assert.equal((await loadCandidateIndividualQuestions(stale, one, { fingerprint: async () => 'b'.repeat(64) })).status, 'outdated');
+  assert.equal((await loadCandidateIndividualQuestions(stale, one, { material: material('b'.repeat(64)) })).status, 'outdated');
 });
 
 test('UI: candidate task page shows the questions read-only, behind flag and edit rights', () => {

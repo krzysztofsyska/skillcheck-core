@@ -1,8 +1,10 @@
 'use client';
 import {ErasureAuthorization} from '../../../retention/forms';
 import {useActionState,useState,useEffect,useRef} from 'react';
+import {unstable_rethrow} from 'next/navigation';
 import {saveRetentionPolicy,confirmSubject,previewErasure,searchSubjectCandidates} from './actions';
 import {stableRequestKey,retentionClasses,retentionTriggers,blockerLabel,previewCountLabels,type RetentionRule,type RetentionState} from '../../../../../../lib/erasure-preview';
+import {polishDateTime} from '../../../../../../lib/polish-date-time';
 function Status({state}:{state:RetentionState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}
 export function PolicyForm({companyId,candidateId,revision,rules,onSaved}:{companyId:string;candidateId:string;revision:number;rules:RetentionRule[];onSaved?:()=>void}){
  const [state,action,pending]=useKeyedAction(saveRetentionPolicy.bind(null,companyId,candidateId));
@@ -17,7 +19,9 @@ function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promi
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());
   // Set on the actual FormData passed to the server, independent of DOM event ordering.
   form.set('request_key',previous.current.key);
-  try{const result=await serverAction(state,form);return result.error?{...result,revision:result.revision??state.revision}:result}catch{return {revision:state.revision,error:'Nie otrzymano potwierdzenia zapisu. Ponów bez zmiany formularza.'}};
+  try{const result=await serverAction(state,form);return result.error?{...result,revision:result.revision??state.revision}:result}
+  // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
+  catch(error){unstable_rethrow(error);return {revision:state.revision,error:'Nie otrzymano potwierdzenia zapisu. Ponów bez zmiany formularza.'}};
  },{} as RetentionState);
 }
 export function SubjectForm({companyId,candidateId,revision,candidates=[],selectedIds=[],onSaved}:{companyId:string;candidateId:string;revision:number;candidates?:CandidateOption[];selectedIds?:string[];onSaved?:()=>void}){
@@ -40,7 +44,7 @@ export function PreviewForm({companyId,candidateId}:{companyId:string;candidateI
  const p=state.preview;
  const [now,setNow]=useState(0);
  useEffect(()=>{setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer)},[]);
- return <section><h2>Podgląd zakresu danych</h2><p><strong>Podgląd nie usuwa danych i nie wstrzymuje kontaktu.</strong></p><form action={action} onReset={event=>event.preventDefault()}><Status state={state}/><label>Zakres<select name="scope_kind" defaultValue="candidate_record"><option value="candidate_record">Tylko bieżący rekord</option><option value="confirmed_subject">Wszystkie potwierdzone rekordy osoby</option></select></label><button disabled={pending}>{pending?'Sprawdzanie…':'Przygotuj podgląd'}</button></form>{p&&<div role="status"><h3>Wynik podglądu</h3>{now>=Date.parse(p.expires_at)&&<p role="alert">Podgląd wygasł. Przygotuj nowy podgląd.</p>}<p>Rekordy kandydatów: {p.candidate_count}. Wersja zasad: {p.policy_revision}.</p><p>Ważny do: {p.expires_at}. Po zmianie danych przygotuj nowy podgląd.</p><table><thead><tr><th>Kategoria</th><th>Liczba rekordów</th></tr></thead><tbody>{Object.entries(p.counts).map(([key,count])=><tr key={key}><td>{previewCountLabels[key]??retentionClasses[key as keyof typeof retentionClasses]??'Dodatkowe dane wymagające sprawdzenia'}</td><td>{count}</td></tr>)}</tbody></table><h3>Ograniczenia</h3><ul>{p.blockers.map((b,i)=><li key={i}>{blockerLabel(b)}</li>)}</ul></div>}</section>
+ return <section><h2>Podgląd zakresu danych</h2><p><strong>Podgląd nie usuwa danych i nie wstrzymuje kontaktu.</strong></p><form action={action} onReset={event=>event.preventDefault()}><Status state={state}/><label>Zakres<select name="scope_kind" defaultValue="candidate_record"><option value="candidate_record">Tylko bieżący rekord</option><option value="confirmed_subject">Wszystkie potwierdzone rekordy osoby</option></select></label><button disabled={pending}>{pending?'Sprawdzanie…':'Przygotuj podgląd'}</button></form>{p&&<div role="status"><h3>Wynik podglądu</h3>{now>=Date.parse(p.expires_at)&&<p role="alert">Podgląd wygasł. Przygotuj nowy podgląd.</p>}<p>Rekordy kandydatów: {p.candidate_count}. Wersja zasad: {p.policy_revision}.</p><p>Ważny do: {polishDateTime(p.expires_at)}. Po zmianie danych przygotuj nowy podgląd.</p><table><thead><tr><th>Kategoria</th><th>Liczba rekordów</th></tr></thead><tbody>{Object.entries(p.counts).map(([key,count])=><tr key={key}><td>{previewCountLabels[key]??retentionClasses[key as keyof typeof retentionClasses]??'Dodatkowe dane wymagające sprawdzenia'}</td><td>{count}</td></tr>)}</tbody></table><h3>Ograniczenia</h3><ul>{p.blockers.map((b,i)=><li key={i}>{blockerLabel(b)}</li>)}</ul></div>}</section>
 }
 
 export function RetentionWorkspace(props:{companyId:string;candidateId:string;policyRevision:number;rules:RetentionRule[];resolutionRevision:number;selectedIds:string[];candidates?:{id:string;first_name:string;last_name:string}[]}){

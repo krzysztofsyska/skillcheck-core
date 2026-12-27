@@ -1,16 +1,20 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
 import { parsePosition, type EditorState } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
+import { writeRejected } from "../../../lib/write-result";
 
 // SC-015 / #268 — oznaczenie jednego wymagania jako konieczne albo dodatkowe.
 // Zapis idzie wyłącznie przez funkcję bazy, która sama sprawdza dostęp do firmy
 // i zgodność tekstu wymagania z aktualnym profilem stanowiska. Nie dotyka
 // public.positions, więc nie unieważnia żadnej analizy CV ani korekt rekrutera.
 export async function setRequirementFlag(companyId: string, positionId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const criterionId = String(form.get("criterionId") ?? "");
   const expectedText = String(form.get("expectedText") ?? "");
@@ -29,7 +33,9 @@ export async function setRequirementFlag(companyId: string, positionId: string, 
 }
 
 export async function savePosition(companyId: string, positionId: string | null, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   let input;
   try { input = parsePosition(form); } catch (error) { return { error: error instanceof Error ? error.message : "Sprawdź formularz." }; }
@@ -37,12 +43,18 @@ export async function savePosition(companyId: string, positionId: string | null,
     ? client.from("positions").update(input).eq("company_id", companyId).eq("id", positionId)
     : client.from("positions").insert({ ...input, company_id: companyId });
   const { data, error } = await query.select("id").single();
-  if (error || !data) return { error: "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu." };
+  if (error && writeRejected(error)) return { error: "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu." };
+  // Edycja powtórzona nie tworzy drugiego rekordu, więc wystarczy sprawdzić stanowisko w nowej karcie.
+  if (error || !data) return { error: positionId
+    ? "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane."
+    : "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście." };
   revalidatePath("/dashboard/" + companyId);
   redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
 }
 export async function saveProfile(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const text = (key: string) => String(form.get(key) ?? "").trim();
   const industry = text("industry"), description = text("description"), work_environment = text("work_environment");
@@ -54,7 +66,9 @@ export async function saveProfile(companyId: string, _state: EditorState, form: 
   return { saved: true };
 }
 export async function createRecruitment(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
-  const { client, canEdit } = await companyAccess(companyId);
+  const access = await accessForSave(companyAccess(companyId));
+  if (!access) return { error: accessReadFailed };
+  const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   const name = String(form.get("name") ?? "").trim();
   const positionId = String(form.get("position_id") ?? "");
@@ -62,7 +76,8 @@ export async function createRecruitment(companyId: string, _state: EditorState, 
   const { data: position, error: positionError } = await client.from("positions").select("id,status").eq("company_id", companyId).eq("id", positionId).maybeSingle();
   if (positionError || !position || position.status === "archived") return { error: "Wybierz dostępne stanowisko swojej firmy." };
   const { data, error } = await client.from("recruitments").insert({company_id:companyId,position_id:position.id,name}).select("id").single();
-  if (error || !data) return { error: "Nie udało się utworzyć rekrutacji." };
+  if (error && writeRejected(error)) return { error: "Nie udało się utworzyć rekrutacji." };
+  if (error || !data) return { error: "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście." };
   revalidatePath("/dashboard/" + companyId);
   redirect(`/dashboard/${companyId}/recruitments/${data.id}`);
 }

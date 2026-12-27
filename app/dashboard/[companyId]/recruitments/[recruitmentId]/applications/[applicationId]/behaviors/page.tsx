@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { loadBehaviorContext, type BehaviorRoute } from '../../../../../../../../lib/behavior-context';
 import { buildBehaviorGuide } from '../../../../../../../../lib/behavior-guide';
 import { behaviorEditingOpen, behaviorModuleUnavailable, behaviorRatings, behaviorSchemaMissing } from '../../../../../../../../lib/behavior-assessment';
+import { closedProcessReason, isKnownProcess } from '../../../../../../../../lib/screening-closed';
 import { BehaviorForm } from '../../../behavior-form';
 import { loadEntryAuthorLabels } from '../../../../../../../../lib/entry-author';
 import { polishDateTime } from '../../../../../../../../lib/polish-date-time';
@@ -16,7 +17,10 @@ export default async function Behaviors({ params }: { params: Promise<BehaviorRo
   const guide = buildBehaviorGuide(position.required_behaviors);
   const author = await loadEntryAuthorLabels(client, route.companyId, route.recruitmentId, user.id, company.owner_id,
     unavailable ? [] : (current.data ?? []).map(entry => entry.author_id));
-  const open = behaviorEditingOpen(application.status, recruitment.status, position.status);
+  // SC-015j: nieznany status (spoza enumów w database.types.ts) nie ma powodu i nie otwiera formularza.
+  const known = isKnownProcess({ application, recruitment, position });
+  const open = known && behaviorEditingOpen(application.status, recruitment.status, position.status);
+  const closedReason = known ? closedProcessReason({ application, recruitment, position }) : null;
   const recruitmentPath = `/dashboard/${route.companyId}/recruitments/${route.recruitmentId}`;
   return <main className="workspace"><section>
     <Link href={`${recruitmentPath}/applications/${route.applicationId}/assessments`}>← Etapy oceny</Link>
@@ -26,7 +30,7 @@ export default async function Behaviors({ params }: { params: Promise<BehaviorRo
     <p><Link href={`${recruitmentPath}/interview-guide`}>Przewodnik rozmowy</Link> · <Link href={`/dashboard/${route.companyId}/positions/${position.id}`}>Wymagania stanowiska</Link></p>
     {unavailable ? <p role="status">{behaviorModuleUnavailable}</p> : <>
       {!canEdit && <p>Masz dostęp tylko do odczytu ocen i ich historii.</p>}
-      {!open && <p>Nowe oceny są wyłączone ze względu na status zgłoszenia, rekrutacji lub stanowiska. Historia pozostaje dostępna.</p>}
+      {!open && <p>{closedReason && `${closedReason} `}Nie można teraz zapisać nowej oceny. Historia pozostaje dostępna.</p>}
       {guide.unrecognizedRequirements.length > 0 && <p role="alert">Profil zawiera nierozpoznane wymagania. Sprawdź je w profilu stanowiska.</p>}
       {guide.areas.map(area => {
         const entry = current.data?.find(row => row.area_key === area.id);

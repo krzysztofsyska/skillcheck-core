@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { accessForSave, accessReadFailed } from '../../../../../lib/action-access';
 import { exerciseContext } from '../../../../../lib/exercise-context';
 import { exerciseAiApprovalError, validExerciseAiApprovalContext } from '../../../../../lib/exercise-ai-review';
 import type { ExerciseAiApprovalContext } from '../../../../../lib/exercise-ai-review';
@@ -13,7 +14,9 @@ export async function approveExerciseAiProposal(companyId: string, context: Exer
   if(!validExerciseAiApprovalContext(context)) return {error:'Odśwież stronę, aby wczytać propozycję.'};
   const confirmed=form.getAll('confirm');
   if(confirmed.length!==1 || confirmed[0]!=='yes') return {error:'Potwierdź przeczytanie zadania i kryteriów.'};
-  const {client,canEdit,editable,base}=await exerciseContext(companyId,context.recruitmentId);
+  const access=await accessForSave(exerciseContext(companyId,context.recruitmentId));
+  if(!access) return {error:'Nie zatwierdzono propozycji z powodu chwilowego błędu. Spróbuj ponownie.'};
+  const {client,canEdit,editable,base}=access;
   if(!canEdit) return {error:'Masz dostęp tylko do odczytu.'};
   if(!editable) return {error:exerciseAiApprovalError('55000')};
   // Check the exercise as well as the identifiers enforced independently by the RPC.
@@ -43,7 +46,9 @@ export async function editExerciseAiProposal(companyId:string,context:ExerciseAi
   if(!validExerciseAiApprovalContext(context)) return {error:'Odśwież stronę, aby wczytać propozycję.'};
   let definition;
   try {definition=parseExerciseFormData(form);} catch(error) {return {error:error instanceof Error ? error.message : 'Nieprawidłowa definicja zadania.'};}
-  const {client,canEdit,editable,base}=await exerciseContext(companyId,context.recruitmentId);
+  const access=await accessForSave(exerciseContext(companyId,context.recruitmentId));
+  if(!access) return {error:accessReadFailed};
+  const {client,canEdit,editable,base}=access;
   if(!canEdit || !editable) return {error:'Nie można teraz edytować zadania w tej rekrutacji.'};
   const result=await client.rpc('edit_exercise_ai_proposal',{
     target_company:companyId,target_recruitment:context.recruitmentId,target_definition:context.definitionId,
@@ -62,7 +67,9 @@ export async function rejectExerciseAiProposal(companyId:string,context:Exercise
   if(!validExerciseAiApprovalContext(context)) return {error:'Odśwież stronę, aby wczytać propozycję.'};
   const reasons=form.getAll('reason');
   if(reasons.length!==1 || typeof reasons[0]!=='string' || !reasons[0].trim() || reasons[0].length>1000) return {error:'Podaj powód odrzucenia do 1000 znaków.'};
-  const {client,canEdit,editable,base}=await exerciseContext(companyId,context.recruitmentId);
+  const access=await accessForSave(exerciseContext(companyId,context.recruitmentId));
+  if(!access) return {error:accessReadFailed};
+  const {client,canEdit,editable,base}=access;
   if(!canEdit || !editable) return {error:'Nie można teraz odrzucić propozycji w tej rekrutacji.'};
   const result=await client.rpc('reject_exercise_ai_proposal',{
     target_company:companyId,target_recruitment:context.recruitmentId,target_definition:context.definitionId,

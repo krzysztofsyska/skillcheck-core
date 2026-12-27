@@ -13,7 +13,7 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { activeBoot, hash, observations, users } from './helpers/competency-active-fixture.mjs';
-import { WITHDRAWAL_CONFIRMATION, withdrawalMessages } from '../lib/application-withdrawal.ts';
+import { WITHDRAWAL_CONFIRMATION, finishedText, withdrawalMessages } from '../lib/application-withdrawal.ts';
 import { competencySectionMessages, loadCompetencyReportSection } from '../lib/candidate-report-competency.ts';
 
 class Redirect extends Error { constructor(to) { super(`redirect ${to}`); this.to = to; } }
@@ -55,11 +55,11 @@ const bind = value => (value !== null && typeof value === 'object' ? JSON.string
 /** Klient Data API jako SQL pod rolą ustawioną w bazie. `calls` zapisuje, co aplikacja wysłała do funkcji. */
 function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
   const table = name => {
-    const filters = []; let fields = '*'; let order = ''; let single = false;
+    const filters = []; const orders = []; let fields = '*'; let page = ''; let single = false;
     async function execute() {
-      const where = filters.length ? ` where ${filters.map(([key], i) => `${ident(key)} = $${i + 1}`).join(' and ')}` : '';
+      const where = filters.length ? ` where ${filters.map(([key, , op], i) => `${ident(key)} ${op === 'in' ? `= any($${i + 1})` : `${op} $${i + 1}`}`).join(' and ')}` : '';
       try {
-        const rows = (await db.query(`select row_to_json(r) as row from (select ${fields} from public.${ident(name)}${where}${order}) r`, filters.map(f => f[1]))).rows.map(r => r.row);
+        const rows = (await db.query(`select row_to_json(r) as row from (select ${fields} from public.${ident(name)}${where}${orders.length ? ` order by ${orders.join(',')}` : ''}${page}) r`, filters.map(f => f[1]))).rows.map(r => r.row);
         // Równoległe żądanie: aplikacja odczytała zgłoszenie tuż przed cudzym zapisem.
         if (staleStatus && name === 'applications') for (const row of rows) row.status = staleStatus;
         return { data: single ? rows[0] ?? null : rows, error: null };
@@ -67,8 +67,12 @@ function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
     }
     return {
       select(value = '*') { fields = value === '*' ? '*' : value.split(',').map(item => ident(item.trim())).join(','); return this; },
-      eq(key, value) { filters.push([key, value]); return this; },
-      order(key, options) { order = ` order by ${ident(key)}${options?.ascending === false ? ' desc' : ''}`; return this; },
+      eq(key, value) { filters.push([key, value, '=']); return this; },
+      gt(key, value) { filters.push([key, value, '>']); return this; },
+      in(key, values) { filters.push([key, values, 'in']); return this; },
+      order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ''}`); return this; },
+      limit(n) { page = ` limit ${Number(n)}`; return this; },
+      range(from, to) { page = ` limit ${to - from + 1} offset ${Number(from)}`; return this; },
       maybeSingle() { single = true; return this; },
       then(done, failed) { return execute().then(done, failed); },
     };
@@ -82,7 +86,7 @@ function dataApiClient(db, userId, { calls = [], staleStatus } = {}) {
       try {
         const sql = `select public.${ident(name)}(${keys.map((key, i) => `${ident(key)} => $${i + 1}`).join(',')}) as result`;
         return { data: (await db.query(sql, keys.map(key => bind(args[key])))).rows[0].result, error: null };
-      } catch (error) { return { data: null, error: { code: error.code } }; }
+      } catch (error) { return { data: null, error: { code: error.code, details: error.detail ?? null } }; }
     },
   };
 }
@@ -325,5 +329,29 @@ test('SC-014b: wycofanie z jednej rekrutacji przez akcję aplikacji, role, ponow
       assert.ok(result.error.includes(label)); assert.deepEqual(calls, []);
       await untouched(f, status);
     }
+  });
+
+  await t.test('SC-014k: status zmieniony tuż przed zapisem — ten sam komunikat; aplikacja działa też na bazie sprzed migracji', async () => {
+    for (const status of ['rejected', 'hired']) {
+      const f = await env.seed({ tenant: a, shortlist: false });
+      await h.asUser(users.owner);
+      await db.query('update public.applications set status=$1 where id=$2', [status, f.application.id]);
+      const calls = [];
+      assert.deepEqual(await submit('recruiter', f, goodForm(), { staleStatus: 'new', calls }), { error: finishedText(status) });
+      assert.equal(calls.length, 1, 'odmówiła baza, nie wcześniejszy odczyt');
+      assert.deepEqual(revalidated, []);
+      await untouched(f, status);
+    }
+    await h.asAdmin();
+    await db.exec(readFileSync(resolve(root, 'supabase/rollbacks/20261223090000_r1_withdrawal_final_status_down.sql'), 'utf8'));
+    const [open, hired] = [await env.seed({ tenant: a }), await env.seed({ tenant: a, shortlist: false })];
+    const fields = goodForm();
+    assert.deepEqual(await submit('recruiter', open, fields), saved);
+    assert.deepEqual(await submit('recruiter', open, fields, { staleStatus: 'new' }), saved);
+    assert.equal((await records(open)).length, 1);
+    await h.asUser(users.owner);
+    await db.query("update public.applications set status='hired' where id=$1", [hired.application.id]);
+    assert.deepEqual(await submit('recruiter', hired), { error: finishedText('hired') });
+    await untouched(hired, 'hired');
   });
 });

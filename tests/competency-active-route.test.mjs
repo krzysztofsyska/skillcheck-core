@@ -9,6 +9,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {activeBoot,observations} from './helpers/competency-active-fixture.mjs';
 import {tlsFixture,httpsPost,httpSession} from './helpers/competency-broker-harness.mjs';
 import {competencyReport} from '../lib/competency-staff.ts';
+import {LIMIT_WINDOW_SECONDS} from '../lib/competency-broker-limiter.ts';
 
 for(const limiterKind of ['postgres','redis'])test(`C2 full-chain enabled route uses TLS gateway login, ${limiterKind} limiter and complete report`,async t=>{
  assert.equal(process.env.SC_WER_PGLITE_PATH,undefined,'Native route evidence required');
@@ -44,7 +45,9 @@ for(const limiterKind of ['postgres','redis'])test(`C2 full-chain enabled route 
  assert.equal(report.confirmed[0].evidence,'Plan');assert.equal(report.review.score,null);
  assert.equal((await request('inspect',{cookie:s.cookie,csrf:'0'.repeat(64)})).status,403);
  assert.equal((await request('inspect',{cookie:s.cookie,csrf:s.csrf,headers:{origin:'https://foreign.invalid'}})).status,403);
- let limited;for(let i=0;i<20;i++){limited=await request('status',{cookie:s.cookie,csrf:s.csrf});if(limited.status===429)break;}
+ // The limit counts per clock minute, so all 20 requests must fall into one window: a new minute starts the count again.
+ const minute=()=>Math.floor(Date.now()/(LIMIT_WINDOW_SECONDS*1000));
+ let limited;for(let i=0,current=minute();i<20;i++){if(minute()!==current){current=minute();i=0;}limited=await request('status',{cookie:s.cookie,csrf:s.csrf});if(limited.status===429)break;}
  assert.equal(limited.status,429);assert.doesNotMatch(limited.raw,/candidate|application|token|digest/i);
  await h.asAdmin();const sessions=(await db.query('select s.ssl from pg_stat_activity a join pg_stat_ssl s on s.pid=a.pid where a.usename=$1',[user])).rows;
  assert.ok(sessions.some(row=>row.ssl),'actual construct() pool uses TLS');
