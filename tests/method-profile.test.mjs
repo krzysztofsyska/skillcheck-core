@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as method from '../lib/method-profile.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as binding from '../lib/method-binding.ts';
 import * as paidPackageScreens from '../lib/paid-package-screens.ts';
 
@@ -182,6 +183,7 @@ function loadAction(context) {
     '../../../../../../lib/company-access': { companyAccess: async companyId => { context.accessChecked.push(companyId); return context.access; } },
     '../../../../../../lib/action-access': { accessForSave: load => load, accessReadFailed: 'unused' },
     '../../../../../../lib/method-profile': method,
+    '../../../../../../lib/write-result': writeResult,
   };
   const require = createRequire(path);
   mod.require = id => id in mocks ? mocks[id] : require(id);
