@@ -5,17 +5,19 @@ export function candidateDocument(nonce:string) {
   return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zadanie kompetencyjne</title>
 <script nonce="${nonce}">(() => {
   let grant = location.hash.slice(1);
+  const linked = grant !== '';
   history.replaceState(null,'',location.pathname);
   let csrf = '', busy = false, version = 0, deadline = 0;
   const endpoint='/api/competency/attempt';
   const el=id=>document.getElementById(id);
+  const failure=(status,operation)=>Object.assign(new Error(status),{operation});
   async function call(operation,fields={}) {
     const headers={'content-type':'application/json'};
     if(operation==='bootstrap') headers['x-sc014-intent']='bootstrap';
     else headers['x-sc014-csrf']=csrf;
     const response=await fetch(endpoint,{method:'POST',headers,credentials:'same-origin',cache:'no-store',
-      redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify({operation,...fields})});
-    if(!response.ok) throw new Error(String(response.status));
+      redirect:'error',referrerPolicy:'no-referrer',body:JSON.stringify({operation,...fields})}).catch(()=>{throw failure('network',operation);});
+    if(!response.ok) throw failure(String(response.status),operation);
     return response.json();
   }
   function show(view) {
@@ -36,11 +38,22 @@ export function candidateDocument(nonce:string) {
     el('answer').value=view.draft.text;version=view.draft.version;el('work').hidden=false;
     el('message').textContent='Wpisz odpowiedź. Możesz zapisać szkic przed wysłaniem.';
   }
+  // Only refusals the candidate can act on get their own text. Server reasons (shortlist, revoked, expired) are never named.
+  function refusal(e) {
+    const {operation:op,message:status}=e;
+    if(op==='link') return 'Ten link jest niepełny. Otwórz go jeszcze raz z wiadomości albo skopiuj w całości.';
+    if(op==='exchange'&&status==='404') return 'Ten link nie działa albo był już użyty. Jeśli otwierasz go ponownie w tej samej przeglądarce, odśwież stronę, aby wrócić do zadania. Jeśli to nie pomoże, napisz do osoby, która przysłała link.';
+    if(linked&&(op==='bootstrap'||op==='exchange')) return 'Nie udało się teraz otworzyć zadania. Odczekaj minutę i otwórz link z wiadomości jeszcze raz.';
+    if(op==='inspect'&&status==='403') return 'Aby otworzyć zadanie, użyj linku z wiadomości.';
+    if((op==='inspect'||op==='start')&&status==='404') return 'Zadanie nie jest teraz dostępne. Napisz do osoby, która przysłała link.';
+    if((op==='save'||op==='submit')&&status==='404') return 'Zadanie nie jest teraz dostępne i tej zmiany nie zapisano. Skopiuj swoją odpowiedź i napisz do osoby, która przysłała link.';
+    return null;
+  }
   async function run(action) {
     if(busy)return; busy=true; el('controls').disabled=true;
     try {await action();}catch(e) {
-      el('message').textContent=e.message==='409'?'Stan zadania zmienił się lub czas minął. Zachowaj swoją odpowiedź i odśwież stronę.':
-        'Nie udało się potwierdzić operacji. Zachowaj treść i odśwież stronę, aby sprawdzić stan.';
+      el('message').textContent=refusal(e)||(e.message==='409'?'Stan zadania zmienił się lub czas minął. Zachowaj swoją odpowiedź i odśwież stronę.':
+        'Nie udało się potwierdzić operacji. Zachowaj treść i odśwież stronę, aby sprawdzić stan.');
       // Unknown mutation outcome: never retry automatically; keep a selectable copy of unsent text.
       const answer = el('answer').value;
       if (answer) { el('recovery-text').value = answer; el('recovery').hidden = false; }
@@ -60,7 +73,7 @@ export function candidateDocument(nonce:string) {
     });
     run(async()=>{
       try {
-        if(grant&&!/^grant=[0-9a-f]{64}$/.test(grant))throw new Error('invalid');
+        if(grant&&!/^grant=[0-9a-f]{64}$/.test(grant))throw failure('invalid','link');
         csrf=(await call('bootstrap')).csrf;
         if(grant) csrf=(await call('exchange',{token:grant.slice(6)})).csrf;
       } finally {grant='';}
