@@ -55,7 +55,7 @@ kompetencji (`COMPETENCY_CANDIDATE_PREVIEW`, dziś tylko Preview); poza tym sekc
 **Prywatność.** Jak w zasadach wspólnych. Test trafia tylko do kandydata z shortlisty rekrutacji
 (reguła R1 w bazie); do modelu idzie wyłącznie zredagowany tekst CV, nigdy odpowiedź z testu na potrzeby raportu.
 
-**Brak danych / błąd.** „Kandydat nie ma jeszcze testu kompetencji w tej rekrutacji."; „Testy
+**Brak danych / błąd.** Pusta lista prób: najpierw stan dostępu (SC-015s) — „Test kompetencji został wydany. Kandydat jeszcze go nie rozpoczął." (także przy terminie, odwołaniu i poza shortlistą; wycofanie jak wyżej); bez dostępów „Kandydat nie ma jeszcze testu kompetencji w tej rekrutacji."; „Testy
 kompetencji nie są jeszcze dostępne w tym środowisku." (brak funkcji w bazie); „Nie udało się teraz
 wczytać testu kompetencji…" przy błędzie. Odpowiedź oddana, a nieoceniona: „czeka na ocenę rekrutera"
 z odnośnikiem do oceny (poza wydrukiem).
