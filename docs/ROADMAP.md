@@ -78,6 +78,7 @@ Przegląd 26.11.2026: to SC-014. Gotowe, gdy test końcowy obu trybów (ręczny 
 przechodzi od wysłania testu do wyniku u rekrutera i w raporcie. Następne kroki po R0.
 SC-014x: gdy link do testu nie działa albo dostęp jest zablokowany, strona mówi kandydatowi, co zrobić dalej (otworzyć link jeszcze raz, odświeżyć stronę albo napisać do osoby, która go przysłała), zamiast prosić o zachowanie treści, której nie ma — ZROBIONE (issue #945, PR #946).
 SC-014l: zapisanego wycofania kandydata nie da się zastąpić innym statusem zgłoszenia, pilnuje tego baza — ZROBIONE (issue #787, PR #957; na produkcji dopiero po wgraniu migracji `20261227220000` za zgodą właściciela).
+SC-014y: zapis szkicu i zatwierdzenie profilu metody po zerwanym połączeniu albo błędzie bez kodu mówi, że nie wiadomo, czy zapis przeszedł (przy zatwierdzeniu: szkic zapisany, zatwierdzenie nieznane), a odmowa bazy zachowuje dotychczasowy tekst — ZROBIONE (issue #960, PR #961; `tests/sc014y-method-unknown-result.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
@@ -138,6 +139,8 @@ SC-015t: gdy przy autozapisie notatki zerwie się połączenie, ekran mówi, że
 Przegląd 26.11.2026: to SC-016, po R2. Gotowe, gdy jest zasada, kto może być asesorem, pełna sesja
 z dwoma asesorami na fikcyjnych uczestnikach przechodzi od ćwiczeń do raportu, a konto bez pakietu
 AC nie ma dostępu (konto z pakietem ma).
+
+SC-016an: gdy przy zapisie w sesji Assessment Center zerwie się połączenie z bazą albo odpowiedź nie ma kodu odmowy, ekran mówi, że nie wiadomo, czy zapis się udał, i co sprawdzić, zamiast „Nie zapisano”; odmowy zachowują dotychczasowe teksty — ZROBIONE (issue #959, PR #962).
 
 | Krok | Status | Dowód |
 |---|---|---|

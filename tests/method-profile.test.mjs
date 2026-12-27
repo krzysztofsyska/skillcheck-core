@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as method from '../lib/method-profile.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as binding from '../lib/method-binding.ts';
 import * as paidPackageScreens from '../lib/paid-package-screens.ts';
 
@@ -182,6 +183,7 @@ function loadAction(context) {
     '../../../../../../lib/company-access': { companyAccess: async companyId => { context.accessChecked.push(companyId); return context.access; } },
     '../../../../../../lib/action-access': { accessForSave: load => load, accessReadFailed: 'unused' },
     '../../../../../../lib/method-profile': method,
+    '../../../../../../lib/write-result': writeResult,
   };
   const require = createRequire(path);
   mod.require = id => id in mocks ? mocks[id] : require(id);
@@ -597,6 +599,7 @@ test('AC session template binds the method version once, after the saved definit
       // SC-016f: Preview mode never reads the package (the database decides, PT402).
       [`${acLib}assessment-center-package`]: { loadAcPackageState: async () => { throw new Error('package read outside live mode'); } },
       [`${acLib}paid-package-screens`]: paidPackageScreens,
+      [`${acLib}write-result`]: writeResult,
       [`${acLib}assessment-center-session`]: { acChangeAssessments: [], acStageTypes: [], parseAssessmentCenterSession: () => ({}), parseReconciliationForm: () => [] },
       [`${acLib}assessment-center-session-template`]: { hrbpCaseTemplate: { title: 'HRBP', plannedCompetencies: ['a'], stages } },
       [`${acLib}method-binding`]: binding,
