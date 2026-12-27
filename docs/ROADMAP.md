@@ -118,6 +118,7 @@ SC-015p: gdy logowanie wygasło, zmiana etapów i decyzja prowadzą do logowania
 SC-015q: gdy wygasło logowanie, zapis statusu etapu nie prowadzi do logowania; notatka i wybrany status zostają w formularzu, a komunikat mówi, że nic nie zapisano i żeby zalogować się w innej karcie — ZROBIONE (issue #899, PR #909).
 SC-015r: gdy usługa logowania chwilowo nie odpowiada, pobranie raportu kandydata, raportu preselekcji i pliku sesji Assessment Center mówi, że się nie udało i można spróbować ponownie, zamiast prosić zalogowaną osobę o logowanie — ZROBIONE (issue #908, PR #917).
 SC-015s: gdy test kompetencji jest wydany, ale kandydat go jeszcze nie rozpoczął, sekcja w raporcie mówi o stanie dostępu (nierozpoczęty, termin minął, odwołany, poza shortlistą) zamiast „Kandydat nie ma jeszcze testu kompetencji” — ZROBIONE (issue #942, PR #944).
+SC-015t: gdy przy autozapisie notatki zerwie się połączenie, ekran mówi, że nie wiadomo, czy notatka się zapisała, i jak to sprawdzić, zamiast „nie zapisano” — ZROBIONE (issue #949, PR #951).
 
 | Krok | Status | Dowód |
 |---|---|---|
