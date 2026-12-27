@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
-import { parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
+import { noteUnknownResult, parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
 import type { EditorState } from '../../../../../lib/position-fields';
 
@@ -140,6 +140,9 @@ export async function autosaveInterviewNote(companyId: string, recruitmentId: st
       : await client.from('candidate_assessments').insert({
           company_id: companyId, recruitment_id: recruitmentId, application_id: applicationId, stage_id: stageId, notes,
         }).select('updated_at').maybeSingle();
+    // SC-015t (#949): kod z bazy (rollback, odrzucenie, 57014) = notatki nie ma; brak kodu = nie wiadomo.
+    const answered = !!write.error?.code && (/^(22|23|42|55|P0)\w{3}$/.test(write.error.code) || write.error.code === '57014');
+    if (write.error && !answered) throw new Error(noteUnknownResult);
     if (write.error || !write.data) throw new Error('Nie zapisano notatki; odśwież i sprawdź konflikt.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true, updatedAt: write.data.updated_at };

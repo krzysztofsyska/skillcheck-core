@@ -205,7 +205,7 @@ test('stage status: after a successful save the select shows the saved status', 
 
 // SC-015p (#881): autosave runs in the background, so nothing else tells the user that it failed.
 for (const [name, reply, sentence] of [
-  ['a rejected call (connection error)', { fails: true }, 'Nie zapisano notatki.'],
+  ['a rejected call (connection error)', { fails: true }, 'Nie wiemy, czy notatka została zapisana. Skopiuj ją, odśwież stronę i sprawdź.'],
   ['a refusal without access', { result: { error: 'Syntetyczna odmowa.' } }, 'Syntetyczna odmowa.'],
 ]) {
   test(`note autosave: ${name} says so, keeps the note and the next save works`, { timeout: 30_000 }, async () => {

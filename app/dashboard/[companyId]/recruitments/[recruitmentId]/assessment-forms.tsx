@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from 'react';
 import { SubmitButton } from '../../../../components/submit-button';
 import { assessmentStatuses } from '../../../../../lib/assessment-fields';
-import { humanDecisions } from '../../../../../lib/interview-decision';
+import { humanDecisions, noteUnknownResult } from '../../../../../lib/interview-decision';
 import type { Step4CandidateAssessment } from '../../../../../lib/step4-database';
 import type { EditorState } from '../../../../../lib/position-fields';
 import { addAssessmentStage, saveAssessmentProgress, type AssessmentProgressState } from './assessment-actions';
@@ -142,8 +142,9 @@ export function AssessmentForm({ companyId, recruitmentId, applicationId, stageI
           if (latest.current === sent) setNoteState('Notatka zapisana.');
         }
       } catch {
-        // A call that never returned a result, e.g. a lost connection, must not look like a save in progress.
-        setNoteState('Nie zapisano notatki.');
+        // SC-015t (#949): wywołanie odrzucone (np. zerwane połączenie) — notatka mogła zostać zapisana.
+        // versionRef i lastSaved zostają bez zmian, więc następny autozapis wyśle ostatnią znaną wersję.
+        setNoteState(noteUnknownResult);
       } finally {
         saving.current = false;
         setAutosaving(false);

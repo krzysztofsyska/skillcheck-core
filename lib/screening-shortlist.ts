@@ -61,5 +61,10 @@ export function shortlistError(code: string | undefined, command: 'add' | 'remov
     : 'Nic nie usunięto: shortlista zmieniła się po otwarciu strony. Odśwież stronę i sprawdź ponownie.';
   if (code === '55000') return 'Nic nie dodano: ta osoba nie ma teraz aktualnej, zatwierdzonej analizy. Odśwież stronę i sprawdź ponownie.';
   if (code === 'PT404') return 'Dane tego kandydata nie są już dostępne. Odśwież stronę.';
-  return 'Nie udało się zapisać zmiany na shortliście. Odśwież stronę i spróbuj ponownie.';
+  // SC-008c (#948): tylko 22023 i 57014 znaczą, że baza odrzuciła zmianę albo ją wycofała. Pozostałe kody
+  // (także brak kodu przy zerwanym połączeniu albo 5xx z bramy) mogą oznaczać, że zapis już przeszedł.
+  if (code === '22023' || code === '57014') return 'Nie udało się zapisać zmiany na shortliście. Odśwież stronę i spróbuj ponownie.';
+  return command === 'add'
+    ? 'Nie wiemy, czy osoba została dodana do shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.'
+    : 'Nie wiemy, czy osoba została usunięta z shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.';
 }
