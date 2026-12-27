@@ -34,6 +34,7 @@ export const withdrawalMessages = {
   missing: 'Nie znaleziono zgłoszenia.',
   confirm: 'Zaznacz potwierdzenie. Bez niego nic nie zapisujemy.',
   refresh: 'Odśwież stronę i spróbuj ponownie.',
+  readFailed: 'Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.',
   saved: 'Zapisano, że kandydat wycofał się z tej rekrutacji.',
   already: 'Wycofanie z tej rekrutacji jest już zapisane.',
   busy: 'Nic nie zapisano: dane tego kandydata są właśnie zmieniane w innym miejscu. Poczekaj chwilę i spróbuj ponownie.',
