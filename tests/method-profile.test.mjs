@@ -599,6 +599,7 @@ test('AC session template binds the method version once, after the saved definit
       // SC-016f: Preview mode never reads the package (the database decides, PT402).
       [`${acLib}assessment-center-package`]: { loadAcPackageState: async () => { throw new Error('package read outside live mode'); } },
       [`${acLib}paid-package-screens`]: paidPackageScreens,
+      [`${acLib}write-result`]: writeResult,
       [`${acLib}assessment-center-session`]: { acChangeAssessments: [], acStageTypes: [], parseAssessmentCenterSession: () => ({}), parseReconciliationForm: () => [] },
       [`${acLib}assessment-center-session-template`]: { hrbpCaseTemplate: { title: 'HRBP', plannedCompetencies: ['a'], stages } },
       [`${acLib}method-binding`]: binding,
