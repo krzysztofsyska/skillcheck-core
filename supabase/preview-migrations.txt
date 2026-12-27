@@ -154,3 +154,5 @@
 20261218090000_r7_live_extended_packages.sql
 # R1 SC-014k (#781): public.withdraw_competency_test_access refuses the application scope for hired / rejected (PT412) under the row lock, before any write; a retry of a saved withdrawal, new / in_progress and confirmed_subject unchanged. Function body only, same owner, grants, security definer and search_path, erasure signature unchanged, no data change, nothing sent.
 20261223090000_r1_withdrawal_final_status.sql
+# R1 SC-014l (#787): private.competency_marker_guard refuses a status change away from `withdrawn` on public.applications (PT412); other columns, a repeated `withdrawn`, statuses without a withdrawal, inserts, erasure deletes and confirmed_subject unchanged. Trigger function body only, same owner, security invoker, search_path and grants, triggers unchanged, erasure signature unchanged, no data change, nothing sent.
+20261227220000_r1_withdrawal_is_final.sql

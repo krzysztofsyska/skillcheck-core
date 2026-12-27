@@ -137,8 +137,11 @@ test('SC-014k: wycofanie nie nadpisuje statusu końcowego, także w dwóch równ
     const first = await withdraw(staff, f, key);
     assert.deepEqual(await withdraw(staff, f, key), first);
     for (const final of ['hired', 'rejected']) {
-      await as(rival, users.owner);
-      await setStatus(rival, f, final);
+      // Od SC-014l baza odmawia tej zmiany, więc wiersz sprzed tej reguły ustawia administrator z wyłączonym strażnikiem.
+      await h.asAdmin();
+      await db.exec('alter table public.applications disable trigger competency_application_marker_guard');
+      try { await setStatus(db, f, final); }
+      finally { await db.exec('alter table public.applications enable trigger competency_application_marker_guard'); }
       const before = await trace(f);
       assert.deepEqual(await withdraw(staff, f, key), first);
       await assert.rejects(withdraw(staff, f), isFinal(final));
