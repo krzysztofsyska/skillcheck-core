@@ -4,10 +4,17 @@ import { redirect } from "next/navigation";
 import { accessForSave, accessReadFailed } from "../../../../../../lib/action-access";
 import { companyAccess } from "../../../../../../lib/company-access";
 import { methodProfileError, methodProfileProblems, parseMethodProfileForm } from "../../../../../../lib/method-profile";
+import { writeRejected } from "../../../../../../lib/write-result";
 import type { Json } from "../../../../../../lib/supabase/database.types";
 
 export type MethodFormState = { error?: string; saved?: boolean; revision?: number };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// SC-014y (#960): odmowa to tylko kod z bazy (klasy writeRejected albo PT4xx, czyli PT409 konflikt szkicu).
+// Każdy inny błąd, także bez kodu, to wynik nieznany: zapis mógł przejść, a odpowiedź do nas nie dotarła.
+const refused = (error: { code?: string | null } | null) => !!error && (writeRejected(error) || /^PT4\d\d$/.test(error.code ?? ""));
+const unknownDraft = "Nie wiemy, czy szkic został zapisany. Skopiuj odpowiedzi, odśwież stronę i sprawdź, zanim spróbujesz ponownie.";
+// Szkic jest już zapisany (jego numer przyszedł z bazy); tu nie wiemy tylko o zatwierdzeniu.
+const unknownApproval = "Szkic został zapisany, ale nie wiemy, czy profil został zatwierdzony. Skopiuj odpowiedzi, odśwież stronę i sprawdź, zanim spróbujesz ponownie.";
 
 // SC-METHOD / #275 — zapis szkicu profilu metody i jego zatwierdzenie.
 // Zapis idzie wyłącznie przez funkcje bazy, które same sprawdzają członkostwo
@@ -39,7 +46,7 @@ export async function saveMethodProfile(companyId: string, positionId: string, _
   const saved = await client.rpc("method_profile_save_draft", {
     target_company: companyId, target_position: positionId, draft_content: content as unknown as Json, expected_revision: expected,
   });
-  if (saved.error || typeof saved.data !== "number") return { error: methodProfileError(saved.error) };
+  if (saved.error || typeof saved.data !== "number") return { error: refused(saved.error) ? methodProfileError(saved.error) : unknownDraft };
   const path = `/dashboard/${companyId}/positions/${positionId}/metoda`;
   if (!approve) {
     revalidatePath(path);
@@ -49,7 +56,10 @@ export async function saveMethodProfile(companyId: string, positionId: string, _
     target_company: companyId, target_position: positionId, expected_revision: saved.data,
   });
   // Szkic jest już zapisany: formularz musi znać jego nowy numer, żeby kolejna próba nie skończyła się konfliktem.
-  if (approved.error || !approved.data) return { error: methodProfileError(approved.error), revision: saved.data };
+  // Brak odpowiedzi albo pusty wynik to nie odmowa; szkic już zapisany, więc jego numer wraca do formularza.
+  if (approved.error || typeof approved.data !== "string" || !approved.data) {
+    return { error: refused(approved.error) ? methodProfileError(approved.error) : unknownApproval, revision: saved.data };
+  }
   revalidatePath(path);
   redirect(`${path}?zapisano=zatwierdzono`);
 }
