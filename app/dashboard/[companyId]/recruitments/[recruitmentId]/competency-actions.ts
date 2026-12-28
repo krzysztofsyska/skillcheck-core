@@ -3,12 +3,12 @@ import {revalidatePath} from 'next/cache';
 import {loadBehaviorContext,type BehaviorRoute} from '../../../../../lib/behavior-context';
 import {accessForSave,accessReadFailed} from '../../../../../lib/action-access';
 import {exerciseUuid} from '../../../../../lib/exercise-context';
-import {competencyActionError,competencyRefused,parseCompetencyAccess} from '../../../../../lib/competency-staff';
+import {competencyActionError,competencyLinkNote,competencyRefused,parseCompetencyAccess} from '../../../../../lib/competency-staff';
 import {evaluateCompetencyTest} from '../../../../../lib/competency-test';
 import {staffWorkSample} from '../../../../../lib/competency-staff-response';
 import {competencyScreenAccess,competencyScreensMode} from '../../../../../lib/candidate-report-competency';
 // `unknown`: nie wiadomo, czy ten albo wcześniejszy zapis z formularza przeszedł; znika dopiero po potwierdzonym sukcesie.
-export type CompetencyActionState={error?:string;message?:string;link?:string;confirmed?:true;unknown?:true};
+export type CompetencyActionState={error?:string;message?:string;link?:string;linkNote?:string;confirmed?:true;unknown?:true};
 // SC-016f: Preview/dev with COMPETENCY_CANDIDATE_PREVIEW (as before) or production with live sales on.
 function mode(){return competencyScreensMode(process.env);}
 const path=(r:BehaviorRoute)=>`/dashboard/${r.companyId}/recruitments/${r.recruitmentId}/applications/${r.applicationId}/exercises`;
@@ -57,7 +57,7 @@ async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',ta
  let current:ReturnType<typeof parseCompetencyAccess>;
  try{current=parseCompetencyAccess(status.data);}catch{return notSent(state,kind,grantReadFailed);}
  if(current.cancelled)return {error:'Dostęp do tego zgłoszenia został wycofany.'};
- let result;
+ let result,linkNote='';
  if(kind==='issue'){
   if(!current.shortlisted)return {error:'Wydanie dostępu wymaga aktywnego wpisu na shortliście.'};
   if(current.access.some(g=>g.definitionId===target)){
@@ -69,6 +69,7 @@ async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',ta
   const hours=Number(form.get('hours'));if(!Number.isInteger(hours)||hours<1||hours>168)return {error:'Termin rozpoczęcia: od 1 do 168 godzin.'};
   // The client cannot choose a company, actor, token or arbitrary target time.
   const startBy=new Date(Date.now()+hours*3600000).toISOString();
+  linkNote=competencyLinkNote({startBy,deadlineAt:null});
   result=await client.rpc('create_competency_test_grant',{target_application:route.applicationId,target_definition:target,start_by:startBy,request_key:requestKey});
  }else{
   const grant=current.access.find(g=>g.grantId===target);
@@ -77,6 +78,7 @@ async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',ta
    // SQL checks expected_revision after its idempotency receipt. A retry of an
    // uncertain successful request must retain its original revision and key.
    if(!current.shortlisted||!Number.isSafeInteger(revision)||revision<1)return {error:'Odśwież aktualny dostęp i shortlistę.'};
+   linkNote=competencyLinkNote(grant);
    result=await client.rpc('rotate_competency_test_grant',{target,expected_revision:revision,request_key:requestKey});
   }else result=await client.rpc('revoke_competency_test_grant',{target,request_key:requestKey});
  }
@@ -86,7 +88,7 @@ async function grantAction(route:BehaviorRoute,kind:'issue'|'rotate'|'revoke',ta
  if(kind==='revoke')return {confirmed:true,message:'Dostęp odwołany. Poprzedni link i sesje są nieważne.'};
  if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.token!=='string'||!/^[0-9a-f]{64}$/.test(value.token))
   return {confirmed:true,message:'Operacja została wcześniej zapisana. Sekretu nie można odczytać ponownie; użyj rotacji.'};
- return {confirmed:true,link:origin.origin+'/zadanie-kompetencyjne#grant='+value.token};
+ return {confirmed:true,link:origin.origin+'/zadanie-kompetencyjne#grant='+value.token,linkNote};
 }
 export async function issueCompetencyGrant(route:BehaviorRoute,definitionId:string,state:CompetencyActionState,form:FormData){return keepUnknown(state,await grantAction(route,'issue',definitionId,0,state,form));}
 export async function rotateCompetencyGrant(route:BehaviorRoute,grantId:string,revision:number,state:CompetencyActionState,form:FormData){return keepUnknown(state,await grantAction(route,'rotate',grantId,revision,state,form));}
