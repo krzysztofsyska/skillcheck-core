@@ -986,7 +986,7 @@ test('manual preselection group changes require a valid RPC timestamp before suc
     assert.equal(groupMoveConfirmed(value), false, 'invalid/missing acknowledgements cannot pass');
   }
   const action = actionSources();
-  assert.match(action, /if \(!groupMoveConfirmed\(result\.data\)\) return \{ error:/,
+  assert.match(action, /if \(!groupMoveConfirmed\(result\.data\)\) return unknownResult;/,
     'the server action must check the actual RPC return before claiming success');
 });
 
