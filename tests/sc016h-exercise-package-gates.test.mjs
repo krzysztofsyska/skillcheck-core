@@ -50,7 +50,7 @@ test('SC-016h: the actions still authorize by role and tenant (not by package)',
   assert.match(def, /rpc\('save_exercise_definition'/);
   const obs = src(R + 'exercise-observation-actions.ts');
   assert.match(obs, /loadBehaviorContext\(route\)/);
-  assert.match(obs, /if\(!canEdit\) return \{error:'Masz dostęp tylko do odczytu\.'\}/);
+  assert.match(obs, /if\(!canEdit\) return afterUnknown\(state,'Masz dostęp tylko do odczytu\.',observationCheck\);/);
   assert.match(obs, /\.eq\('company_id',route\.companyId\)\s*\n?\s*\.eq\('recruitment_id',route\.recruitmentId\)\.eq\('id',definitionId\)/, 'rubric read scoped to company and recruitment');
   assert.match(obs, /rpc\('save_exercise_observations'/);
   assert.match(obs, /code==='42501'\?'Nie masz uprawnień do tej oceny\.'/);
