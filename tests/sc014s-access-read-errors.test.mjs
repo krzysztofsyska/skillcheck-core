@@ -17,6 +17,7 @@ import * as editor from '../lib/exercise-editor.ts';
 import * as aiReview from '../lib/exercise-ai-review.ts';
 import * as observation from '../lib/exercise-observation.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const id = n => `${String(n).repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), definition: id('d'), attempt: id('e'),
@@ -96,6 +97,7 @@ function setup({ reads = {}, user = { id: ids.user }, grants = [] } = {}) {
       competencyScreenAccess: async () => ({ allowed: true, refusal: null }) },
     [lib + 'exercise-definition']: definitions, [lib + 'exercise-editor']: editor, [lib + 'exercise-ai-review']: aiReview,
     [lib + 'exercise-observation']: observation, [lib + 'behavior-assessment']: behavior,
+    [lib + 'write-result']: writeResult,
     [lib + 'method-binding']: { bindMethodToDefinitions: async () => {} },
   };
   const actions = file => load(`app/dashboard/[companyId]/recruitments/[recruitmentId]/${file}.ts`, mocks);
