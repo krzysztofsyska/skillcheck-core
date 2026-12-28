@@ -7,6 +7,7 @@ import { companyAccess } from '../../../../lib/company-access';
 import { checkClaim, tenantDomainsEnabled } from '../../../../lib/tenant-domains';
 import { checkDomain } from '../../../../lib/tenant-domain-verifier';
 import { systemDnsResolver, systemTlsChecker, verifierStoreFromEnv } from '../../../../lib/tenant-domain-network';
+import { writeRejected } from '../../../../lib/write-result';
 import type { DomainNotice } from './notices';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -27,14 +28,19 @@ async function ownerContext(form: FormData) {
   return { ...access, companyId, back };
 }
 
-function claimError(message: string | undefined): DomainNotice {
-  if (!message) return 'failed';
+// SC-020h (#1046): „nie udało się” wolno mówić tylko przy odmowie bazy: kody z writeRejected, PT4xx, wycofana transakcja
+// (40001, 40P01) albo brak funkcji w API (PGRST202). Przy innym błędzie zmiana może już być zapisana.
+type WriteError = { message?: string; code?: string };
+const refused = (error: WriteError) => writeRejected(error) || /^(PT4\d\d|40001|40P01|PGRST202)$/.test(error.code ?? '');
+
+function claimError(error: WriteError): DomainNotice {
+  const message = error.message ?? '';
   if (message.includes('tenant_domain_invalid')) return 'invalid';
   if (message.includes('tenant_domain_reserved')) return 'reserved';
   if (message.includes('tenant_domain_taken') || message.includes('tenant_domain_already_claimed')) return 'taken';
   if (message.includes('tenant_domain_limit')) return 'limit';
   if (message.includes('tenant_domain_subdomains_disabled')) return 'subdomains_disabled';
-  return 'failed';
+  return refused(error) ? 'failed' : 'claim_unknown';
 }
 
 export async function claimDomain(form: FormData) {
@@ -47,7 +53,7 @@ export async function claimDomain(form: FormData) {
   if (!checked.ok) back(checked.reason);
   const hostname = (checked as { hostname: string }).hostname;
   const { error } = await client.rpc('tenant_domain_claim', { target_company: companyId, target_hostname: hostname, target_kind: kind });
-  if (error) back(claimError(error.message));
+  if (error) back(claimError(error));
   back('claimed');
 }
 
@@ -83,7 +89,7 @@ async function transition(form: FormData, fn: 'tenant_domain_activate' | 'tenant
   const { client, companyId, back } = await ownerContext(form);
   const id = await domainId(form, back);
   const { error } = await client.rpc(fn, { target_company: companyId, target_domain: id });
-  if (error) back(error.message?.includes('tenant_domain_not_ready') ? 'not_ready' : 'failed');
+  if (error) back(error.message?.includes('tenant_domain_not_ready') ? 'not_ready' : refused(error) ? 'failed' : 'change_unknown');
   back(ok);
 }
 
