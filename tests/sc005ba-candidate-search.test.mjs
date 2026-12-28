@@ -41,7 +41,7 @@ const person = (n, first_name, last_name, email = null, company_id = company) =>
 });
 
 function world(rows, { cap = 1000 } = {}) {
-  const state = { rows, requests: [], fail: false, access: null };
+  const state = { rows, requests: [], fail: false, access: null, accessCalls: 0, gate: null };
   const client = createClient('http://supabase.invalid', 'test-only-public-key', {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: async (target, init) => {
@@ -49,6 +49,7 @@ function world(rows, { cap = 1000 } = {}) {
       state.requests.push({ url, method: init?.method ?? 'GET', body: init?.body ?? null });
       assert.ok(state.requests.length < 100, 'odczyt nie może się zapętlić');
       assert.equal(url.pathname, '/rest/v1/candidates');
+      if (state.gate) await state.gate;
       if (state.fail) return new Response(JSON.stringify({ code: '57014', message: 'synthetic' }), { status: 500 });
       const known = new Set(['select', 'company_id', 'id', 'order', 'limit', 'offset']);
       for (const key of q.keys()) assert.ok(known.has(key), `nieznany parametr ${key}`);
@@ -63,6 +64,7 @@ function world(rows, { cap = 1000 } = {}) {
     } },
   });
   const companyAccess = async () => {
+    state.accessCalls += 1;
     if (state.access) return state.access();
     return { client, canEdit: false, company: { owner_id: 'x' }, user: { id: 'y' } };
   };
@@ -96,7 +98,9 @@ async function open(t, state, page) {
     page: () => text(view.root),
     names: () => view.root.findAllByType('li').map(li => text(li.findByType('a'))),
     hrefs: () => view.root.findAllByType('a').map(a => a.props.href),
-    role: role => view.root.findAll(n => typeof n.type === 'string' && n.props.role === role).map(text),
+    role: role => view.root.findAll(n => typeof n.type === 'string' && n.props.role === role).map(text).filter(t => t !== ''),
+    statusCount: () => view.root.findAll(n => typeof n.type === 'string' && n.props.role === 'status').length,
+    buttonState: label => { const b = button(label); return b && { disabled: b.props.disabled, ariaDisabled: b.props['aria-disabled'] }; },
     input: () => view.root.findByType('input'),
     type: value => act(async () => view.root.findByType('input').props.onChange({ target: { value } })),
     submit: () => act(async () => { React.startTransition(() => view.root.findByType('form').props.action(new FormData())); }),
@@ -175,6 +179,42 @@ test('wygasła sesja i brak dostępu do firmy idą dalej jako wyjątki Next.js',
   }
 });
 
+test('za długi tekst albo tekst niebędący napisem jest odrzucany przed jakimkolwiek odczytem', async () => {
+  const state = world(people);
+  const refusals = ['a'.repeat(255), 'ż'.repeat(255), 'x'.repeat(900_000), 12, null, undefined, ['Jan'], { length: 1 }];
+  for (const text of refusals) {
+    const result = await state.search(company, text, 1);
+    assert.deepEqual(Object.keys(result), ['refused']);
+    assert.ok(result.refused.length > 0);
+    assert.doesNotMatch(result.refused, /Nikt|W tej firmie|chwilowego/);
+  }
+  assert.equal(state.accessCalls, 0);
+  assert.equal(state.requests.length, 0);
+});
+
+test('254 znaki przechodzą do zwykłego wyszukiwania, także z polskimi literami', async () => {
+  const state = world(people);
+  for (const text of ['a'.repeat(254), 'ż'.repeat(254)]) {
+    const result = await state.search(company, text, 1);
+    assert.equal(result.refused, undefined);
+    assert.equal(result.count, 0);
+    assert.equal(result.total, 5);
+  }
+  assert.equal(state.accessCalls, 2);
+});
+
+test('tekst wyszukiwania dzieli się na słowa raz, a nie przy każdym kandydacie', async () => {
+  const rows = Array.from({ length: 300 }, (_, n) => person(n, 'Osoba', `Nr${n}`));
+  const target = 'zapytanie testowe dwa';
+  const original = String.prototype.split;
+  let splits = 0;
+  String.prototype.split = function (...args) { if (this.valueOf() === target) splits += 1; return original.apply(this, args); };
+  let result;
+  try { result = await world(rows).search(company, 'Zapytanie Testowe Dwa', 1); } finally { String.prototype.split = original; }
+  assert.equal(splits, 1);
+  assert.equal(result.count, 0);
+});
+
 // ---- strona
 const crowd = [...Array.from({ length: 60 }, (_, n) => person(n, 'Anna', `Testowa${n}`)), ...Array.from({ length: 10 }, (_, n) => person(100 + n, 'Piotr', `Inny${n}`))];
 
@@ -245,4 +285,47 @@ test('puste wyszukiwanie pokazuje zwykłą listę i nic nie czyta', async t => {
   await view.submit();
   assert.equal(state.requests.length, before);
   assert.match(view.page(), /Liczba kandydatów: 70/);
+});
+
+test('za długi tekst w formularzu: odmowa w osobnym komunikacie, bez odczytu i bez wyniku', async t => {
+  const state = world(crowd), view = await open(t, state);
+  const before = state.requests.length;
+  await view.type('a'.repeat(255));
+  await view.submit();
+  assert.equal(state.requests.length, before);
+  assert.deepEqual([view.role('status'), view.role('alert')], [[], ['Wyszukiwany tekst może mieć najwyżej 254 znaków. Wpisz krótszy fragment.']]);
+  assert.match(view.page(), /Liczba kandydatów: 70/);
+});
+
+test('pasek wyników jest na stronie od początku, więc pierwszy wynik zostanie ogłoszony', async t => {
+  const view = await open(t, world(crowd));
+  assert.equal(view.statusCount(), 1);
+  assert.deepEqual(view.role('status'), []);
+  await view.type('anna');
+  await view.submit();
+  assert.equal(view.statusCount(), 1);
+  assert.deepEqual(view.role('status'), [FOUND('anna', 60)]);
+  await view.click('Pokaż wszystkich');
+  assert.equal(view.statusCount(), 1);
+  assert.deepEqual(view.role('status'), []);
+});
+
+test('przyciski stron w trakcie wczytywania zostają na ekranie (aria-disabled), a kliknięcie nic nie robi', async t => {
+  const state = world(crowd), view = await open(t, state);
+  await view.type('anna');
+  await view.submit();
+  assert.deepEqual(view.buttonState('Następna'), { disabled: undefined, ariaDisabled: undefined });
+  let release;
+  state.gate = new Promise(resolve => { release = resolve; });
+  const before = state.requests.length;
+  await view.click('Następna');
+  assert.equal(state.requests.length, before + 1, 'pierwszy klik zaczyna odczyt');
+  assert.deepEqual(view.buttonState('Następna'), { disabled: undefined, ariaDisabled: true });
+  await view.click('Następna');
+  assert.equal(state.requests.length, before + 1, 'kolejny klik w trakcie wczytywania nic nie robi');
+  state.gate = null;
+  release();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  assert.equal(view.names()[0], 'Anna Testowa34');
+  assert.deepEqual(view.buttonState('Poprzednia'), { disabled: undefined, ariaDisabled: undefined });
 });
