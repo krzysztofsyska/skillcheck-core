@@ -10,6 +10,7 @@ import ts from 'typescript';
 import * as acPairs from '../lib/assessment-center-pair.ts';
 import * as acSession from '../lib/assessment-center-session.ts';
 import * as paidScreens from '../lib/paid-package-screens.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const FILE = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/paired-assessor-actions.ts';
 const UP = '../../../../../lib/';
@@ -54,6 +55,7 @@ const { submitAssessmentCenterSheet } = load(FILE, {
   [UP + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },
   [UP + 'assessment-center-package']: { AC_PACKAGE_MISSING_TEXT: 'Brak pakietu testowy', loadAcPackageState: async () => 'active' },
   [UP + 'paid-package-screens']: paidScreens,
+  [UP + 'write-result']: writeResult,
 });
 
 async function submit({ version = VERSION, pair = PAIR, saved = { data: null, error: null } } = {}) {
@@ -107,7 +109,7 @@ test('udane odczyty: jeden zapis z identyfikatorem pary i sprawdzonym arkuszem',
 
 for (const [name, error, sentence] of [
   ['PT409', { code: 'PT409', message: RAW }, LOCKED],
-  ['inny błąd', { code: 'XX000', message: RAW }, UNCONFIRMED],
+  ['inna odmowa', { code: '42501', message: RAW }, UNCONFIRMED],
   ['poza shortlistą', { code: 'P0001', message: 'Finalist must be shortlisted' }, acSession.AC_NOT_SHORTLISTED_TEXT],
 ]) {
   test(`odpowiedź zapisu bez zmian: ${name}`, async () => {
