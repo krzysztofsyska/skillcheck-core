@@ -85,8 +85,12 @@ agencja przedszkole zlobek szkola liceum technikum gimnazjum uniwersytet akademi
 centrum instytut fundacja stowarzyszenie firma spolka osrodek muzeum teatr biblioteka parafia ulica aleja aleje osiedle rondo
 programowanie jezyk jezyki szkolenie certyfikat projekt obsluga znajomosc analiza pakiet systemy bazy srodowisko framework
 microsoft google excel office windows linux python adobe photoshop power university school college hospital restaurant shop
-company institute foundation programming language course`.split(/\s+/));
-const TOWNS = new Set(`zielona gora|jelenia gora|nowy sacz|nowy targ|nowa sol|nowa ruda|nowy dwor|ruda slaska|stalowa wola|biala podlaska|tarnowskie gory
+company institute foundation programming language course
+grafika opieka szef szefowa mistrz brygadzista ochrona pomoc transport produkcja administracja ksiegowosc finanse prawo kosmetyczka fryzjerka sprzataczka krawcowa`.split(/\s+/));
+/** Words of company names after a first name ("Maria Cosmetics"), folded. */
+const FIRM_WORDS = new Set(`cosmetics fashion beauty travel consulting solutions logistics services group company academy trade store shop
+ltd gmbh inc llc sp`.split(/\s+/));
+const TOWNS = new Set(`zielona gora|jelenia gora|nowy sacz|nowy targ|nowa sol|nowa ruda|nowa huta|nowy dwor|ruda slaska|stalowa wola|biala podlaska|tarnowskie gory
 |dabrowa gornicza|gorzow wielkopolski|ostrow wielkopolski|ostrow mazowiecka|piotrkow trybunalski|tomaszow mazowiecki|minsk mazowiecki|grodzisk mazowiecki
 |starogard gdanski|pruszcz gdanski|stargard szczecinski|ostrowiec swietokrzyski|siemianowice slaskie|piekary slaskie|wodzislaw slaski|bielsko biala
 |skarzysko kamienna|kedzierzyn kozle|bielsk podlaski|sokolow podlaski|radzyn podlaski|aleksandrow lodzki|konstantynow lodzki|krosno odrzanskie`.replace(/\n/g, '').split('|'));
@@ -104,13 +108,15 @@ const LOWER_QUALIFIER = new RegExp(String.raw`^[\p{Ll}\s/().’'-]+$`, 'u');
 const ANY_CAPITAL = new RegExp(String.raw`\p{Lu}`, 'u');
 const CELL = new RegExp(String.raw`[\p{L}\p{M} ’'\-–—]+`, 'gu');
 const AFTER_ABBREVIATION = new RegExp(String.raw`(?<![\p{L}\p{N}])(?!(?:ul|al|os|pl|im|św|woj|pow|gm|ds)\.)\p{L}{1,12}\. ?(\p{Lu}[\p{L}-]+) (\p{Lu}[\p{L}-]+)$`, 'u');
+const NOT_WORD = new RegExp("[^\\p{L}\\p{M}’'-]+", 'u');
 const ANY_LETTER = new RegExp('\\p{L}', 'u');
 const COMMA_NAME = new RegExp(`^(${WORD}) ?, ?(${WORD})$`, 'u');
+const isParticle = (word: string) => PARTICLES.has(word.toLowerCase());
 const capital = (word: string) => CAPITAL.test(word);
 const isFirstName = (word: string) => fold(word).split('-').some(part => FIRST_NAMES.has(part));
 /** "Jana", "Stanisława", "Aleksandra": also the genitive of a man's name, as in names of streets and schools. */
 const isGenitive = (word: string) => { const w = fold(word); return w === 'aleksandra' || w === 'pawla' || (w.endsWith('a') && FIRST_NAMES.has(w.slice(0, -1))); };
-const titleCase = (word: string) => PARTICLES.has(word) ? word
+const titleCase = (word: string) => isParticle(word) ? word.toLowerCase()
   : word.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join('-');
 const clean = (value: string) => value.replace(/^[\s:.…=*>\-–—|•·_/()[\]]+/, '').replace(/\s+/g, ' ').trim();
 
@@ -162,7 +168,7 @@ export function splitHeader(text: string) {
 }
 
 /** A line that names a town, an institution or a skill, not a person. */
-export const isThing = (line: string) => { const f = fold(line).replace(/-/g, ' '); return THING_WORDS.has(f.split(' ')[0]) || TOWNS.has(f); };
+export const isThing = (line: string) => { const f = fold(line).replace(/-/g, ' '); return THING_WORDS.has(f.split(' ')[0]) || TOWNS.has(f) || f.split(' ').some(word => FIRM_WORDS.has(word)); };
 
 function words(value: string) {
   const found = nameValue(value).match(LEADING_WORDS)?.[0].split(' ') ?? [];
@@ -173,7 +179,9 @@ const person = (found: string[], reversed = false): PersonName | null => {
   if (found.length < 2) return null;
   // "Testowa Anna": the only known first name comes after the surname.
   const surnameFirst = reversed ? !(isFirstName(found[0]) && !isFirstName(found[found.length - 1])) : !isFirstName(found[0]) && isFirstName(found[found.length - 1]);
-  const ordered = (surnameFirst ? [...found.slice(1), found[0]] : found).map(titleCase);
+  // "van der Testowa Anna": the particles belong to the surname.
+  const surname = surnameFirst ? found.findIndex(word => !isParticle(word)) + 1 : 0;
+  const ordered = [...found.slice(surname), ...found.slice(0, surname)].map(titleCase);
   return { first: ordered[0], last: ordered.slice(1).join(' ') };
 };
 
@@ -330,10 +338,10 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
 
 /** Names with a known first name, also in small letters or next to other data on the same line. After the first one the
  * search ends at the next section heading, so ordinary words further down stay in the CV.
- * `inline`: other text stands before the name ("Opiekun: Anna Testowa"), so a name on its own line comes first.
- * `address`: "Stanisława Staszica 12" is more likely a street; removed, but never the candidate. */
+ * `inline`: other text stands before the name ("Handlowiec | Anna Testowa"); `role`: a description ("Opiekun: Anna Testowa").
+ * `address`: "Stanisława Staszica 12" is more likely a street and "Maria Cosmetics" a company; removed, but never the candidate. */
 export function headerNames(text: string, isPlainWord: (word: string) => boolean) {
-  const names: PersonName[] = [], inline: PersonName[] = [], address: PersonName[] = [], parts: string[] = [];
+  const names: PersonName[] = [], inline: PersonName[] = [], role: PersonName[] = [], address: PersonName[] = [], parts: string[] = [];
   const lines = text.split('\n').filter(value => value.trim()).slice(0, 15).map(line => withoutDegrees(withoutPatrons(line.slice(0, 2000))));
   const single = (line = '') => { const word = clean(line).replace(/[\s,.-]+$/, ''); return ONLY_WORDS.test(word) && !word.includes(' ') ? word : ''; };
   const surname = (line?: string) => { const word = single(line); return word && capital(word) && !isPlainWord(word) && !isHeading(word) && !LABEL_WORD.test(word) && !isThing(word) ? word : ''; };
@@ -359,21 +367,55 @@ export function headerNames(text: string, isPlainWord: (word: string) => boolean
         list = withoutTitle(list, isPlainWord);
         if (list.length < 2 || list.length > (list.some(word => PARTICLES.has(word)) ? 6 : 4) || !list.some(isFirstName)) continue;
         if (list.some(word => STOP.has(word.toLowerCase())) || list.filter(isPlainWord).length >= 2) continue;
-        if (isGenitive(list[at > 0 && at < list.length ? at : 0]) && /ego$/i.test(list[list.length - 1]) || isGenitive(list[0]) && /^\d{1,4} ?[a-z]?(?:\/\d{1,4})?(?:\s*,|\s+m\.|\s*$|\s+\d{2}-\d{3})/i.test(after)) address.push(person(list)!);
+        if (list.some(word => FIRM_WORDS.has(fold(word)))) address.push(person(list)!);
+        else if (isGenitive(list[at > 0 && at < list.length ? at : 0]) && /ego$/i.test(list[list.length - 1]) || isGenitive(list[0]) && /^\d{1,4} ?[a-z]?(?:\/\d{1,4})?(?:\s*,|\s+m\.|\s*$|\s+\d{2}-\d{3})/i.test(after)) address.push(person(list)!);
         else {
           names.push(person(list)!);
-          if (ANY_LETTER.test(before) && !isHeading(before)) inline.push(names[names.length - 1]);
+          if (ANY_LETTER.test(before) && !isHeading(before)) {
+            inline.push(names[names.length - 1]);
+            if (/:\s*$/.test(line.slice(0, match.index)) || OTHER_WORD.test(before)) role.push(names[names.length - 1]);
+          }
           parts.push(...spacedSurname(line, isPlainWord));
           if (/-\s*$/.test(line) && surname(lines[index + 1])) parts.push(surname(lines[index + 1]));
         }
       }
     }
   }
-  return { names, inline, address, parts };
+  return { names, inline, role, address, parts };
 }
 
 /** "Xymena van der Qwerty" -> "Xymena Qwerty", for a check that expects capitalised words only. */
-export const withoutParticles = (line: string) => line.split(' ').filter((word, index) => !index || !PARTICLES.has(word)).join(' ');
+export const withoutParticles = (line: string) => line.split(' ').filter((word, index, all) => !index || index === all.length - 1 || !isParticle(word)).join(' ');
+/** The name with the particles it has in the CV: "Xymena Qwerty" -> "Xymena van der Qwerty". */
+export function withParticles(name: PersonName, lines: string[]): PersonName {
+  const wanted = fold(`${name.first} ${name.last}`).split(' ');
+  for (const line of lines) {
+    const list = line.slice(0, 2000).split(NOT_WORD).filter(Boolean);
+    if (!list.some(isParticle)) continue;
+    const start = list.findIndex(word => fold(word) === wanted[0]);
+    if (start < 0) continue;
+    let end = start, matched = 0;
+    for (; end < list.length && matched < wanted.length; end++) {
+      if (fold(list[end]) === wanted[matched]) matched++;
+      else if (!isParticle(list[end])) break;
+    }
+    if (matched === wanted.length && end - start > matched) return { first: name.first, last: list.slice(start + 1, end).map(titleCase).join(' ') };
+  }
+  return name;
+}
+/** What to look for in the text: the particles only together with the surname, so "de" or "la" elsewhere stays. */
+export const partsOf = (name: PersonName) => {
+  const list = name.last.split(' ');
+  return [name.first, ...(list.some(isParticle) ? [name.last] : []), ...list.filter(word => !isParticle(word))];
+};
+/** The first line that holds the name; the whole length when it is not there. */
+export const lineOf = (name: PersonName, lines: string[]) => {
+  const [first, ...rest] = fold(`${name.first} ${name.last}`).split(' ');
+  const folded = lines.map(fold);
+  const whole = folded.findIndex(line => line.includes(first) && rest.every(word => line.includes(word)));
+  const index = whole < 0 ? folded.findIndex(line => line.includes(first)) : whole;
+  return index < 0 ? lines.length : index;
+};
 export const hasKnownFirstName = (name: PersonName) => [name.first, ...name.last.split(' ')].some(isFirstName);
 export const startsWithFirstName = (name: PersonName) => isFirstName(name.first);
 

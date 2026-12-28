@@ -158,6 +158,48 @@ test('CV w dwóch kolumnach: nazwisko pod sekcjami z boku jest rozpoznane', () =
   assert.match(saved.redacted_text, /Microsoft Excel/);
 });
 
+// Dwie linie nagłówka mogą być nazwiskiem: zły kandydat nie może zostać zapisany po cichu.
+for (const [text, expected] of [
+  ['Xymena Qwerty\nMaria Cosmetics\nExcel', 'Xymena Qwerty'],
+  ['Xymena Qwerty\nMaria Testowa\nExcel', null],
+  ['Xymena Kucharz\nMaria Testowa\nExcel', null],
+  ['Truck Driver\nXymena Qwerty\nExcel', null],
+  ['Truck Driver\nXymena Qwerty\nxymena.qwerty@example.com', 'Xymena Qwerty'],
+  ['Maria Cosmetics\nXymena Qwerty\nExcel', 'Xymena Qwerty'],
+  ['Xymena Qwerty\nStanisława Staszica 12/4, Warszawa\n600 700 800', 'Xymena Qwerty'],
+  ['Opiekun: Anna Wzorcowa\nXymena Qwerty\nExcel', 'Xymena Qwerty'],
+  ['Xymena Qwerty\nKierownik Sklepu\nMicrosoft Excel', 'Xymena Qwerty'],
+  ['Obróbka Skrawaniem\nJan Przykładowy\n600 700 800', null],
+  ['Obróbka Skrawaniem\nHandlowiec | Jan Przykładowy', null],
+  ['Xymena Qwerty\nMaria Testowa\nxymena.qwerty@example.com', 'Xymena Qwerty'],
+  ['Obróbka Skrawaniem\nJan Przykładowy\njan.przykladowy@example.com', 'Jan Przykładowy'],
+  ['Kierownik Sprzedaży\nMaria Testowa', 'Maria Testowa'],
+  ['Kierownik Sklepu\nMaria Testowa', 'Maria Testowa'],
+  ['Specjalista ds. Kadr\nAnna Testowa', 'Anna Testowa'],
+  ['Grafika Komputerowa\nAnna Testowa', 'Anna Testowa'],
+  ['Zielona Góra\nAnna Testowa', 'Anna Testowa'],
+  ['Jan Przykładowy | Handlowiec\nZielona Firma', 'Jan Przykładowy'],
+]) {
+  test(`dwie możliwe osoby w nagłówku: ${JSON.stringify(text)}`, () => {
+    if (!expected) { assert.throws(() => extract(text), held); return; }
+    const saved = extract(text);
+    assert.equal(identity(saved), expected);
+    for (const word of expected.split(' ')) assert.ok(!saved.redacted_text.includes(word));
+  });
+}
+
+for (const [header, expected] of [
+  ['Xymena van der Qwerty', 'Xymena van der Qwerty'], ['XYMENA VON QWERTY', 'Xymena von Qwerty'], ['mgr Xymena de Qwerty', 'Xymena de Qwerty'],
+  ['Anna van der Testowa', 'Anna van der Testowa'], ['van der Testowa Anna', 'Anna van der Testowa'], ['Imię i nazwisko: Xymena van der Qwerty', 'Xymena van der Qwerty'],
+]) {
+  test(`cząstka nazwiska znika razem z nazwiskiem: ${header}`, () => {
+    const saved = extract(`${header}\nDoświadczenie de facto w La Playa`);
+    assert.equal(identity(saved), expected);
+    assert.doesNotMatch(saved.redacted_text.split('\n')[0], /\b(?:van|der|von|de|Xymena|Qwerty|Anna|Testowa)\b/i);
+    assert.match(saved.redacted_text, /Doświadczenie de facto w La Playa/);
+  });
+}
+
 // 2. Nazwisko kandydata nie zostaje w tekście dla AI.
 for (const [header, expected] of [
   ['mgr inż. Jan Przykładowy', 'Jan Przykładowy'],

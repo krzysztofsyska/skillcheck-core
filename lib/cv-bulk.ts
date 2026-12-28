@@ -1,6 +1,6 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, LABEL_WORD, labelledNames, mayHoldName, restOfSurname, sameName, splitHeader, startsWithFirstName,
-  withoutDegrees, withoutParticles, type PersonName } from './cv-names.ts';
+import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, LABEL_WORD, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+  withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -260,7 +260,7 @@ export type BulkExtraction = {
  * block unattended bulk intake before any text is sent to an AI provider.
  */
 function unredactedCandidateName(redacted: string, candidate: { first: string; last: string }) {
-  const fragments = [candidate.first, candidate.last, ...candidate.last.split(/[\s\-’']+/).filter(part => part.length >= 3)];
+  const fragments = [...partsOf(candidate), candidate.last, ...partsOf(candidate).slice(1).flatMap(part => part.includes(' ') ? [] : part.split(/[\-’']+/)).filter(part => part.length >= 3)];
   return fragments.some(fragment => {
     const escaped = fragment.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
     return new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'iu').test(redacted);
@@ -295,8 +295,9 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
     const title = list.findIndex(isPlainWord);
     return title < 0 ? list.join(' ') : title < 2 ? '' : list.slice(0, title).join(' ');
   };
-  const plainIn = (part: string) => {
-    const lines = part.split('\n').map(line => withoutParticles(withoutDegrees(line)));
+  const plainIn = (part: string, skipped: PersonName[] = known.role) => {
+    // "Opiekun: Anna Testowa" is not a line with the candidate's name.
+    const lines = part.split('\n').filter(line => !skipped.some(n => lineOf(n, [line]) === 0 && wordsOf(n).every(word => line.toLowerCase().includes(word.toLowerCase())))).map(line => withoutParticles(withoutDegrees(line)));
     const header = detectName(lines.join('\n'), isThing)
       // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line.
       ?? detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), isThing);
@@ -306,9 +307,13 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
     if (names.length && (isHeadline(wordsOf(header)) || wordsOf(header).some(word => LABEL_WORD.test(word)))) return null;
     // "Programista Jan Przykładowy" repeats a known name with a job title.
     if (names.some(n => wordsOf(header).every(word => wordsOf(n).includes(word) || isPlainWord(word)) && wordsOf(n).every(word => wordsOf(header).includes(word)))) return null;
-    return header;
+    return withParticles(header, part.split('\n').map(withoutDegrees));
   };
-  const plain = plainIn(head);
+  const firstLine = plainIn(head);
+  // Another line of the header with the shape of a name; job titles, streets and institutions do not count.
+  const other = firstLine && !isHeadline(wordsOf(firstLine)) && !isPlainWord(firstLine.first) ? plainIn(head, [...known.role, ...known.address, firstLine]) : null;
+  const second = other && !wordsOf(other).some(word => isPlainWord(word) || wordsOf(firstLine!).includes(word)) ? other : null;
+  const plain = firstLine && second && inEmail(second) && !inEmail(firstLine) ? second : firstLine;
   const headline = !!plain && isHeadline(wordsOf(plain));
   // With a sure name in the header, words of the later sections stay in the CV.
   const inHead = known.names.length > 0 || labelled.own.length > 0;
@@ -329,6 +334,13 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   // "Opiekun: Anna Testowa" gives way to the candidate's own line or label.
   const ownLine = known.names.find(n => !known.inline.includes(n)) ?? null;
   const inlineOnly = (plain && !headline) || hasUnexplainedLine(head, isPlainWord) ? null : known.names[0];
+  // "Xymena Qwerty" above "Maria Testowa": the first line has the shape of a name too, but so has "Obróbka Skrawaniem".
+  // Neither an e-mail address nor a label decides, so a person has to: a wrong candidate must not be saved.
+  const rival = known.names.find(n => !known.role.includes(n));
+  if (!confirmed && !labelled.own.length && plain && !headline && rival && !sameName(plain, rival) && !isPlainWord(plain.first)
+    && lineOf(plain, head.split('\n')) < lineOf(rival, head.split('\n'))) throw new BulkIntakeError('bad_format');
+  // The same with two lines nobody recognised.
+  if (!confirmed && !labelled.own.length && !rival && second) throw new BulkIntakeError('bad_format');
   const strong = confirmed ?? repeated ?? ownLine ?? labelled.own[0] ?? inlineOnly ?? null;
   // A name on its own line below the sections (two-column CVs) counts when the header holds nothing that could be one.
   const column = next?.names.find(n => startsWithFirstName(n) && (!next.inline.includes(n) || labelled.uncertain.some(other => sameName(n, other)))) ?? null;
@@ -338,7 +350,7 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const first = name?.first ?? 'Kandydat';
   const last = name?.last ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
-  const names = Array.from(new Set([...candidates.flatMap(wordsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])]));
+  const names = Array.from(new Set([...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
   // A labelled value we read only in part would leave the rest of the name in the text.
   if (labelled.partial || names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
