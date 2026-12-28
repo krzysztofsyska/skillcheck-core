@@ -24,8 +24,16 @@ export const B3_REDIS_LIMIT_SCRIPT = [
   "return 1"
 ].join("\n");
 
+/** Anonymous HMAC of the caller for the hour of one minute window; never the IP itself. */
+export type RateLimitSource = (windowId: number) => string;
 export interface SharedRateLimiter {
-  consume(sourceHmac: string, windowId: number): Promise<boolean>;
+  /**
+   * false always means an exhausted limit; an unavailable limiter throws.
+   * windowId is the caller's clock. A limiter with its own clock ignores it and
+   * derives the source from its own window, so one window never holds two
+   * identities of the same source (the HMAC key changes every hour).
+   */
+  consume(sourceFor: RateLimitSource, windowId: number): Promise<boolean>;
 }
 
 export function createRedisRestLimiter(
@@ -41,7 +49,8 @@ export function createRedisRestLimiter(
       !Number.isSafeInteger(limits.source) || limits.source < 1 ||
       limits.source > limits.global) throw new Error('Invalid shared limiter configuration');
   return {
-    async consume(sourceHmac, windowId) {
+    async consume(sourceFor, windowId) {
+      const sourceHmac = sourceFor(windowId);
       if (!/^[a-f0-9]{64}$/.test(sourceHmac) ||
           !Number.isSafeInteger(windowId) || windowId < 0) throw new Error('Invalid rate limit context');
       const key = 'sc014:b3:' + String(windowId);
