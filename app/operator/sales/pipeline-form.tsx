@@ -1,11 +1,19 @@
 'use client';
 import { useActionState, useState } from 'react';
-import { savePipeline } from './actions';
+import { unstable_rethrow } from 'next/navigation';
+import { savePipeline, type PipelineState } from './actions';
 import { salesStages } from '../../../lib/sales-pipeline';
 import type { SalesPipelineRow } from '../../../lib/supabase/database.types';
 import styles from './sales.module.css';
+// Ten sam tekst co w actions.ts (zgodność pilnuje test SC-019p).
+const unknownSave = 'Nie wiemy, czy zmiany zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, otwórz to zgłoszenie w nowej karcie i sprawdź, czy najnowszy wpis w sekcji „Historia zmian” ma Twoje ustalenia.';
+// Bez odpowiedzi serwera wynik też jest nieznany, a wyjątek zastąpiłby formularz ekranem błędu (SC-019p, #1047).
+async function save(previous: PipelineState, form: FormData): Promise<PipelineState> {
+  try { return await savePipeline(previous, form); }
+  catch (error) { unstable_rethrow(error); return { message: unknownSave, done: false, unknown: true }; }
+}
 export function PipelineForm({ lead, companies }: { lead: SalesPipelineRow; companies: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(savePipeline, { message: '', done: false });
+  const [state, action, pending] = useActionState<PipelineState, FormData>(save, { message: '', done: false });
   const [stage, setStage] = useState(lead.stage);
   const [note, setNote] = useState(lead.note);
   const [date, setDate] = useState(lead.next_contact_on || '');
