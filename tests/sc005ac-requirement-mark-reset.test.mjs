@@ -219,7 +219,7 @@ function setup({ reads = {}, user = { id: 'user' }, rpcError = null } = {}) {
         maybeSingle: async () => (reads[table] ? reads[table]() : ok(rows[table])) };
       return query;
     },
-    async rpc(name) { writes.push(name); return { data: null, error: rpcError }; },
+    async rpc(name) { writes.push(name); return { data: rpcError ? null : 'required', error: rpcError }; },
   };
   const actions = load('app/dashboard/[companyId]/actions.ts', {
     'next/cache': { revalidatePath: path => revalidated.push(path) },

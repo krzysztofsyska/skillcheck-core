@@ -10,28 +10,39 @@ import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState }
 const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
 const unknownPositionEdit = "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.";
 const unknownRecruitment = "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście.";
+// SC-005ap (#1015): profil i oznaczenie można zapisać drugi raz bez szkody. Nowa karta, bo odświeżenie tej strony
+// usuwa niezapisany tekst z jej formularzy.
+const checkProfile = "Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Profil firmy, czy zmiany są zapisane.";
+const unknownProfile: EditorState = { error: `Nie wiemy, czy profil firmy został zapisany. Dane pozostały w formularzu. ${checkProfile}`, unknown: true };
+const checkFlag = "Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, w kolumnie „Teraz” przy tym wymaganiu, czy oznaczenie jest zapisane.";
+const unknownFlag: EditorState = { error: `Nie wiemy, czy oznaczenie zostało zapisane. ${checkFlag}`, unknown: true };
+// Odmowa to też wycofana transakcja (40001, 40P01), brak funkcji w bazie (PGRST202) i zapis, który nie trafił w żaden
+// wiersz (PGRST116).
+const refused = (error: { code?: string }) => writeRejected(error) || ["40001", "40P01", "PGRST202", "PGRST116"].includes(error.code ?? "");
 
 // SC-015 / #268 — oznaczenie jednego wymagania jako konieczne albo dodatkowe.
 // Zapis idzie wyłącznie przez funkcję bazy, która sama sprawdza dostęp do firmy
 // i zgodność tekstu wymagania z aktualnym profilem stanowiska. Nie dotyka
 // public.positions, więc nie unieważnia żadnej analizy CV ani korekt rekrutera.
-export async function setRequirementFlag(companyId: string, positionId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function setRequirementFlag(companyId: string, positionId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return state.unknown ? unknownFlag : { error: accessReadFailed };
   const { client, canEdit } = access;
-  if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
+  if (!canEdit) return readOnly(state);
   const criterionId = String(form.get("criterionId") ?? "");
   const expectedText = String(form.get("expectedText") ?? "");
   const choice = String(form.get("flag") ?? "");
-  if (!/^(task|kpi|competency):[1-9][0-9]{0,2}$/.test(criterionId)) return { error: "Nie rozpoznano wymagania. Odśwież stronę." };
-  if (choice !== "unmarked" && !(requirementFlags as readonly string[]).includes(choice)) return { error: "Wybierz: konieczne, dodatkowe albo nieoznaczone." };
-  const { error } = await client.rpc("set_position_requirement_flag" as never, {
+  if (!/^(task|kpi|competency):[1-9][0-9]{0,2}$/.test(criterionId)) return afterUnknown(state, "Nie rozpoznano wymagania. Odśwież stronę.", checkFlag);
+  if (choice !== "unmarked" && !(requirementFlags as readonly string[]).includes(choice)) return afterUnknown(state, "Wybierz: konieczne, dodatkowe albo nieoznaczone.", checkFlag);
+  const { data, error } = await client.rpc("set_position_requirement_flag" as never, {
     target_company: companyId, target_position: positionId, target_criterion: criterionId,
     expected_text: expectedText, next_flag: choice === "unmarked" ? null : choice,
   } as never);
-  if (error?.code === "PT409") return { error: "Treść wymagania zmieniła się. Odśwież stronę i oznacz je ponownie." };
-  if (error?.code === "42501") return { error: "Masz dostęp tylko do odczytu." };
-  if (error) return { error: "Nie udało się zapisać oznaczenia." };
+  if (error?.code === "PT409") return afterUnknown(state, "Treść wymagania zmieniła się. Odśwież stronę i oznacz je ponownie.", checkFlag);
+  if (error?.code === "42501") return readOnly(state);
+  if (error && refused(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać oznaczenia.", checkFlag);
+  // Funkcja zawsze zwraca zapisane oznaczenie, więc odpowiedź bez niego też nie potwierdza zapisu.
+  if (error || !data) return unknownFlag;
   revalidatePath(`/dashboard/${companyId}/positions/${positionId}`);
   return { saved: true };
 }
@@ -55,17 +66,18 @@ export async function savePosition(companyId: string, positionId: string | null,
   revalidatePath("/dashboard/" + companyId);
   redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
 }
-export async function saveProfile(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function saveProfile(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return state.unknown ? unknownProfile : { error: accessReadFailed };
   const { client, canEdit } = access;
-  if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
+  if (!canEdit) return readOnly(state);
   const text = (key: string) => String(form.get(key) ?? "").trim();
   const industry = text("industry"), description = text("description"), work_environment = text("work_environment");
   const company_values = text("company_values").split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-  if (industry.length > 200 || description.length > 10000 || work_environment.length > 5000 || company_values.length > 30 || company_values.some(s=>s.length>500)) return { error: "Skróć opis lub listę wartości firmy." };
+  if (industry.length > 200 || description.length > 10000 || work_environment.length > 5000 || company_values.length > 30 || company_values.some(s=>s.length>500)) return afterUnknown(state, "Skróć opis lub listę wartości firmy.", checkProfile);
   const { data, error } = await client.from("company_profiles").update({industry,description,work_environment,company_values}).eq("company_id",companyId).select("company_id").single();
-  if (error || !data) return { error: "Nie udało się zapisać profilu." };
+  if (error && refused(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać profilu.", checkProfile);
+  if (error || !data) return unknownProfile;
   revalidatePath("/dashboard/" + companyId);
   return { saved: true };
 }
