@@ -14,7 +14,8 @@ export type RequiredBehaviorLevel = typeof requirementLevels[number];
 export function isBehaviorAreaKey(value: string): value is BehaviorAreaKey {
   return behaviorAreas.some(([key]) => key === value);
 }
-export type EditorState = { error?: string; saved?: boolean };
+// unknown (SC-005an, #986): wynik wcześniejszej próby zapisu z tego formularza nie jest znany; znika dopiero po udanym zapisie.
+export type EditorState = { error?: string; saved?: boolean; unknown?: true };
 export function parsePosition(form: FormData) {
   const text = (name: string) => String(form.get(name) ?? "").trim();
   const lines = (name: string) => text(name).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
