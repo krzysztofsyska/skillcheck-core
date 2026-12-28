@@ -150,7 +150,7 @@ AC nie ma dostępu (konto z pakietem ma).
 
 SC-016an: gdy przy zapisie w sesji Assessment Center zerwie się połączenie z bazą albo odpowiedź nie ma kodu odmowy, ekran mówi, że nie wiadomo, czy zapis się udał, i co sprawdzić, zamiast „Nie zapisano”; odmowy zachowują dotychczasowe teksty — ZROBIONE (issue #959, PR #962).
 SC-016ao: gdy po zapisie w sesji Assessment Center z nieznanym wynikiem ponowienie trafi na chwilowy błąd odczytu dostępu, pakietu albo sesji, ekran nadal mówi, że nie wiadomo, czy zapis się udał, zamiast „Nie zapisano”; pozostałe teksty bez zmian — ZROBIONE (issue #972, PR #980).
-SC-016ap: gdy zapis w sesji Assessment Center skończy się nieznanym wynikiem, formularz pamięta o tym aż do udanego zapisu: odmowa przy ponowieniu i błąd w polach mówią też, że wcześniejsza próba mogła się udać i gdzie na stronie to sprawdzić; odmowy przy pierwszej próbie bez zmian — ZROBIONE (issue #998, PR w toku, test `tests/sc016ap-session-unknown-memory.test.mjs`).
+SC-016ap: gdy zapis w sesji Assessment Center skończy się nieznanym wynikiem, formularz pamięta o tym aż do udanego zapisu: odmowa przy ponowieniu i błąd w polach mówią też, że wcześniejsza próba mogła się udać i gdzie na stronie to sprawdzić; odmowy przy pierwszej próbie bez zmian — ZROBIONE (issue #998, PR #1020, test `tests/sc016ap-session-unknown-memory.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
