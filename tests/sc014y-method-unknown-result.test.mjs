@@ -275,7 +275,6 @@ for (const [name, reply] of [['brak wiersza', { data: null, error: null }], ['22
 
 const BOTH_UNKNOWN = 'Nie wiemy, czy szkic został zapisany ani czy wcześniejsza próba zatwierdziła profil. Skopiuj odpowiedzi, odśwież stronę i sprawdź, zanim spróbujesz ponownie.';
 const RETRY_REFUSED = 'Ta ponowna próba została odrzucona i nic nie zapisała.';
-const APPROVAL_REFUSED = 'Nowy szkic został zapisany, ale ta próba zatwierdzenia została odrzucona.';
 const CONFLICT_AGAIN = 'Profil metody zmienił się po wczytaniu tego formularza: przez Twoją wcześniejszą próbę albo w innym oknie.';
 const TOO_LONG = 'x'.repeat(method.METHOD_LIMITS.profileText + 1);
 const viewer = { company_members: { data: { role: 'viewer' }, error: null } };
@@ -344,9 +343,8 @@ for (const [kind, state] of Object.entries(remembered)) {
   for (const [name, reply] of Object.entries(approvalRejections)) {
     test(`po nieznanym (${kind}): szkic zapisany, zatwierdzenie odmówione ${name}, wraca nowy numer`, async () => {
       const run = await perform('approve', { state, draft: { data: 5, error: null }, approval: reply });
-      // Szkic jest już potwierdzony, więc nieznane może być tylko wcześniejsze zatwierdzenie.
-      assert.deepEqual(run.result, kind === 'draft' ? { error: approvalRejectionTexts[name], revision: 5 }
-        : { error: `${again(approvalRejectionTexts, APPROVAL_REFUSED)[name]} ${EARLIER.approval}`, revision: 5, unknown: 'approval' });
+      // Udany zapis szkicu dowodzi, że wcześniejsza próba niczego nie zmieniła (inaczej PT409), więc pamięć znika.
+      assert.deepEqual(run.result, { error: approvalRejectionTexts[name], revision: 5 });
       assertNoRaw(run);
       assert.deepEqual(run.calls, ['method_profile_save_draft', 'method_profile_approve']);
     });

@@ -28,12 +28,11 @@ const earlier: Record<Unknown, string> = {
   both: "Wcześniejsze próby mogły zapisać szkic i zatwierdzić profil. Skopiuj odpowiedzi, odśwież stronę i sprawdź szkic oraz obowiązującą wersję.",
 };
 const conflictAgain = "Profil metody zmienił się po wczytaniu tego formularza: przez Twoją wcześniejszą próbę albo w innym oknie.";
-const approvalRefusedAgain = "Nowy szkic został zapisany, ale ta próba zatwierdzenia została odrzucona.";
 // Przy ponowieniu konflikt mogła wywołać własna próba, a ogólne „nie udało się zapisać” brzmiałoby jak pewność.
-function refusedAgain(error: Parameters<typeof methodProfileError>[0], general: string): string {
+function refusedAgain(error: Parameters<typeof methodProfileError>[0]): string {
   const text = methodProfileError(error);
   if (text === methodProfileError({ code: "PT409" })) return conflictAgain;
-  return text === methodProfileError(null) ? general : text;
+  return text === methodProfileError(null) ? retryRefused : text;
 }
 
 // SC-METHOD / #275 — zapis szkicu profilu metody i jego zatwierdzenie.
@@ -72,7 +71,7 @@ export async function saveMethodProfile(companyId: string, positionId: string, s
   const saved = await client.rpc("method_profile_save_draft", {
     target_company: companyId, target_position: positionId, draft_content: content as unknown as Json, expected_revision: expected,
   });
-  if (refused(saved.error)) return fail(methodProfileError(saved.error), refusedAgain(saved.error, retryRefused));
+  if (refused(saved.error)) return fail(methodProfileError(saved.error), refusedAgain(saved.error));
   // Szkic bez odpowiedzi nie rozstrzyga wcześniejszego zatwierdzenia: wtedy nie znamy obu wyników.
   const draftUnknown: Unknown = unknown && unknown !== "draft" ? "both" : "draft";
   if (saved.error || typeof saved.data !== "number") return { error: unknownTexts[draftUnknown], ...keep, unknown: draftUnknown };
@@ -88,9 +87,9 @@ export async function saveMethodProfile(companyId: string, positionId: string, s
   // Brak odpowiedzi albo pusty wynik to nie odmowa; szkic już zapisany, więc jego numer wraca do formularza.
   if (approved.error || typeof approved.data !== "string" || !approved.data) {
     if (!refused(approved.error)) return { error: unknownApproval, revision: saved.data, unknown: "approval" };
-    // Szkic właśnie się potwierdził; w pamięci zostaje najwyżej wcześniejsze zatwierdzenie.
-    if (!unknown || unknown === "draft") return { error: methodProfileError(approved.error), revision: saved.data };
-    return { error: `${refusedAgain(approved.error, approvalRefusedAgain)} ${earlier.approval}`, revision: saved.data, unknown: "approval" };
+    // Udany zapis szkicu rozstrzyga też wcześniejsze próby: gdyby któraś zapisała szkic albo zatwierdziła profil,
+    // numer w bazie byłby wyższy i ten zapis dostałby PT409. Dlatego pamięć o nieznanym wyniku tu się kończy.
+    return { error: methodProfileError(approved.error), revision: saved.data };
   }
   revalidatePath(path);
   redirect(`${path}?zapisano=zatwierdzono`);
