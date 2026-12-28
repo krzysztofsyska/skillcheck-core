@@ -3,6 +3,7 @@ import { useActionState, useState } from 'react';
 import { SubmitButton } from '../../../../components/submit-button';
 import { behaviorRatings } from '../../../../../lib/behavior-assessment';
 import type { BehaviorAssessmentEntry } from '../../../../../lib/supabase/database.types';
+import type { EditorState } from '../../../../../lib/write-result';
 import { saveBehaviorAssessment } from './behavior-actions';
 
 export function BehaviorForm({ companyId, recruitmentId, applicationId, areaKey, positionId, positionUpdatedAt, assessment }: {
@@ -14,7 +15,7 @@ export function BehaviorForm({ companyId, recruitmentId, applicationId, areaKey,
   // Freeze the context that the editor opened. A revalidation from another form
   // must not silently adopt a changed profile while retaining an unsaved opinion.
   const [opened, setOpened] = useState({ version: assessment?.version ?? 0, positionId, positionUpdatedAt });
-  const [state, action] = useActionState(async (previous: { error?: string; saved?: boolean }, form: FormData) => {
+  const [state, action] = useActionState(async (previous: EditorState, form: FormData) => {
     const result = await saveBehaviorAssessment(companyId, recruitmentId, applicationId, areaKey,
       opened.version, opened.positionId, opened.positionUpdatedAt, previous, form);
     if (result.saved) setOpened({ ...opened, version: opened.version + 1 });
