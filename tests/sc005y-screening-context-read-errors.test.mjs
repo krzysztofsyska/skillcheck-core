@@ -12,6 +12,7 @@ import navigation from 'next/navigation.js';
 import * as evidence from '../lib/screening-evidence.ts';
 import * as screeningUi from '../lib/screening-ui.ts';
 import * as shortlist from '../lib/screening-shortlist.ts';
+import * as writeResult from '../lib/write-result.ts';
 import * as flow from '../lib/screening-flow.ts';
 import { prepareScreening } from '../lib/screening.ts';
 
@@ -97,6 +98,7 @@ function setup({ reads = {}, access } = {}) {
     },
     [lib + 'screening-ui']: screeningUi,
     [lib + 'screening-shortlist']: shortlist,
+    [lib + 'write-result']: writeResult,
   });
   return { actions, calls, revalidated, dispatched };
 }
