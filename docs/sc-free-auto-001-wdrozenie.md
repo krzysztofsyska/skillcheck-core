@@ -134,8 +134,10 @@ odrzucana.
 5. Następnego dnia po 19:00: jeden e-mail z liczbami na adres z
    `SC19_DIGEST_RECIPIENT`.
 6. NIP, którego wykaz nie potwierdził, od razu drugi raz → komunikat „odczekaj
-   około 5 minut i spróbuj ponownie". Tak ma być: wykaz Ministerstwa Finansów ma
-   niski dzienny limit zapytań wspólny dla wszystkich firm, więc nie pytamy o tę
+   około 5 minut, podaj NIP i spróbuj ponownie". Ten sam komunikat pojawia się,
+   gdy sprawdzenie się rozpoczęło, ale jego wynik jest nieznany (np. zerwane
+   połączenie), dlatego nie mówi, że wykaz odmówił. Tak ma być: wykaz
+   Ministerstwa Finansów ma niski dzienny limit zapytań wspólny dla wszystkich firm, więc nie pytamy o tę
    samą firmę kilka razy pod rząd. Po tych kilku minutach ta sama firma może
    spróbować jeszcze raz i normalnie dostać FREE — to spowolnienie, nie blokada.
 7. To samo dotyczy zgłoszeń wysłanych **równocześnie** (np. kilka otwartych kart
