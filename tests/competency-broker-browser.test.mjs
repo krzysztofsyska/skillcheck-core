@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {randomUUID} from 'node:crypto';
 import {startCompetencyHttps} from './helpers/competency-broker-harness.mjs';
+import {GET} from '../app/zadanie-kompetencyjne/route.ts';
 
 test('B3 Chromium over real HTTPS: refresh, rotated link and second test retain safe HttpOnly session behavior',async t=>{
  const e=await startCompetencyHttps(t);
@@ -103,4 +104,109 @@ test('B3 Chromium over real HTTPS: refresh, rotated link and second test retain 
  assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
  assert.ok(requests.every(x=>[grant.token,rotated.token,secondGrant.token,'#grant='].every(secret=>!x.url.includes(secret))));
  assert.deepEqual(errors,[],'browser page errors');
+});
+
+// SC-014ah: the real candidate document with its real CSP in Chromium. Only the attempt API is replaced (synthetic data).
+async function candidatePage(t,{state='not_started'}={}){
+ for(const [key,value] of Object.entries({VERCEL_ENV:'preview',COMPETENCY_BROKER_ENABLED:'true',COMPETENCY_CANDIDATE_PREVIEW:'true'})){
+  const old=process.env[key];process.env[key]=value;
+  t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+ }
+ const browser=await chromium.launch({headless:true,executablePath:process.env.SKILLCHECK_TEST_CHROME,args:['--no-sandbox']});
+ t.after(()=>browser.close());
+ const page=await browser.newPage(),origin='https://candidate.test',url=origin+'/zadanie-kompetencyjne';
+ const server={state,draft:{text:'',version:0},fail:null,hold:null},urls=[],logs=[];
+ page.on('console',entry=>logs.push(entry.text()));page.on('pageerror',error=>logs.push(error.message));
+ page.on('request',request=>urls.push(request.url()));
+ await page.route('**/*',async route=>{
+  const request=route.request();
+  if(request.url()===url){
+   const reply=GET(new Request(url));
+   return route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body:await reply.text()});
+  }
+  if(request.url()!==origin+'/api/competency/attempt')return route.fulfill({status:404});
+  const body=request.postDataJSON(),op=body.operation;
+  if(op==='bootstrap')return route.fulfill({json:{csrf:'synthetic'}});
+  if(op==='save'||op==='submit'){
+   await server.hold;
+   if(server.fail==='network')return route.abort();
+   if(server.fail)return route.fulfill({status:server.fail});
+  }
+  if(server.state==='expired')return route.fulfill({status:404});
+  if(op==='save'){server.draft={text:body.draft,version:server.draft.version+1};return route.fulfill({json:{version:server.draft.version}});}
+  if(op==='start')server.state='in_progress';
+  if(op==='submit')server.state='submitted';
+  return route.fulfill({json:server.state==='in_progress'?{state:'in_progress',deadlineAt:new Date(Date.now()+900000).toISOString(),
+   test:{title:'Plan',instructions:'Przygotuj plan.',expectedOutput:'Plan.'},draft:server.draft}:{state:server.state,durationMinutes:15}});
+ });
+ const ready=()=>page.waitForFunction(()=>!document.getElementById('message').textContent.startsWith('Sprawdzamy'));
+ await page.goto(url);await ready();
+ return {page,server,urls,logs,url,answer:page.getByLabel('Twoja odpowiedź'),status:page.locator('#unsaved'),
+  click:name=>page.getByRole('button',{name}).click(),
+  // Tries to refresh. Answers a leave question with "stay"; returns whether there was one.
+  async asks(){
+   let stay,leave;
+   const outcome=new Promise((resolve,reject)=>{
+    stay=dialog=>{const type=dialog.type();dialog.dismiss().then(()=>{assert.equal(type,'beforeunload');resolve(true);}).catch(reject);};
+    leave=()=>resolve(false);
+   });
+   page.on('dialog',stay);page.on('load',leave);
+   try{
+    await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+    const asked=await outcome;if(!asked)await ready();
+    return asked;
+   }finally{page.off('dialog',stay);page.off('load',leave);}
+  }};
+}
+
+test('SC-014ah Chromium: leaving asks only while answer text is not saved',async t=>{
+ const c=await candidatePage(t);
+ assert.equal(await c.asks(),false,'before the start');
+ await c.click('Rozpocznij zadanie');await c.answer.click();
+ assert.equal(await c.asks(),false,'nothing typed');
+ await c.answer.click();
+ await c.answer.pressSequentially('Pierwszy plan');
+ assert.equal(await c.asks(),true,'typed');
+ assert.match(await c.status.textContent(),/^Masz niezapisane zmiany/);
+ assert.equal(await c.answer.inputValue(),'Pierwszy plan','staying keeps the text');
+ let release;c.server.hold=new Promise(resolve=>{release=resolve;});
+ await c.click('Zapisz szkic');
+ assert.equal(await c.asks(),true,'save in progress');
+ release();c.server.hold=null;
+ await c.page.getByText('Szkic zapisany.').waitFor();
+ assert.match(await c.status.textContent(),/^Brak niezapisanych zmian/);
+ assert.equal(await c.asks(),false,'saved');
+ assert.equal(await c.answer.inputValue(),'Pierwszy plan');
+ await c.answer.click();await c.answer.press('End');
+ await c.page.evaluate(()=>{window.changes=0;new MutationObserver(()=>window.changes++).observe(document.getElementById('unsaved'),{childList:true,characterData:true,subtree:true});});
+ await c.answer.pressSequentially(' i termin');
+ assert.equal(await c.page.evaluate(()=>window.changes),1,'one announcement, not one per keystroke');
+ assert.equal(await c.asks(),true,'typed again');
+ await c.click('Wyślij odpowiedź ostateczną');
+ await c.page.getByText('Odpowiedź została przyjęta.').waitFor();
+ assert.equal(await c.asks(),false,'submitted');
+ assert.equal(await c.page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+ assert.ok(c.urls.every(url=>url===c.url||url==='https://candidate.test/api/competency/attempt'),'no answer in an address');
+ assert.deepEqual(c.logs,[],'no script or CSP error and no answer in the console');
+});
+
+for(const fail of [503,409,'network'])test('SC-014ah Chromium: failed save ('+fail+') keeps the question until the candidate decides to leave',async t=>{
+ const c=await candidatePage(t);
+ await c.click('Rozpocznij zadanie');await c.answer.click();await c.answer.pressSequentially('Plan');
+ c.server.fail=fail;await c.click('Zapisz szkic');
+ await c.page.getByLabel('Twoja zachowana odpowiedź').waitFor();
+ assert.equal(await c.asks(),true);
+ assert.match(await c.status.textContent(),/^Nie mamy potwierdzenia/);
+ assert.equal(await c.page.getByLabel('Twoja zachowana odpowiedź').inputValue(),'Plan');
+ // Agreeing to leave gives the refresh the message asks for.
+ c.page.once('dialog',dialog=>dialog.accept());
+ await c.page.reload();await c.answer.waitFor();
+ assert.equal(await c.answer.inputValue(),'');
+ assert.equal(await c.asks(),false);
+});
+
+for(const state of ['submitted','expired'])test('SC-014ah Chromium: a page opened after the attempt is '+state+' never asks',async t=>{
+ const c=await candidatePage(t,{state});
+ await c.page.locator('h1').click();
+ assert.equal(await c.asks(),false);
 });
