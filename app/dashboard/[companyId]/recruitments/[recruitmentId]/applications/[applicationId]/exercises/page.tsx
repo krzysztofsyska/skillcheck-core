@@ -98,7 +98,7 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
         <h4>Braki danych</h4>{report.missing.length?<ul>{report.missing.map((name,i)=><li key={i}>{name}</li>)}</ul>:<p>Każde kryterium ma oceniony cytat.</p>}
         {report.review?<p>Wersja oceny: {report.review.version}. Pokrycie dowodami: {Math.round(report.review.coverage*100)}%.
           {report.review.score===null?' Za mało dowodów do wyniku zbiorczego.':` Wynik rubryki: ${report.review.score}/100; wymaga interpretacji człowieka.`}</p>:<p>Odpowiedź oczekuje na ocenę rekrutera.</p>}
-        <CompetencyReviewForm key={attempt+':'+(report.review?.version??0)} route={route} attemptId={attempt} version={report.review?.version??0} definition={reportDefinition}/>
+        <CompetencyReviewForm key={attempt+':'+(report.review?.version??0)} route={route} attemptId={attempt} version={report.review?.version??0} definition={reportDefinition} previous={report.review?.criterionResults}/>
       </>}
     </section>}
     {packageRefusal && <p role="status">{packageRefusal}</p>}
