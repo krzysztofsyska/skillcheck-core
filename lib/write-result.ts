@@ -25,3 +25,6 @@ export function readOnly(state: EditorState): EditorState {
 // SC-005ar (#1038): poprawki i zatwierdzenie tekstu CV. Tutaj, bo te same teksty pokazują akcje i formularz.
 export const unknownCvEdit = 'Nie wiemy, czy poprawki zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy ten dokument ma wyższy numer wersji i Twoje poprawki w tekście.';
 export const unknownCvReview = 'Nie wiemy, czy tekst został zatwierdzony. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy ten dokument ma oznaczenie „Sprawdzone przez rekrutera”.';
+
+// SC-005ay (#1081): poprawka danych kandydata. Tutaj, bo ten sam tekst pokazują akcja i formularz.
+export const unknownCandidateEdit = 'Nie wiemy, czy zmiany danych kandydata zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego kandydata, czy dane są już zmienione.';

@@ -5,7 +5,7 @@ import { applicationStatuses, withdrawalStage } from "../../../../../lib/applica
 import { isUsableRecruitmentStatus } from "../../../../../lib/screening-closed";
 import { recruitmentStatusLabel } from "../../../../../lib/recruitment-status";
 import type { Application, Position, Recruitment } from "../../../../../lib/supabase/database.types";
-import { AssignmentForm } from "../forms";
+import { AssignmentForm, CandidateDetailsForm } from "../forms";
 type Client=Awaited<ReturnType<typeof companyAccess>>["client"];
 const readError='Nie udało się wczytać rekrutacji.';
 // SC-005m (issue #788): dopisek przy nazwie rekrutacji tylko dla wstrzymanej i zamkniętej; inne statusy i brak rekrutacji: nic.
@@ -71,6 +71,7 @@ export default async function Candidate({params}: {params:Promise<{companyId:str
   const archived=usable.some(r=>positionStatus.get(r.position_id)==='archived');
   const hidden=[stopped&&'wstrzymane lub zamknięte',archived&&'na zarchiwizowane stanowiska'].filter(Boolean).join(' oraz ');
   return <main className="workspace"><section><Link href={`/dashboard/${companyId}/candidates`}>← Kandydaci</Link><h1>{candidate.first_name} {candidate.last_name}</h1><p>{candidate.email || 'Brak adresu e-mail'}</p><p>{candidate.phone || 'Brak telefonu'}</p>
+    {canEdit && <CandidateDetailsForm candidate={{id:candidate.id,company_id:companyId,first_name:candidate.first_name,last_name:candidate.last_name,email:candidate.email,phone:candidate.phone,updated_at:candidate.updated_at}}/>}
     <p><Link href={`/dashboard/${companyId}/candidates/${candidateId}/cv`}>CV i anonimizacja tekstu</Link></p>{company.owner_id===user.id && <p><Link href={`/dashboard/${companyId}/candidates/${candidateId}/retention`}>Retencja i podgląd usunięcia</Link></p>}<h2>Rekrutacje kandydata</h2>{applications.length ? <ul>{applications.map(a=><li key={a.id}><Link href={`/dashboard/${companyId}/recruitments/${a.recruitment_id}`}>{recruitmentById.get(a.recruitment_id)?.name ?? 'Rekrutacja'}</Link>{stoppedNote(recruitmentById.get(a.recruitment_id))} — {applicationStatuses[a.status]} · <Link href={`/dashboard/${companyId}/recruitments/${a.recruitment_id}/applications/${a.id}/report`}>Raport kandydata</Link>{canEdit && withdrawalStage(a.status)==='open' && <> · <Link href={`/dashboard/${companyId}/candidates/${candidateId}/withdrawal/${a.id}`}>Kandydat się wycofał</Link></>}</li>)}</ul> : <p>Kandydat nie jest jeszcze przypisany do rekrutacji.</p>}
     {canEdit && recruitments.length>0 && (positions.some(batch=>!batch) ? <p role="alert">Nie udało się wczytać stanowisk, więc nie można teraz przypisać kandydata. Odśwież stronę.</p> : offered.length ? <>{hidden && <p>Rekrutacje {hidden} nie są tu proponowane, bo nie da się w nich prowadzić zgłoszeń.</p>}<AssignmentForm companyId={companyId} candidateId={candidateId} recruitments={offered}/></> : <p>Nie ma otwartej rekrutacji, do której można przypisać kandydata, bo rekrutacje {hidden || 'wstrzymane lub zamknięte'} nie pozwalają prowadzić zgłoszeń.</p>)}
   </section></main>;

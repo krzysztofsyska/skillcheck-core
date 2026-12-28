@@ -107,7 +107,7 @@ async function renderCandidate({ canEdit = true, recruitments = [], applications
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
     '../../../../../lib/recruitment-status': recruitmentStatus,
-    '../forms': { AssignmentForm: () => null },
+    '../forms': { CandidateDetailsForm: () => null, AssignmentForm: () => null },
   });
   return toHtml(await mod.default({ params: Promise.resolve({ companyId, candidateId }) }));
 }
