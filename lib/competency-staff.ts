@@ -1,6 +1,7 @@
 import { evaluateCompetencyTest } from './competency-test.ts';
 import { staffWorkSample } from './competency-staff-response.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
+import { writeRejected } from './write-result.ts';
 import type { BehaviorRoute } from './behavior-context';
 import type { ExerciseDefinition } from './exercise-definition';
 
@@ -44,6 +45,11 @@ export function competencyReport(value:unknown,scope:BehaviorRoute,attemptId:str
  return {answer,review,confirmed:review?.criterionResults.filter(r=>r.rating!=='insufficient_data').map(r=>({...r,
   rationale:definition.criteria[r.criterionIndex][r.rating==='above'?'above':r.rating==='meets'?'meets':'below']}))??[],
   missing:review?review.criterionResults.filter(r=>r.rating==='insufficient_data').map(r=>r.competency):definition.criteria.map(r=>r.competency)};
+}
+// SC-014aa (#978): kod odmowy = baza nic nie zapisała. Funkcje i strażniki testu zgłaszają PT4xx i 42501; PGRST202 i
+// PGRST30x to odmowa przed wywołaniem funkcji. Każdy inny błąd (zerwane połączenie, 5xx, brak kodu) = nie wiadomo.
+export function competencyRefused(error:{code?:string|null}) {
+ return writeRejected(error)||/^(PT4\d\d|PGRST202|PGRST30\d)$/.test(error.code??'');
 }
 export function competencyActionError(code?:string) {
  return code==='PT402'?COMPETENCY_PACKAGE_MISSING_TEXT:
