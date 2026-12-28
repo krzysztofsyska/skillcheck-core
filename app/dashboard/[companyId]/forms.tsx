@@ -1,7 +1,9 @@
 "use client";
 import { useActionState, useState, type ChangeEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { savePosition, saveProfile, createRecruitment } from "./actions";
-import { behaviorAreas, requirementLevels, type EditorState } from "../../../lib/position-fields";
+import { behaviorAreas, requirementLevels } from "../../../lib/position-fields";
+import { unknownPositionEdit, type EditorState } from "../../../lib/write-result";
 import type { Position, CompanyProfile } from "../../../lib/supabase/database.types";
 import { SubmitButton } from "../../components/submit-button";
 function Feedback({state}: {state: EditorState}) {
@@ -17,9 +19,15 @@ function useFields() {
     },
   });
 }
-export function PositionForm({companyId, position}: {companyId:string;position?:Position}) {
+// SC-005be (#1107): pola i wersja stanowiska (updated_at) pochodzą z tego samego odczytu. Odświeżenie strony przez inny
+// formularz ani odmowa zapisu ich nie zmieniają, więc ponowienie nie nadpisze cudzej zmiany.
+export function PositionForm({companyId, position: current}: {companyId:string;position?:Position}) {
   const field = useFields();
-  const [state, action] = useActionState(savePosition.bind(null, companyId, position?.id ?? null), {});
+  const [position] = useState(current);
+  const [state, action] = useActionState(!position ? savePosition.bind(null, companyId, null) : async (previous: EditorState, form: FormData): Promise<EditorState> => {
+    try { return await savePosition(companyId, {id: position.id, updatedAt: position.updated_at}, previous, form); }
+    catch (error) { unstable_rethrow(error); return {error: unknownPositionEdit, unknown: true}; }
+  }, {});
   // SC-005z (#848): React resetuje formularz po każdej akcji, także odmownej; lista wyboru wracała wtedy
   // do pierwszej pozycji i ponowny zapis wysłałby inną wartość niż wybrana.
   return <form action={action} onReset={event => event.preventDefault()}><Feedback state={state}/>
