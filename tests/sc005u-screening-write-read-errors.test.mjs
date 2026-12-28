@@ -10,6 +10,7 @@ import ts from 'typescript';
 import * as evidence from '../lib/screening-evidence.ts';
 import * as screeningUi from '../lib/screening-ui.ts';
 import * as shortlist from '../lib/screening-shortlist.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const route = { companyId: uuid(1), recruitmentId: uuid(2), applicationId: uuid(3) };
@@ -85,6 +86,7 @@ function setup({
     [lib + 'screening-dispatch']: { dispatchScreeningWorker: async () => assert.fail('unexpected dispatch'), screeningAiUserEnabled: () => false },
     [lib + 'screening-ui']: screeningUi,
     [lib + 'screening-shortlist']: shortlist,
+    [lib + 'write-result']: writeResult,
   });
   return { actions, calls, revalidated };
 }
