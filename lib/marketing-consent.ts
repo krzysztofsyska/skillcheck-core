@@ -167,5 +167,9 @@ export const marketingConsentNotices = {
   withdrawn: 'Zgoda na kontakt handlowy została wycofana. Zapisaliśmy datę i godzinę wycofania.',
   unchanged: 'Nic nie zmieniliśmy — zgoda była już w tym stanie.',
   failed: 'Nie udało się zapisać decyzji o zgodzie. Odśwież stronę i spróbuj ponownie.',
+  // SC-019t (#1070): the result is unknown and the only button may already mean the opposite, so no "try again".
+  withdraw_unknown: 'Nie wiemy, czy wycofanie zgody zostało zapisane. Odśwież stronę i sprawdź niżej, czy zgoda jest aktywna. Jeśli nie masz aktywnej zgody, wycofanie się udało: nie klikaj „Wyrażam zgodę”, bo zgoda zostałaby udzielona ponownie. Jeśli zgoda nadal jest aktywna, wycofaj ją jeszcze raz.',
+  grant_unknown: 'Nie wiemy, czy zgoda została zapisana. Odśwież stronę i sprawdź niżej, czy zgoda jest aktywna. Jeśli jest aktywna, zapis się udał: nie klikaj „Wycofaj zgodę”, bo zgoda zostałaby wycofana. Jeśli nie masz aktywnej zgody, a chcesz jej udzielić, wyraź ją jeszcze raz.',
+  access_retry: 'Nic nie zmieniliśmy: nie udało się sprawdzić dostępu do firmy. Spróbuj ponownie.',
 } as const;
 export type MarketingConsentNotice = keyof typeof marketingConsentNotices;
