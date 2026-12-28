@@ -185,7 +185,7 @@ test('R1-SWITCH action sends exact scoped IDs to the public RPC and revalidates 
  }
 });
 test('R1-SWITCH action maps database errors to plain Polish without details and never claims success',async()=>{
- const cases=[[{code:'42501',message:'private detail'},/uprawnień/],[{code:'55000'},/zamknięta/],[{code:'XX000',message:'private detail'},/Nie udało się/]];
+ const cases=[[{code:'42501',message:'private detail'},/uprawnień/],[{code:'55000'},/zamknięta/],[{code:'P0001',message:'private detail'},/Nie udało się/],[{code:'XX000',message:'private detail'},/Nie wiemy/]];
  for(const [error,text] of cases) {const r=await autoReleaseAction({result:{data:null,error}});assert.match(r.result.error,text);
  assert.doesNotMatch(r.result.error,/private detail/);assert.equal(r.result.autoRelease,undefined);assert.equal(r.revalidated.length,0);}
  const mismatch=await autoReleaseAction({result:{data:false,error:null}},'auto');assert.ok(mismatch.result.error);

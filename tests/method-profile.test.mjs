@@ -12,6 +12,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as method from '../lib/method-profile.ts';
 import * as writeResult from '../lib/write-result.ts';
+import * as exerciseAiReview from '../lib/exercise-ai-review.ts';
 import * as binding from '../lib/method-binding.ts';
 import * as paidPackageScreens from '../lib/paid-package-screens.ts';
 
@@ -302,7 +303,7 @@ const aiMocks = client => ({
   [`${lib}action-access`]: actionAccess,
   'next/cache': { revalidatePath: () => {} },
   [`${lib}exercise-context`]: { exerciseContext: async () => ({ client, canEdit: true, editable: true, base: '/exercises' }) },
-  [`${lib}exercise-ai-review`]: { validExerciseAiApprovalContext: () => true, exerciseAiApprovalError: code => `ai:${code}` },
+  [`${lib}exercise-ai-review`]: { ...exerciseAiReview, validExerciseAiApprovalContext: () => true, exerciseAiApprovalError: code => `ai:${code}` },
   [`${lib}exercise-definition`]: { parseExerciseFormData: () => ({ kind: 'competency_test' }) },
   [`${lib}method-binding`]: binding,
 });
