@@ -115,7 +115,7 @@ async function candidatePage(t,{state='not_started'}={}){
  const browser=await chromium.launch({headless:true,executablePath:process.env.SKILLCHECK_TEST_CHROME,args:['--no-sandbox']});
  t.after(()=>browser.close());
  const page=await browser.newPage(),origin='https://candidate.test',url=origin+'/zadanie-kompetencyjne';
- const server={state,draft:{text:'',version:0},fail:null,hold:null},urls=[],logs=[];
+ const server={state,draft:{text:'',version:0},fail:null,hold:null,submits:0},urls=[],logs=[];
  page.on('console',entry=>logs.push(entry.text()));page.on('pageerror',error=>logs.push(error.message));
  page.on('request',request=>urls.push(request.url()));
  await page.route('**/*',async route=>{
@@ -127,6 +127,7 @@ async function candidatePage(t,{state='not_started'}={}){
   if(request.url()!==origin+'/api/competency/attempt')return route.fulfill({status:404});
   const body=request.postDataJSON(),op=body.operation;
   if(op==='bootstrap')return route.fulfill({json:{csrf:'synthetic'}});
+  if(op==='submit')server.submits++;
   if(op==='save'||op==='submit'){
    await server.hold;
    if(server.fail==='network')return route.abort();
@@ -209,4 +210,21 @@ for(const state of ['submitted','expired'])test('SC-014ah Chromium: a page opene
  const c=await candidatePage(t,{state});
  await c.page.locator('h1').click();
  assert.equal(await c.asks(),false);
+});
+
+for(const [name,other,text] of [
+ ['a newer draft',server=>{server.draft={text:'Nowszy plan z innej karty',version:server.draft.version+1};},'W innej karcie lub oknie zapisano'],
+ ['a submission',server=>{server.state='submitted';},'Nie wysłaliśmy tekstu z tej karty'],
+])test('SC-014ak Chromium: '+name+' from another tab stops the submission and keeps the text',async t=>{
+ const c=await candidatePage(t);
+ await c.click('Rozpocznij zadanie');await c.answer.click();await c.answer.pressSequentially('Starszy plan');
+ await c.click('Zapisz szkic');await c.page.getByText('Szkic zapisany.').waitFor();
+ other(c.server);
+ await c.click('Wyślij odpowiedź ostateczną');await c.page.getByText(text).waitFor();
+ assert.equal(c.server.submits,0);
+ assert.equal(await c.page.getByText('Odpowiedź została przyjęta.').isVisible(),false);
+ assert.equal(await c.page.getByLabel('Twoja zachowana odpowiedź').inputValue(),'Starszy plan');
+ assert.equal(await c.asks(),true,'the older text is still only here');
+ assert.ok(c.urls.every(url=>url===c.url||url==='https://candidate.test/api/competency/attempt'),'no answer in an address');
+ assert.deepEqual(c.logs,[],'no script or CSP error and no answer in the console');
 });
