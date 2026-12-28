@@ -118,7 +118,7 @@ function find(node, match) {
   if (!node?.props) return undefined;
   return match(node) ? node : find(node.props.children, match);
 }
-async function sendFrom(t, replies) {
+async function sendFrom(t, replies, opened = 1) {
   let asked = 0;
   const s = setup({ reply: (...args) => replies[Math.min(asked++, replies.length - 1)](...args) });
   const statuses = [], waits = [], pushed = [];
@@ -146,7 +146,8 @@ async function sendFrom(t, replies) {
   const tree = BulkUploader({ companyId: ids.companyId, recruitmentId: ids.recruitmentId, recruitmentName: 'Rekrutacja syntetyczna',
     available: 5, maxFiles: 10, maxFileBytes: 5_000_000, billingHref: '/billing' });
   await find(tree, node => node.type === 'button').props.onClick();
-  assert.equal(pushed.length, 1, 'the batch is closed and its page opens');
+  // SC-005ax (#1080): a batch without the file is not closed on its own.
+  assert.equal(pushed.length, opened, 'the batch is closed and its page opens only when the file arrived');
   return { statuses, waits, calls: s.calls };
 }
 
@@ -154,5 +155,5 @@ for (const [state, { reply }] of Object.entries(temporary)) test(`uploader: ${st
   assert.deepEqual(await sendFrom(t, [reply, json(200, user)]), { statuses: [503, 200], waits: [1500], calls: FULL });
 });
 test('uploader: a revoked session is not retried', async t => {
-  assert.deepEqual(await sendFrom(t, [signedOut['revoked session'].reply]), { statuses: [401], waits: [], calls: [] });
+  assert.deepEqual(await sendFrom(t, [signedOut['revoked session'].reply], 0), { statuses: [401], waits: [], calls: [] });
 });
