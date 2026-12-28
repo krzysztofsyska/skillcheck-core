@@ -1,5 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Module, createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import * as bulk from '../lib/cv-bulk.ts';
+import * as bulkClose from '../lib/cv-bulk-close.ts';
 import { bulkProgressCore, closeBulkUploadCore, createBulkBatchCore } from '../lib/cv-bulk-actions.ts';
 
 // Synthetic fixture only: a fake client records every call. This proves the action's own
@@ -35,7 +41,7 @@ function harness({ canEdit = true, aiEnabled = true, rpcErrors = {}, selectError
     async rpc(fn, args) {
       calls.rpc.push(fn);
       if (fn === 'cv_bulk_create_batch' || fn === 'cv_bulk_close_upload') calls.mutations++;
-      if (rpcErrors[fn]) return { data: null, error: { message: rpcErrors[fn] } };
+      if (rpcErrors[fn]) return { data: null, error: typeof rpcErrors[fn] === 'string' ? { message: rpcErrors[fn] } : rpcErrors[fn] };
       if (fn in rpcData) return { data: typeof rpcData[fn] === 'function' ? rpcData[fn](args) : rpcData[fn], error: null };
       if (fn === 'cv_bulk_create_batch') return { data: { batch_id: BATCH_A, reserved_slots: 1, over_limit: 0 }, error: null };
       if (fn === 'cv_bulk_batch_status') return { data: batches[args.target_batch] ? statusOf(args.target_batch) : null, error: null };
@@ -165,4 +171,126 @@ test('poll: a pump that throws does not break the status; a post-pump status of 
   let n = 0;
   const swapped = harness({ rpcData: { cv_bulk_batch_status: () => (++n === 1 ? statusOf(BATCH_A) : statusOf(BATCH_B)) } });
   assert.equal(await bulkProgressCore(swapped.deps, A, RA, BATCH_A), null);
+});
+
+// SC-005at (#1044): after an unknown result the batch may exist with package slots reserved. Only a second click in the
+// same window (same request key) resumes it, so no message may deny the batch or ask for a refresh.
+const RAW = 'synthetic raw database message';
+const UNKNOWN = 'Nie wiemy, czy paczka została utworzona. Nie odświeżaj strony i nie wybieraj plików ponownie. '
+  + 'Kliknij „Rozpocznij przetwarzanie” jeszcze raz — jeśli paczka już powstała, zostanie wznowiona ta sama.';
+const unknown = { error: UNKNOWN, unknown: true };
+const later = text => ({ error: `${text} ${UNKNOWN}`, unknown: true });
+const REFUSED = 'Nie udało się utworzyć paczki. Odśwież stronę i spróbuj ponownie.';
+const CLOSED = 'Rekrutacja jest wstrzymana lub zamknięta albo stanowisko jest w archiwum.';
+const NOT_CREATED = 'Nie utworzono paczki z powodu chwilowego błędu. Spróbuj ponownie.';
+const NOT_PREPARED = 'Nie udało się przygotować wysyłania. Spróbuj ponownie — paczka zostanie wznowiona.';
+const AI_OFF = 'Analiza AI jest teraz wyłączona, więc nie można wgrać paczki CV.';
+const createError = (code, message = RAW) => ({ rpcErrors: { cv_bulk_create_batch: { message, code } } });
+const lost = createError('');
+
+for (const code of [undefined, '', '08006', '40003', 'PGRST003', 'XX000', 'PT500']) {
+  test(`create: an error that is not a refusal (${code}) is an unknown result, sent once`, async () => {
+    for (const earlier of [false, true]) {
+      const { deps, calls } = harness(createError(code));
+      assert.deepEqual(await createBulkBatchCore(deps, A, RA, KEY, files, earlier), unknown);
+      assert.deepEqual(calls.rpc, ['cv_bulk_create_batch'], 'no automatic retry');
+    }
+  });
+}
+
+// 42501, 22023, PT404, 55000 and PT409 are raised by the function itself; the rest by the database or its API.
+test('create: refusals keep the present text on the first attempt and mention the earlier one after an unknown result', async () => {
+  const cases = ['42501', '22023', 'PT404', 'PT409', '55000', '55P03', '23514', '22P02', '57014', 'P0001', '40001', '40P01', 'PGRST202']
+    .map(code => [createError(code), REFUSED, 'Ta ponowna próba została odrzucona i nic nie zapisała.']);
+  cases.push([createError('55000', 'cv_bulk_recruitment_closed'), CLOSED, CLOSED]);
+  for (const [options, first, after] of cases) {
+    const name = JSON.stringify(options);
+    assert.deepEqual(await createBulkBatchCore(harness(options).deps, A, RA, KEY, files), { error: first }, name);
+    assert.deepEqual(await createBulkBatchCore(harness(options).deps, A, RA, KEY, files, true), later(after), name);
+  }
+});
+
+test('create: exits before the write keep the present text first and never deny the batch after an unknown result', async () => {
+  for (const [options, recruitment, list, first, after] of [
+    [{ canEdit: false }, RA, files, 'Masz dostęp tylko do odczytu.', later('Masz dostęp tylko do odczytu.')],
+    [{ aiEnabled: false }, RA, files, bulk.bulkIntakeBlocked(false), later(AI_OFF)],
+    [{}, 'nope', files, 'Odśwież stronę i spróbuj ponownie.', unknown],
+    [{ selectError: true }, RA, files, NOT_CREATED, unknown],
+    [{}, RB, files, 'Nie znaleziono rekrutacji w tej firmie.', later('Nie znaleziono rekrutacji w tej firmie.')],
+    [{}, RA, [], 'Wybierz co najmniej jeden plik CV.', later('Wybierz co najmniej jeden plik CV.')],
+  ]) {
+    for (const [earlier, expected] of [[false, { error: first }], [true, after]]) {
+      const { deps, calls } = harness(options);
+      assert.deepEqual(await createBulkBatchCore(deps, A, recruitment, KEY, list, earlier), expected, first);
+      noEffects(calls);
+    }
+  }
+});
+
+test('create: a batch that was created but not verified keeps its text and is remembered', async () => {
+  for (const options of [{ rpcErrors: { cv_bulk_batch_status: 'down' } }, { rpcData: { cv_bulk_create_batch: null } }]) {
+    assert.deepEqual(await createBulkBatchCore(harness(options).deps, A, RA, KEY, files), { error: NOT_PREPARED, unknown: true });
+  }
+});
+
+// The real uploader with kept hook state; `steps` are the database states of successive clicks ('lost': no response).
+function uploader(steps) {
+  const file = fileURLToPath(new URL('../app/dashboard/[companyId]/recruitments/[recruitmentId]/bulk/uploader.tsx', import.meta.url));
+  const cells = [], sent = [], pushed = [];
+  let at = 0;
+  const cell = make => { const i = at++; if (!(i in cells)) cells[i] = make(); return i; };
+  const mocks = {
+    react: {
+      useState: initial => { const i = cell(() => initial); return [cells[i], value => { cells[i] = value; }]; },
+      useRef: current => cells[cell(() => ({ current }))],
+    },
+    'next/link': { __esModule: true, default: () => null },
+    'next/navigation': { useRouter: () => ({ push: href => pushed.push(href) }) },
+    '../../../../../../lib/cv-bulk': bulk, '../../../../../../lib/cv-bulk-close': bulkClose,
+    './actions': { closeBulkUpload: async () => ({}), createBulkBatch: async (...args) => {
+      const step = steps[sent.length];
+      sent.push(args[2]);
+      if (step === 'lost') throw new TypeError(RAW);
+      return createBulkBatchCore(harness(step).deps, ...args);
+    } },
+  };
+  const mod = new Module(file), real = createRequire(file);
+  mod.require = id => (Object.hasOwn(mocks, id) ? mocks[id] : real(id));
+  mod._compile(ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  }).outputText, file);
+  const find = (node, match) => Array.isArray(node) ? node.map(child => find(child, match)).find(Boolean)
+    : !node?.props ? undefined : match(node) ? node : find(node.props.children, match);
+  const get = match => { at = 0; return find(mod.exports.BulkUploader({ companyId: A, recruitmentId: RA, recruitmentName: 'Syntetyczna',
+    available: 5, maxFiles: 10, maxFileBytes: 1000, billingHref: '/billing' }), match); };
+  return {
+    sent, pushed,
+    pick: () => get(n => n.props.type === 'file').props.onChange({ target: { files: [new File(['synthetic1'], 'a.pdf')] } }),
+    click: () => get(n => n.type === 'button').props.onClick(),
+    alert: () => get(n => n.props.role === 'alert')?.props.children,
+  };
+}
+
+test('uploader: after a lost action every later message keeps the unknown result and the same key, until the batch resumes', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}'));
+  const steps = ['lost', { selectError: true }, createError('PT404'), createError('55000', 'cv_bulk_recruitment_closed'), {}];
+  const page = uploader(steps), shown = [];
+  await page.pick();
+  for (let i = 0; i < steps.length; i++) { await page.click(); if (i < steps.length - 1) shown.push(page.alert()); }
+  assert.deepEqual(shown, [UNKNOWN, UNKNOWN, later('Ta ponowna próba została odrzucona i nic nie zapisała.').error, later(CLOSED).error]);
+  assert.equal(page.sent.length, steps.length, 'one request per click');
+  assert.equal(new Set(page.sent).size, 1, 'the same request key');
+  assert.deepEqual(page.pushed, [`/dashboard/${A}/recruitments/${RA}/bulk/${BATCH_A}`]);
+});
+
+test('uploader: an unknown answer from the action is remembered; a new pick clears it together with the key', async () => {
+  const page = uploader([lost, { selectError: true }, { selectError: true }]), shown = [];
+  await page.pick();
+  await page.click(); shown.push(page.alert());
+  await page.click(); shown.push(page.alert());
+  await page.pick();
+  await page.click(); shown.push(page.alert());
+  assert.deepEqual(shown, [UNKNOWN, UNKNOWN, NOT_CREATED]);
+  assert.equal(page.sent[0], page.sent[1]);
+  assert.notEqual(page.sent[1], page.sent[2]);
 });
