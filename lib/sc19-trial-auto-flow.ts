@@ -47,7 +47,7 @@ export type TrialStore = {
 export type TrialActivationStatus =
   | 'activated'   // FREE granted
   | 'manual'      // registry did not confirm, or automation is off: operator review
-  | 'cooldown'    // asked the registry about this company minutes ago: wait and retry
+  | 'cooldown'    // a check of this company started minutes ago, result known or not: wait and retry
   | 'taken'       // this NIP or company already used its FREE
   | 'invalid'     // malformed NIP
   | 'retry'       // no answer before anything could be granted: try again
