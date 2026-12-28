@@ -4,9 +4,8 @@ import { redirect } from "next/navigation";
 import { accessForSave, accessReadFailed } from "../../../../lib/action-access";
 import { companyAccess } from "../../../../lib/company-access";
 import { parseCandidate } from "../../../../lib/candidate-fields";
-import type { EditorState } from "../../../../lib/position-fields";
 import { closedProcessReason, isUsableRecruitmentStatus } from "../../../../lib/screening-closed";
-import { afterUnknown, readOnly, retryRefused, writeRejected } from "../../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../../lib/write-result";
 
 const unknownCandidate = "Nie wiemy, czy kandydat został zapisany. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie Kandydaci, czy kandydat jest już na liście.";
 
