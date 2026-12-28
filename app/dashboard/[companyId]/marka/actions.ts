@@ -10,6 +10,7 @@ import {
   type BrandAssetKind,
 } from '../../../../lib/brand-config';
 import { brandErrorStatus } from '../../../../lib/brand-server';
+import { afterUnknown, retryRefused, writeRejected, type EditorState } from '../../../../lib/write-result';
 import { messages } from './messages';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,20 +38,30 @@ async function ownerContextOrBack(form: FormData) {
   return await accessForSave(ownerContext(form)) ?? backTo(field(form, 'companyId'))('access_retry');
 }
 
-export type BrandDraftState = { error?: string };
+/** SC-020g (#1045): kod odmowy bazy albo wycofanej transakcji znaczy, że nic nie zapisano; po każdym innym błędzie
+ * (zerwane połączenie, 5xx) zmiana może już być w bazie, więc właściciel dostaje status `unknown`. */
+function writeStatus(error: { message: string; code?: string }, unknown: string) {
+  const status = brandErrorStatus(error.message);
+  if (status !== 'failed' || writeRejected(error) || /^(PT4\d\d|40001|40P01|PGRST202)$/.test(error.code ?? '')) return status;
+  return unknown;
+}
 
 /** Odmowa wraca jako tekst, żeby wpisane wartości zostały w formularzu; udany zapis przekierowuje. */
-export async function saveBrandDraft(_state: BrandDraftState, form: FormData): Promise<BrandDraftState> {
+export async function saveBrandDraft(state: EditorState, form: FormData): Promise<EditorState> {
   const context = await accessForSave(ownerContext(form));
-  if (!context) return { error: accessReadFailed };
+  if (!context) return state.unknown ? { error: messages.draft_unknown, unknown: true } : { error: accessReadFailed };
   const { client, companyId, back } = context;
   const parsed = brandConfigFromForm(form);
-  if (!parsed.ok) return { error: `${messages.invalid} ${parsed.error}` };
+  if (!parsed.ok) return afterUnknown(state, `${messages.invalid} ${parsed.error}`, messages.draft_unknown);
   const asset = (name: string) => { const v = field(form, name); return uuid.test(v) ? v : null; };
   const { error } = await client.rpc('brand_save_draft', {
     target_company: companyId, draft_config: parsed.value, logo: asset('logo'), favicon: asset('favicon'),
   });
-  if (error) return { error: messages[brandErrorStatus(error.message)] };
+  if (error) {
+    const status = writeStatus(error, 'draft_unknown');
+    if (status === 'draft_unknown') return { error: messages.draft_unknown, unknown: true };
+    return afterUnknown(state, state.unknown && status === 'failed' ? retryRefused : messages[status], messages.draft_unknown);
+  }
   return back('draft_saved');
 }
 
@@ -88,7 +99,7 @@ export async function uploadBrandAsset(form: FormData) {
     target_company: companyId, asset_kind: kind, object_path: path, asset_mime: checked.value.mime,
     asset_size: bytes.length, asset_sha256: createHash('sha256').update(bytes).digest('hex'),
   });
-  back(error ? brandErrorStatus(error.message) : 'asset_saved');
+  back(error ? writeStatus(error, 'asset_unknown') : 'asset_saved');
 }
 
 export async function publishBrandDraft(form: FormData) {
@@ -99,7 +110,7 @@ export async function publishBrandDraft(form: FormData) {
   const { error } = await client.rpc('brand_publish_draft', {
     target_company: companyId, expected_draft: draftId, expected_updated_at: updatedAt,
   });
-  back(error ? brandErrorStatus(error.message) : 'published');
+  back(error ? writeStatus(error, 'publish_unknown') : 'published');
 }
 
 export async function rollbackBrand(form: FormData) {
@@ -107,5 +118,5 @@ export async function rollbackBrand(form: FormData) {
   const versionId = field(form, 'versionId');
   if (!uuid.test(versionId)) back('version_unavailable');
   const { error } = await client.rpc('brand_rollback', { target_company: companyId, target_version: versionId });
-  back(error ? brandErrorStatus(error.message) : 'rolled_back');
+  back(error ? writeStatus(error, 'rollback_unknown') : 'rolled_back');
 }
