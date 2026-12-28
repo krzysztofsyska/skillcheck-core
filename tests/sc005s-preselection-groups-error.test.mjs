@@ -111,6 +111,7 @@ async function render({ role = 'owner', groups = { data: groupRows, error: null 
     [LIB + 'preselection-currency']: currency,
     [LIB + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => false },
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups': bulkGroups,
   }).default;
   const html = renderToStaticMarkup(await page({
