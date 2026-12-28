@@ -204,6 +204,11 @@ for (const [header, expected] of [
 for (const [header, expected] of [
   ['mgr inż. Jan Przykładowy', 'Jan Przykładowy'],
   ['mgr inż. Xymena Qwerty', 'Xymena Qwerty'],
+  ['Jan Pan', 'Jan Pan'],
+  ['JAN PAN', 'Jan Pan'],
+  ['Anna Lek', 'Anna Lek'],
+  ['mgr inż. Xymena Pan', 'Xymena Pan'],
+  ['Kandydat Pan Jan Przykładowy', 'Jan Przykładowy'],
   ['dr hab. n. med. Xymena Qwerty', 'Xymena Qwerty'],
   ['1. Xymena Qwerty', 'Xymena Qwerty'],
   ['Jan M. Przykładowy', 'Jan Przykładowy'],

@@ -124,8 +124,17 @@ const NUMBERING = /^\s*(?:\(?(?:\d{1,2}|[ivx]{1,4}|[a-z](?=\)))[.)]\s*){1,3}/i;
 const DEGREE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:mgr|inż|inz|dr|hab|prof|lic|lek|mec|adw|pan|pani|mr|mrs|miss|phd|msc|bsc|mba)(?![\p{L}\p{N}])\.?|(?:n\. ?(?:o )?(?:med|zdr|farm|hum|tech|ekon|prawn|roln|wet|społ)|ms|med|dent|arch|ks|eng|ph\.d|r\.pr)\.)`, 'giu');
 const INITIAL = new RegExp(String.raw`(?<![\p{L}\p{N}.])\p{Lu}\.(?=\s?\p{Lu}\p{L})`, 'gu');
 const NICKNAME = new RegExp(String.raw`\((\p{Lu}\p{Ll}{1,30})\)`, 'gu');
+const ONE_CAPITAL_WORD = new RegExp(String.raw`(?:^|[^\p{L}\s])\s*(\p{Lu}[\p{L}-]*)\s+$`, 'u');
+const NEXT_CAPITAL = new RegExp('^\\s+\\p{Lu}', 'u');
+/** "Jan Pan", "Anna Lek": after a single capitalised word these are a surname. "Pan Jan" and "Jan Przykładowy MBA" are not. */
+function isSurnameAt(word: string, at: number, line: string): boolean {
+  if (word.endsWith('.') || !capital(word)) return false;
+  const before = line.slice(Math.max(0, at - 60), at).match(ONE_CAPITAL_WORD)?.[1];
+  return !!before && (isFirstName(before) || !NEXT_CAPITAL.test(line.slice(at + word.length)));
+}
 /** A line without its numbering, degrees, forms of address, initials and quotes: "1. mgr inż. Jan M. Przykładowy" -> "Jan Przykładowy". */
-export const withoutDegrees = (line: string) => line.replace(NUMBERING, '').replace(DEGREE, ' ').replace(INITIAL, ' ')
+export const withoutDegrees = (line: string) => line.replace(NUMBERING, '')
+  .replace(DEGREE, (word: string, at: number, all: string) => isSurnameAt(word, at, all) ? word : ' ').replace(INITIAL, ' ')
   .replace(/["„”“«»_]/g, ' ').replace(NICKNAME, ' $1 ');
 const nameValue = (value: string) => clean(withoutDegrees(clean(value)));
 
