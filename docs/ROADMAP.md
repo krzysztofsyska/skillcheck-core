@@ -250,6 +250,7 @@ posiadane; inaczej pytanie do właściciela). Wycena — decyzja właściciela, 
 | SC-020c: chwilowy błąd sprawdzania dostępu na ekranie domen | przy dodaniu, sprawdzeniu, włączeniu, wyłączeniu i odwołaniu domeny właściciel zostaje na ekranie domen i czyta, że nic nie zmieniono i może spróbować ponownie, zamiast ekranu błędu | ZROBIONE | issue #883, PR #891: `tests/sc020c-domain-access-read-errors.test.mjs` |
 | SC-020d: chwilowy błąd sprawdzania dostępu przy plikach i wersjach marki | przy wgraniu pliku marki, publikacji i przywróceniu wersji właściciel zostaje na stronie marki i czyta, że nic nie zmieniono i może spróbować ponownie, zamiast ekranu błędu | ZROBIONE | issue #890, PR #901: `tests/sc020d-brand-access-read-errors.test.mjs` |
 | SC-020f: chwilowy błąd zapisu pliku marki | przy wgraniu pliku marki chwilowy błąd zapisu (timeout, połączenie, 429, 5xx) mówi, że plik nie został zapisany i można spróbować ponownie, a nie „Nie przyjęto pliku” | ZROBIONE | issue #905, PR #911: `tests/sc020d-brand-access-read-errors.test.mjs` |
+| SC-020g: nieznany wynik zapisu marki | gdy przy zapisie szkicu, wgraniu pliku, publikacji albo przywróceniu wersji zerwie się połączenie z bazą, ekran mówi, że wynik nie jest znany, i co sprawdzić przed ponowieniem, zamiast „Nie udało się zapisać zmian”; formularz szkicu pamięta o tym aż do udanego zapisu; odmowy bez zmian | ZROBIONE | issue #1045: `tests/sc020g-brand-unknown-result.test.mjs` |
 
 ### R9. Kontrola kosztów AI i wybór modelu (SC-021, issue #81; równolegle, niższy priorytet)
 
