@@ -148,7 +148,7 @@ for (const [name, [success, writes]] of Object.entries(ACTIONS)) {
     assert.equal(done.url, `${marka}?status=${success}`);
     assert.deepEqual(done.writes, writes);
     assert.deepEqual(done.revalidated, [[`/dashboard/${companyId}`, 'layout']]);
-    const refused = await act(name, { rpcError: { message: RAW } });
+    const refused = await act(name, { rpcError: { code: '57014', message: RAW } });
     assert.equal(refused.url, `${marka}?status=failed`);
   });
 }
