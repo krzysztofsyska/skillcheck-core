@@ -1,5 +1,6 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, headerNames, LABEL_WORD, labelledNames, mayHoldName, sameName, type PersonName } from './cv-names.ts';
+import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, LABEL_WORD, labelledNames, mayHoldName, restOfSurname, sameName, splitHeader, startsWithFirstName,
+  withoutDegrees, withoutParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -229,14 +230,14 @@ export function detectPhone(text: string) {
   return null;
 }
 
-/** First line that looks like "Imię Nazwisko" (2-3 capitalised words) in the top of the CV. */
-export function detectName(text: string): { first: string; last: string } | null {
+/** First line that looks like "Imię Nazwisko" (2-3 capitalised words) in the top of the CV; `skip` drops lines that are something else. */
+export function detectName(text: string, skip?: (line: string) => boolean): { first: string; last: string } | null {
   const lines = text.split('\n').map(l => l.replace(/[|•·,;:]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 15);
   // A name-like line that is not a headline wins; a headline is used only when no other name-like
   // line exists (e.g. a first name that is also a job word, such as Junior).
   let fallback: { first: string; last: string } | null = null;
   for (const line of lines) {
-    if (HEADING.test(line) || /\d|@/.test(line)) continue;
+    if (HEADING.test(line) || /\d|@/.test(line) || skip?.(line)) continue;
     const words = line.split(' ');
     if (words.length < 2 || words.length > 3) continue;
     const normalized = words.every(w => UPPER_WORD.test(w)) ? words.map(titleCase) : words;
@@ -266,6 +267,7 @@ function unredactedCandidateName(redacted: string, candidate: { first: string; l
   });
 }
 
+const OTHER_DATA = new RegExp("[^\\p{L}\\p{M} .'’-]| [-–—] ", 'u');
 const MAX_NAME_PARTS = 60;
 
 /** Candidate identity for the database; no name -> neutral placeholder with the file position. */
@@ -277,32 +279,69 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const email = detectEmail(text);
   const phone = detectPhone(text);
   const isPlainWord = (word: string) => isJobWord(word) || HEADING.test(word);
-  const labelled = labelledNames(text, isPlainWord);
-  const known = headerNames(text, isPlainWord);
-  // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
-  const header = detectName(text);
-  const plain = header && !(labelled.names.length && [header.first, ...header.last.split(' ')].some(word => LABEL_WORD.test(word)))
-    && !((labelled.names.length || known.length) && isHeadline([header.first, ...header.last.split(' ')])) ? header : null;
+  const wordsOf = (n: PersonName) => [n.first, ...n.last.split(' ')];
   const inEmail = (n: PersonName) => !!email && n.last.toLowerCase().split(/[\s-]+/).some(part => {
     const ascii = part.replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     return ascii.length >= 3 && email.split('@')[0].includes(ascii);
   });
-  const candidates = [...labelled.names, ...(plain ? [plain] : []), ...known];
+  // What the CV says above its first section describes the candidate. A later section may name a referee, an employer or a
+  // skill: such a name is removed from the text, but it is not the candidate's when the header has one.
+  const { head, later, references } = splitHeader(text);
+  const labelled = labelledNames(text, isPlainWord);
+  const known = headerNames(head, isPlainWord);
+  // "Xymena Qwerty Specjalista ds. sprzedaży": the words before the job title.
+  const startOf = (line: string) => {
+    const list = line.split(OTHER_DATA)[0].trim().split(/\s+/);
+    const title = list.findIndex(isPlainWord);
+    return title < 0 ? list.join(' ') : title < 2 ? '' : list.slice(0, title).join(' ');
+  };
+  const plainIn = (part: string) => {
+    const lines = part.split('\n').map(line => withoutParticles(withoutDegrees(line)));
+    const header = detectName(lines.join('\n'), isThing)
+      // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line.
+      ?? detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), isThing);
+    if (!header) return null;
+    const names = [...labelled.own, ...known.names];
+    // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
+    if (names.length && (isHeadline(wordsOf(header)) || wordsOf(header).some(word => LABEL_WORD.test(word)))) return null;
+    // "Programista Jan Przykładowy" repeats a known name with a job title.
+    if (names.some(n => wordsOf(header).every(word => wordsOf(n).includes(word) || isPlainWord(word)) && wordsOf(n).every(word => wordsOf(header).includes(word)))) return null;
+    return header;
+  };
+  const plain = plainIn(head);
+  const headline = !!plain && isHeadline(wordsOf(plain));
+  // With a sure name in the header, words of the later sections stay in the CV.
+  const inHead = known.names.length > 0 || labelled.own.length > 0;
+  const next = inHead ? null : headerNames(later, isPlainWord);
+  const referees = inHead ? null : headerNames(references, isPlainWord);
+  const below = inHead || (plain && !headline) || next?.names.length ? null : plainIn(later);
+  const plainLater = below && !isHeadline(wordsOf(below)) ? below : null;
+  const laterNames = [...(next?.names ?? []), ...(plainLater ? [plainLater] : [])];
+  const candidates = [...labelled.own, ...(plain ? [plain] : []), ...known.names, ...known.address, ...labelled.others,
+    ...laterNames, ...(next?.address ?? []), ...(referees?.names ?? []), ...(referees?.address ?? [])];
   // Identity: the name confirmed by the e-mail address, then a header line with a known first name (a label further down
-  // may name a referee), then the labelled name. A header that repeats the labelled name leaves the word order to the label.
-  const inHeader = [...(plain ? [plain] : []), ...known].filter(n => !labelled.names.some(other => sameName(n, other)));
-  const name = labelled.names.find(inEmail) ?? inHeader.find(inEmail)
-    ?? (labelled.names[0] && known[0] && sameName(known[0], labelled.names[0]) ? labelled.names[0] : null)
-    ?? inHeader.find(hasKnownFirstName) ?? labelled.names[0] ?? candidates[0] ?? null;
-  // A job headline taken as a last resort is not a recognised name.
-  const found = !!name && !(name === header && isHeadline([name.first, ...name.last.split(' ')]));
-  const sure = found && (labelled.names.includes(name) || hasKnownFirstName(name) || inEmail(name));
+  // may name somebody else), then the labelled name, then the header line with an unknown first name. A header that repeats
+  // the labelled name leaves the word order to the label. Never a name from the references.
+  const repeated = labelled.own[0] && known.names[0] && sameName(known.names[0], labelled.own[0]) ? labelled.own[0] : null;
+  const inHeader = [...known.names, ...(plain && !headline ? [plain] : [])].filter(n => !labelled.own.some(other => sameName(n, other)));
+  const confirmed = labelled.own.find(inEmail) ?? inHeader.find(inEmail)
+    ?? laterNames.find(n => inEmail(n) && !hasKnownFirstName({ first: '', last: n.last })) ?? null;
+  // "Opiekun: Anna Testowa" gives way to the candidate's own line or label.
+  const ownLine = known.names.find(n => !known.inline.includes(n)) ?? null;
+  const inlineOnly = (plain && !headline) || hasUnexplainedLine(head, isPlainWord) ? null : known.names[0];
+  const strong = confirmed ?? repeated ?? ownLine ?? labelled.own[0] ?? inlineOnly ?? null;
+  // A name on its own line below the sections (two-column CVs) counts when the header holds nothing that could be one.
+  const column = next?.names.find(n => startsWithFirstName(n) && (!next.inline.includes(n) || labelled.uncertain.some(other => sameName(n, other)))) ?? null;
+  const name = strong ?? (plain && !headline ? plain : null) ?? column ?? labelled.uncertain[0] ?? plain;
+  const found = !!strong || (!!plain && !headline) || (!!column && !hasUnexplainedLine(head, isPlainWord));
+  const sure = !!strong;
   const first = name?.first ?? 'Kandydat';
   const last = name?.last ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
-  const names = Array.from(new Set([...candidates.flatMap(n => [n.first, ...n.last.split(' ')]), ...labelled.parts]));
+  const names = Array.from(new Set([...candidates.flatMap(wordsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
-  if (names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
+  // A labelled value we read only in part would leave the rest of the name in the text.
+  if (labelled.partial || names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
   const redacted = redact(text, names);
   // Detection and redaction must never drift apart: the approved text goes to the AI provider without
   // a human check, so a phone, an e-mail or a possible name still visible after redaction stops the file.

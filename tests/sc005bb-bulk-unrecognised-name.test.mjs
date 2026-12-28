@@ -132,6 +132,127 @@ test('długi, złośliwy tekst nie blokuje serwera', () => {
   assert.ok(Date.now() - started < 5000);
 });
 
+// --- poprawki po recenzji PR #1100 --------------------------------------------------------------------------------------
+const identity = saved => `${saved.first_name} ${saved.last_name}`;
+
+// 1. Kandydatem nie zostaje nazwa z dalszej sekcji, gdy imienia z nagłówka nie ma na liście imion.
+for (const [text, kept] of [
+  ['Xymena Qwerty\nUmiejętności\nProgramowanie Julia\nExcel', /Programowanie Julia/],
+  ['Xymena Qwerty\n600 700 800\nDoświadczenie\nHotel Maria, recepcja', /Hotel Maria, recepcja/],
+  ['XYMENA QWERTY\nDOSWIADCZENIE\nBistro Maria\n600 700 800', /DOSWIADCZENIE/],
+  ['Xymena Qwerty\nExperience\nMaria Cosmetics\n600 700 800', /Experience/],
+  ['Xymena Qwerty\nMagazynier\nOpiekun: Anna Testowa', /Magazynier/],
+  ['Xymena Qwerty\nReferencje\nAnna Testowa\nanna.testowa@example.com', /Referencje/],
+]) {
+  test(`kandydat pochodzi z nagłówka: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text);
+    assert.equal(identity(saved), 'Xymena Qwerty');
+    assert.doesNotMatch(saved.redacted_text, /Xymena|Qwerty/i);
+    assert.match(saved.redacted_text, kept);
+  });
+}
+
+test('CV w dwóch kolumnach: nazwisko pod sekcjami z boku jest rozpoznane', () => {
+  const saved = extract('KONTAKT\n600 700 800\nUMIEJĘTNOŚCI\nMicrosoft Excel\nJAN PRZYKŁADOWY\nHandlowiec');
+  assert.equal(identity(saved), 'Jan Przykładowy');
+  assert.match(saved.redacted_text, /Microsoft Excel/);
+});
+
+// 2. Nazwisko kandydata nie zostaje w tekście dla AI.
+for (const [header, expected] of [
+  ['mgr inż. Jan Przykładowy', 'Jan Przykładowy'],
+  ['mgr inż. Xymena Qwerty', 'Xymena Qwerty'],
+  ['dr hab. n. med. Xymena Qwerty', 'Xymena Qwerty'],
+  ['1. Xymena Qwerty', 'Xymena Qwerty'],
+  ['Jan M. Przykładowy', 'Jan Przykładowy'],
+  ['Jan „Janek” Przykładowy', 'Jan Janek Przykładowy'],
+  ['JAN\nPRZYKŁADOWY', 'Jan Przykładowy'],
+  ['Anna Testowa - Przykładowa', 'Anna Testowa'],
+  ['LUKASZ PRZYKLADOWY', 'Lukasz Przykladowy'],
+  ['Xymena Qwerty, ul. Polna 5', 'Xymena Qwerty'],
+  ['Xymena Qwerty Specjalista ds. sprzedaży', 'Xymena Qwerty'],
+  ['Jan Przykładowy | Java Developer', 'Jan Przykładowy'],
+  ['Imię / nazwisko: Xymena Qwerty', 'Xymena Qwerty'],
+  ['Imię, nazwisko: Xymena Qwerty', 'Xymena Qwerty'],
+  ['1. Imię i nazwisko: Xymena Qwerty', 'Xymena Qwerty'],
+  ['Imię i nazwisko kandydata: Xymena Qwerty', 'Xymena Qwerty'],
+  ['IMIĘ I NAZWISKO KANDYDATA/KI:\nXYMENA QWERTY', 'Xymena Qwerty'],
+  ['Imię i nazwisko (kandydata): dr Xymena Qwerty', 'Xymena Qwerty'],
+  ['Nazwisko, imię: Qwerty, Xymena', 'Xymena Qwerty'],
+  ['Imię: Xymena Nazwisko: Qwerty', 'Xymena Qwerty'],
+  ['Imię | Nazwisko | Wiek\nXymena | Qwerty | 30', 'Xymena Qwerty'],
+  ['Imię i nazwisko\txymena qwerty', 'Xymena Qwerty'],
+  ['Candidate name: Xymena Qwerty', 'Xymena Qwerty'],
+  ['First name, last name: Xymena Qwerty', 'Xymena Qwerty'],
+]) {
+  // Osoba z referencji nie może wyłączyć sprawdzania.
+  for (const end of ['', '\nReferencje\nImię i nazwisko: Anna Wzorcowa', '\n600 700 800\nReferencje\nImię i nazwisko: Anna Wzorcowa']) {
+    test(`nazwisko usunięte: ${JSON.stringify(header + end)}`, () => {
+      const saved = extract(`${header}\nExcel${end}`);
+      assert.equal(identity(saved), expected);
+      assert.doesNotMatch(saved.redacted_text, /(?<!\p{L})(?:Jan|Janek|Przyk[łl]adow[ya]|Xymena|Qwerty|Lukasz|Anna|Testowa|Wzorcowa)(?!\p{L})/iu);
+      assert.match(saved.redacted_text, /Excel/);
+    });
+  }
+}
+
+for (const text of [
+  'xymena qwerty\n600 700 800\nReferencje\nImię i nazwisko: Anna Testowa',
+  'xymena qwerty\nDoświadczenie\nExcel\nImię i nazwisko: Anna Testowa',
+  'xymena qwerty\nOpiekun: Anna Testowa\n600 700 800',
+  'Umiejętności\nExcel\nImię i nazwisko opiekuna: Anna Testowa\n600 700 800',
+  'tech. bud. Xymena Qwerty\nReferencje\nImię i nazwisko: Anna Testowa',
+  'J. Przykładowy\nExcel',
+  'XYMENA\nQWERTY\nExcel',
+  'Imię i nazwisko: A. Testowa\nExcel',
+]) {
+  test(`nazwisko innej osoby nie wystarcza, plik jest zatrzymany: ${JSON.stringify(text)}`, () => assert.throws(() => extract(text), held));
+}
+
+// 3. Patroni ulic i instytucji nie zatrzymują zwykłych CV.
+for (const place of [
+  'ul. Jana Pawła II 5, Warszawa', 'Jana Pawła II 5, Warszawa', 'al. Aleksandra Fredry 3', 'os. Stanisława Augusta 3', 'pl. Daniela Testowego 4',
+  'UL. JANA PAWŁA II 5', 'Liceum im. Stanisława Staszica', 'LO IM. KS. STANISŁAWA STASZICA', 'Technikum im. gen. Stanisława Maczka',
+  'Szpital im. Jana Pawła II', 'Szpital Jana Pawła II, oddział', 'Uniwersytet Jana Kochanowskiego', 'Parafia św. Stanisława Kostki',
+]) {
+  test(`patron nie jest kandydatem: ${place}`, () => {
+    const filler = Array.from({ length: 15 }, (_, i) => `Zadanie ${i + 1}: Excel`).join('\n');
+    for (const text of [`Xymena Qwerty\n${place}\n600 700 800\nxq12@example.com`, `Xymena Qwerty\n600 700 800\n${filler}\n${place}`]) {
+      const saved = extract(text);
+      assert.equal(identity(saved), 'Xymena Qwerty');
+      assert.ok(saved.redacted_text.includes(place));
+    }
+    const anonymous = `Doświadczenie: opieka, 5 lat\n${place}`;
+    assert.equal(extract(anonymous).redacted_text, anonymous);
+    assert.equal(extract(anonymous).name_detected, false);
+  });
+}
+
+test('nazwisko w mianowniku po „ul.” nie jest uznane za patrona', () => {
+  assert.doesNotMatch(extract('Handlowiec\nul. Polna 3 Jan Przykładowy').redacted_text, /Jan|Przykładowy/);
+});
+
+// 4. Po nazwisku z nagłówka dalsze sekcje zostają bez zmian.
+for (const sections of [
+  'Umiejętności\nProgramowanie Julia\nProgramowanie Python\nDoświadczenie: analiza danych',
+  'DOŚWIADCZENIE\nHotel Maria, recepcja\nHotel Polski',
+  'Kursy\nAkademia Julia\nSkills\nMaria Cosmetics',
+]) {
+  test(`treść sekcji zostaje w CV: ${JSON.stringify(sections)}`, () => {
+    const saved = extract(`Jan Kowalski\n${sections}`);
+    assert.equal(identity(saved), 'Jan Kowalski');
+    assert.equal(saved.redacted_text, `[DANE OSOBOWE] [DANE OSOBOWE]\n${sections}`);
+  });
+}
+
+test('powtarzane fragmenty etykiet, tytułów i adresów nie blokują serwera', () => {
+  for (const piece of ['ul. Jana ', '1. ', 'mgr ', 'J. ', 'Imię (', 'Imię: a ', 'Imię|Nazwisko\n', 'Xx Yy - ', '(Aa', 'z domu ', 'Jan\t', 'Szpital Jana ', 'Referencje\n']) {
+    const started = Date.now();
+    try { extract(piece.repeat(1e5).slice(0, 99_990) + 'x'); } catch (error) { assert.ok(held(error)); }
+    assert.ok(Date.now() - started < 1500, piece);
+  }
+});
+
 // --- trasa wgrywania -------------------------------------------------------------------------------------------------
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = { companyId: uuid(1), recruitmentId: uuid(2), batchId: uuid(3), itemId: uuid(4) };
