@@ -1,7 +1,7 @@
 import {parsePreview,type Preview} from './erasure-preview';
 export type Ticket = Preview & {preview_ticket_id:string};
 export type ErasureStatus = {request_id:string;status:'authorized'|'cancelled'|'erasing'|'active_data_erased';generation:number;scope_kind:string;candidate_count:number;created_at:string;cancelled_at:string|null;execution_enabled:false;phase:'local_frozen'|'authorized'|'cancelled'|'erasing'|'active_data_erased'|'cancellation_pending'|'ledger_pending';blockers:string[];can_cancel:boolean;ledger_sequence?:number;pending_phase?:string|null;local_purged?:boolean};
-export type LifecycleState = {error?:string;ticket?:Ticket;requestId?:string;saved?:string};
+export type LifecycleState = {error?:string;ticket?:Ticket;requestId?:string;saved?:string;unknown?:true;version?:number};
 export function uuid(value:unknown):string {if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw Error('Odśwież stronę i spróbuj ponownie.');return value;}
 export function parseTicket(value:unknown):Ticket {const p=parsePreview(value);return {...p,preview_ticket_id:uuid((value as Record<string,unknown>).preview_ticket_id)};}
 export function parseStatus(value:unknown):ErasureStatus {
@@ -13,6 +13,12 @@ export function parseStatus(value:unknown):ErasureStatus {
  return s as ErasureStatus;
 }
 export function lifecycleFailure(code?:string){return code==='PGRST202'||code==='42883'?'Obsługa żądań nie jest jeszcze dostępna w tym środowisku.':code==='PT409'?'Dane lub uprawnienia zmieniły się albo podgląd wygasł. Odśwież status i przygotuj nowy podgląd.':'Nie udało się wykonać czynności. Sprawdź status przed ponowieniem.';}
+// SC-010j (#1017): po zapisie bez odpowiedzi bazy nie wiadomo, czy się udał. Ponowienie tej samej treści ma ten sam klucz
+// żądania, więc baza oddaje pierwszy wynik. Lista żądań nie pokazuje kandydata, dlatego rada wskazuje godzinę.
+export const checkAuthorize='Otwórz „Status i anulowanie żądań” i sprawdź, czy na liście „Żądania usunięcia danych” jest nowe żądanie (godzina przy „Utworzono”). Jeśli go nie ma, przygotuj nowy podgląd i zatwierdź go ponownie.';
+export const unknownAuthorize=`Nie wiemy, czy żądanie zostało zatwierdzone. Dane mogą już być wstrzymane. Dopóki podgląd jest ważny, możesz ponowić zatwierdzenie bez zmian: jeśli poprzednie się udało, drugie żądanie nie powstanie. Możesz też to najpierw sprawdzić. ${checkAuthorize}`;
+export const checkCancel='Odśwież stronę i sprawdź stan tego żądania: „Anulowane” albo „Anulowanie oczekuje na potwierdzenie — dane wstrzymane” oznacza, że wniosek przyjęto.';
+export const unknownCancel=`Nie wiemy, czy wniosek o anulowanie został przyjęty. Dane mogą nadal być wstrzymane. Możesz ponowić anulowanie bez zmian: jeśli poprzedni wniosek się udał, drugi nie powstanie. Możesz też to najpierw sprawdzić. ${checkCancel}`;
 
 export function canAuthorizeTicket(ticket:Ticket):boolean {
  const executionOnly=new Set(['execution_not_provisioned','execution_not_implemented','external_inventory_unverified','backup_policy_unverified','administrative_inventory_pending_execution']);
