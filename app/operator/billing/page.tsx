@@ -36,7 +36,7 @@ const autoReasons: Record<string, string> = {
   ANOTHER_NIP_TRIED: 'to konto próbowało już innego NIP-u',
   NIP_TAKEN: 'ten NIP jest już zajęty',
   NIP_RELEASED: 'ten NIP został tej firmie odebrany przez operatora',
-  COOLDOWN: 'zapytanie do wykazu było przed chwilą — firma czeka kilka minut',
+  COOLDOWN: 'poprzednie sprawdzenie rozpoczęto przed chwilą — firma czeka kilka minut',
   IN_FLIGHT: 'sprawdzenie rozpoczęte, bez odpowiedzi wykazu',
   STATUS_NOT_ACTIVE: 'w wykazie nie jest czynnym ani zwolnionym podatnikiem',
   NIP_NOT_FOUND: 'nie ma takiego NIP-u w wykazie',

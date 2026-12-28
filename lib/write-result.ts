@@ -28,3 +28,7 @@ export const unknownCvReview = 'Nie wiemy, czy tekst został zatwierdzony. Zanim
 
 // SC-005ay (#1081): poprawka danych kandydata. Tutaj, bo ten sam tekst pokazują akcja i formularz.
 export const unknownCandidateEdit = 'Nie wiemy, czy zmiany danych kandydata zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego kandydata, czy dane są już zmienione.';
+
+// SC-005az (#1088): nazwa i status rekrutacji. Tutaj, bo te same teksty pokazują akcje i formularze.
+export const unknownRecruitmentName = 'Nie wiemy, czy nowa nazwa rekrutacji została zapisana. Nazwa pozostała w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tej rekrutacji, jaką ma nazwę.';
+export const unknownRecruitmentStatus = 'Nie wiemy, czy status rekrutacji został zmieniony. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tej rekrutacji, jaki jest „Status rekrutacji”.';
