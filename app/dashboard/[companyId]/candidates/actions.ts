@@ -10,9 +10,10 @@ import { writeRejected } from "../../../../lib/write-result";
 
 const unknownCandidate = "Nie wiemy, czy kandydat został zapisany. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie Kandydaci, czy kandydat jest już na liście.";
 
-export async function addCandidate(companyId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function addCandidate(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
+  if (!access) return { error: state.error === unknownCandidate ? unknownCandidate : accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   let input;
