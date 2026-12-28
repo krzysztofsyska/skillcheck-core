@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "../../lib/supabase/server";
 import { isTemporaryAuthError } from "../../lib/auth-read-error.ts";
+import { passwordFailure } from "../../lib/password-result.ts";
 import { credentials } from "../../lib/auth-validation";
 import { TENANT_HOST_HEADER, authCallbackUrl, tenantOriginFromHeader } from "../../lib/auth-url";
 import { hasLegalAcceptance, LEGAL_ACCEPTANCE_REVISION, LEGAL_ACCEPTED_DOCUMENTS, LEGAL_VERSION } from "../../lib/legal";
@@ -154,12 +155,18 @@ export async function requestPasswordReset(form: FormData) {
 
 export async function changePassword(form: FormData) {
   const client = await createClient();
+  // SC-005au (#1054): ukryte pole ustawia strona po nieznanym wyniku; liczy się tylko wartość „1”.
+  const unknown = form.get("unknown") === "1";
+  const to = (message: string, carry: boolean): never => redirect(`/reset-password?message=${message}${carry ? "&unknown=1" : ""}`);
   const { data: { user }, error: authError } = await client.auth.getUser();
-  if (!user && isTemporaryAuthError(authError)) redirect("/reset-password?message=temporary");
+  if (!user && isTemporaryAuthError(authError)) to("temporary", unknown);
   if (!user) redirect("/forgot-password?message=expired");
   const password = String(form.get("password") ?? "");
-  if (password.length < 12 || password.length > 256 || password !== form.get("confirmation")) redirect("/reset-password?message=invalid");
-  const { error } = await client.auth.updateUser({ password });
-  if (error) redirect("/reset-password?message=failed");
-  redirect("/dashboard?message=password-updated");
+  if (password.length < 12 || password.length > 256 || password !== form.get("confirmation")) to("invalid", unknown);
+  let error: unknown;
+  try { ({ error } = await client.auth.updateUser({ password })); }
+  catch { to("unknown", true); }
+  if (!error) redirect("/dashboard?message=password-updated");
+  const failure = passwordFailure(error);
+  to(failure, unknown || failure === "unknown");
 }
