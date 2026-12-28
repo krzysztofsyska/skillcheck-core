@@ -236,7 +236,7 @@ i limity → wykorzystanie; bez zakupu dostępu nie ma.
 | SC-019n: po chwilowym błędzie w procesie sprzedaży operatora przycisk „Spróbuj ponownie” wczytuje stronę z serwera jeszcze raz | ZROBIONE | issue #935, PR #937: `tests/sc005ai-error-screen-retry.test.mjs` |
 | SC-019o: gdy przy potwierdzaniu wpłaty chwilowo nie da się sprawdzić dostępu, operator wraca do panelu i czyta, że wpłaty nie zapisano i można ją potwierdzić jeszcze raz, zamiast ekranu błędu | ZROBIONE | issue #936, PR #938: `tests/sc019o-operator-settle-access-error.test.mjs` |
 | SC-019p: gdy przy zapisie w procesie sprzedaży zerwie się połączenie, operator czyta, że nie wiadomo, czy zmiany się zapisały, i co sprawdzić, a po kolejnej nieudanej próbie nadal o tym przypomina, zamiast „nie udało się zapisać” albo „ktoś zmienił to zgłoszenie” | ZROBIONE | issue #1047, PR #1057: `tests/sc019p-sales-pipeline-unknown-result.test.mjs` |
-| SC-019q: gdy przy zapisie w panelu pakietów zerwie się połączenie, operator czyta, że nie wiadomo, czy zmiana się zapisała, i co sprawdzić, a przy przydziale PRESELEKCJI, że wolno go powtórzyć tylko z tym samym numerem rozliczenia, zamiast „operacja nie powiodła się” | ZROBIONE | issue #1061, PR #PRNUM: `tests/sc019q-operator-billing-unknown-result.test.mjs` |
+| SC-019q: gdy przy zapisie w panelu pakietów zerwie się połączenie, operator czyta, że nie wiadomo, czy zmiana się zapisała, i co sprawdzić, a przy przydziale PRESELEKCJI, że wolno go powtórzyć tylko z tym samym numerem rozliczenia, zamiast „operacja nie powiodła się” | ZROBIONE | issue #1061, PR #1067: `tests/sc019q-operator-billing-unknown-result.test.mjs` |
 
 ### R8. White-label — SkillCheck pod marką klienta (SC-020, issue #21; równolegle, niższy priorytet)
 
