@@ -239,9 +239,15 @@ test('ekran: przyciski zależą od statusu, a przed wstrzymaniem i zamknięciem 
     for (const [n, html] of found.entries()) {
       const text = html.slice(0, html.indexOf('<form'));
       assert.ok(html.includes(`<button type="submit">${expected[n]}</button>`));
-      if (expected[n] === O) { assert.match(text, /linki do testu znów zadziałają.*pozostaną oznaczone jako nieaktualne/s); continue; }
-      for (const part of ['Nowe CV:', 'Nowe analizy CV:', 'nie wydasz nowego, a wydane linki przestaną działać', 'raporty. Ta zmiana niczego nie usuwa', 'Wznowienie rekrutacji tego nie cofnie'])
+      if (expected[n] === O) { assert.match(text, /linki do testu znów zadziałają.*pozostaną oznaczone jako nieaktualne, więc ranking i wyniki wrócą dopiero po nowych analizach CV i ich ocenie/s); continue; }
+      for (const part of ['Nowe CV:', 'Nowe analizy CV:', 'nie wydasz nowego, a wydane linki przestaną działać',
+        'Sesja Assessment Center: nie zapiszesz w niej etapów, ocen ani finalistów. Baza odmawia takich zapisów.',
+        'CV z paczki, które czekają na analizę: nie zostaną przeanalizowane.', 'Co zostaje:</strong> kandydaci, ich CV i shortlista. Ta zmiana nie usuwa danych',
+        'Ranking, wyniki i dowody znikną z raportu rekrutacji i z pliku CSV.', 'Zanim zmienisz status, pobierz raport rekrutacji i plik CSV.',
+        'Wznowienie rekrutacji tych wyników nie przywróci.', 'nowe analizy CV i je ocenić;'])
         assert.ok(text.includes(part), part);
+      // Stary tekst obiecywał, że raporty zostają: to już nieprawda.
+      assert.ok(!text.includes('shortlista i raporty') && !text.includes('niczego nie usuwa'), 'stary tekst „co zostaje”');
       assert.equal(text.includes('okresy przechowywania danych'), expected[n] === C);
     }
   }

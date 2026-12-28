@@ -206,6 +206,11 @@ test('SC-005az: nazwa i status rekrutacji — role, inna firma, równoczesne zmi
       (select count(*)::int from public.candidate_documents where company_id=$2) documents,
       (select count(*)::int from public.competency_test_attempts where recruitment_id=$1) attempts`, [id, own.companyId]))[0];
     const analyses = () => admin('select execution_status, stale_at is not null as stale from public.screening_analysis_versions where recruitment_id=$1 order by created_at, id', [id]);
+    // Ranking z get_screening_ranking (funkcja działa tylko dla zalogowanego użytkownika z dostępem do firmy).
+    // Osobno od kept(), bo tu zmiana jest zamierzona: wyniki mają zniknąć, a potem wrócić po nowych analizach.
+    const ranking = async () => { await h.asUser(users.owner);
+      return (await db.query('select application_id, analysis_id, rankable, eligibility_reason, raw_score, coverage from public.get_screening_ranking($1)', [id])).rows; };
+    const ranked = async () => (await ranking()).filter(row => row.rankable);
 
     await batch();
     assert.equal((await inspect()).state, 'in_progress');
@@ -219,8 +224,14 @@ test('SC-005az: nazwa i status rekrutacji — role, inna firma, równoczesne zmi
       await h.start(running); // analiza w toku
       assert.equal(await available(), before - 1);
       const data = await kept();
+      const rankedBefore = await ranked(), rowsBefore = (await ranking()).length;
+      assert.ok(rankedBefore.length > 0 && rankedBefore.every(row => row.analysis_id !== null && row.raw_score !== null && row.coverage !== null), 'przed zmianą ranking ma wyniki');
       assert.ok((await change('owner', id, await stored(id), to)).saved);
       assert.deepEqual(await kept(), data, 'nic nie zniknęło');
+      // Wiersze kandydatów zostają, ale wyniki znikają z rankingu (nieaktualne analizy nie są brane pod uwagę).
+      assert.deepEqual(await ranked(), [], `po ${to} ranking nie ma wyników`);
+      assert.equal((await ranking()).length, rowsBefore, 'kandydaci zostają w rankingu');
+      assert.ok((await ranking()).every(row => row.analysis_id === null && row.raw_score === null), 'bez analizy i punktów');
       assert.deepEqual((await analyses()).at(-1), { execution_status: 'cancelled', stale: true });
       assert.equal(await available(), before, 'przerwana analiza wróciła do puli');
       await assert.rejects(batch(), error => error.code === '55000');
@@ -231,13 +242,18 @@ test('SC-005az: nazwa i status rekrutacji — role, inna firma, równoczesne zmi
       await assert.rejects(env.exchange(unopened[n]), error => error.code === 'PT404', 'nieotwarty link');
 
       assert.ok((await change('owner', id, await stored(id), 'open')).saved);
+      assert.deepEqual(await ranked(), [], 'po wznowieniu ranking nadal bez wyników');
       assert.equal((await inspect()).state, 'in_progress', 'rozpoczęty test wraca');
       assert.ok((await env.exchange(unopened[n])).session);
       await batch();
       assert.ok((await analyses()).every(a => a.stale), 'gotowe analizy zostają nieaktualne');
       const again = await available();
-      await h.complete(own, await h.start(own), Array(5).fill('meets'));
+      const fresh = await h.start(own);
+      await h.complete(own, fresh, Array(5).fill('meets'));
       assert.equal(await available(), again - 1, 'nowa analiza zużywa kolejną');
+      assert.deepEqual(await ranked(), [], 'sama nowa analiza bez oceny człowieka nie wraca do rankingu');
+      await h.review(own, fresh.analysis_id);
+      assert.ok((await ranked()).length > 0, 'nowa analiza po ocenie człowieka wraca do rankingu');
     }
   });
 

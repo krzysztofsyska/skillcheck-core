@@ -38,9 +38,13 @@ function Stops({ target }: { target: 'paused' | 'closed' }) {
       <li>Nowe CV: nie wgrasz CV do tej rekrutacji ani nie przypiszesz do niej kandydata. Paczka, która właśnie się wgrywa, może jeszcze dodać osoby, ale bez analizy.</li>
       <li>Nowe analizy CV: nie da się ich uruchomić. Analizy w toku zostaną przerwane i wrócą do puli Twojej firmy.</li>
       <li>Dostęp do testu: nie wydasz nowego, a wydane linki przestaną działać, także w trakcie testu. Czas rozpoczętego testu biegnie dalej.</li>
+      <li>Sesja Assessment Center: nie zapiszesz w niej etapów, ocen ani finalistów. Baza odmawia takich zapisów.</li>
+      <li>CV z paczki, które czekają na analizę: nie zostaną przeanalizowane. System oznaczy je jako niezakwalifikowane i zwolni ich miejsca w pakiecie. Jeśli wznowisz rekrutację, zanim to zrobi, mogą ruszyć do analizy.</li>
       <li>Zadania: nie dodasz nowych ani nie zapiszesz ich ocen.</li>
     </ul>
-    <p><strong>Co zostaje:</strong> kandydaci, ich CV, shortlista i raporty. Ta zmiana niczego nie usuwa i nie wysyła wiadomości do kandydatów. Gotowe analizy CV zostaną zapisane, ale będą oznaczone jako nieaktualne. Wznowienie rekrutacji tego nie cofnie: potrzebna będzie nowa analiza, która zużyje kolejną analizę z puli.</p>
+    <p><strong>Co zostaje:</strong> kandydaci, ich CV i shortlista. Ta zmiana nie usuwa danych i nie wysyła wiadomości do kandydatów.</p>
+    <p><strong>Ranking, wyniki i dowody znikną z raportu rekrutacji i z pliku CSV.</strong> Gotowe analizy CV zostaną zapisane, ale oznaczone jako nieaktualne. Zanim zmienisz status, pobierz raport rekrutacji i plik CSV.</p>
+    <p>Wznowienie rekrutacji tych wyników nie przywróci. Żeby wróciły, trzeba zrobić nowe analizy CV i je ocenić; każda zużyje kolejną analizę z puli Twojej firmy.</p>
     {target === 'closed' && <p>Jeśli właściciel firmy ustawił okresy przechowywania danych liczone od zakończenia procesu, mogą zacząć biec po zamknięciu rekrutacji.</p>}
     <p>Rekrutację możesz później wznowić.</p>
   </>;
@@ -48,7 +52,7 @@ function Stops({ target }: { target: 'paused' | 'closed' }) {
 function Reopens() {
   return <>
     <p>Znów będzie można dodawać CV, uruchamiać analizy i wydawać dostęp do testu, o ile stanowisko nie jest zarchiwizowane. Wydane wcześniej linki do testu znów zadziałają, jeśli ich termin nie minął.</p>
-    <p>Wcześniejsze analizy CV pozostaną oznaczone jako nieaktualne. Nowa analiza zużyje kolejną analizę z puli Twojej firmy.</p>
+    <p>Wcześniejsze analizy CV pozostaną oznaczone jako nieaktualne, więc ranking i wyniki wrócą dopiero po nowych analizach CV i ich ocenie. Nowa analiza zużyje kolejną analizę z puli Twojej firmy.</p>
   </>;
 }
 
