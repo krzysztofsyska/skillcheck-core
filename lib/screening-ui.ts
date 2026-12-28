@@ -3,7 +3,9 @@ import type { ScreeningAnalysisVersion, ScreeningCriterionResult, ScreeningRevie
 export const ratingLabels = { insufficient_data: 'Brak wystarczających danych', below: 'Poniżej wymagań', meets: 'Spełnia wymagania', above: 'Powyżej wymagań' } as const;
 export const statusLabels = { ready: 'Gotowe do analizy', pending: 'Oczekuje na analizę', processing: 'Analiza w toku', completed: 'Analiza ukończona', failed: 'Analiza nie powiodła się', cancelled: 'Analiza anulowana', stale: 'Wynik nieaktualny' } as const;
 export const reviewLabels = { approved: 'Zatwierdzono', approved_with_changes: 'Zatwierdzono z korektami', needs_reanalysis: 'Wymaga ponownej analizy' } as const;
-export type ScreeningFormState = { error?: string; message?: string; saved?: boolean };
+// unknown (SC-005ao, #996): wynik wcześniejszej próby zapisu z tego formularza nie jest znany; znika dopiero po udanym zapisie.
+export type ScreeningFormState = { error?: string; message?: string; saved?: boolean; unknown?: true };
+export const checkReview = 'Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.';
 export type ScreeningRoute = { companyId: string; recruitmentId: string; applicationId: string };
 export const screeningPath = (r: ScreeningRoute) => `/dashboard/${r.companyId}/recruitments/${r.recruitmentId}/applications/${r.applicationId}/screening`;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
