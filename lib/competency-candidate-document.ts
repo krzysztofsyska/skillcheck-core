@@ -32,6 +32,14 @@ export function candidateDocument(nonce:string) {
     if(el('unsaved').textContent!==text) el('unsaved').textContent=text;
   }
   function send(operation,fields) {sending=true;mark();return call(operation,fields);}
+  // Submitting deletes the draft and the server does not compare versions then, so a tab with an older
+  // text asks first. A change between this check and the submission is still possible.
+  async function check() {
+    const view=await send('inspect').catch(e=>{throw failure(e.message,'check');});
+    if(view?.state==='submitted') throw failure('submitted','check');
+    if(view?.state!=='in_progress'||!Number.isSafeInteger(view.draft?.version)) throw failure('invalid','check');
+    if(view.draft.version!==version) throw failure('changed','check');
+  }
   function show(view) {
     for(const id of ['start','work','receipt']) el(id).hidden=true;
     if(view.state==='submitted') {
@@ -59,6 +67,12 @@ export function candidateDocument(nonce:string) {
     if(linked&&(op==='bootstrap'||op==='exchange')) return 'Nie udało się teraz otworzyć zadania. Odczekaj minutę i otwórz link z wiadomości jeszcze raz.';
     if(op==='inspect'&&status==='403') return 'Aby otworzyć zadanie, użyj linku z wiadomości.';
     if((op==='inspect'||op==='start')&&status==='404') return 'Zadanie nie jest teraz dostępne. Napisz do osoby, która przysłała link.';
+    if(op==='check') {
+      if(status==='changed') return 'Nie wysłaliśmy tej odpowiedzi. W innej karcie lub oknie zapisano w międzyczasie inną wersję szkicu. Skopiuj swój tekst, odśwież stronę, porównaj go z zapisanym szkicem i wyślij właściwą wersję.';
+      if(status==='submitted') return 'Nie wysłaliśmy tekstu z tej karty, bo odpowiedź na to zadanie została już wysłana wcześniej, na przykład z innej karty. Wysłanej odpowiedzi nie można zmienić. Jeśli chcesz zachować ten tekst, skopiuj go. W razie wątpliwości napisz do osoby, która przysłała link.';
+      if(status==='404') return 'Nie wysłaliśmy tej odpowiedzi: zadanie nie jest teraz dostępne lub czas minął. Skopiuj ją i napisz do osoby, która przysłała link.';
+      return 'Nie wysłaliśmy tej odpowiedzi, bo nie udało się sprawdzić stanu zadania. Skopiuj ją, odśwież stronę, wklej i wyślij jeszcze raz.';
+    }
     if((op==='save'||op==='submit')&&status==='404') return 'Zadanie nie jest teraz dostępne i tej zmiany nie zapisano. Skopiuj swoją odpowiedź i napisz do osoby, która przysłała link.';
     return null;
   }
@@ -85,8 +99,10 @@ export function candidateDocument(nonce:string) {
       version=result.version;confirmed=draft;el('message').textContent='Szkic zapisany.';
     });
     el('submit').onclick=()=>run(async()=>{
-      if(!el('answer').value.trim()){el('message').textContent='Wpisz odpowiedź przed wysłaniem.';return;}
-      show(await send('submit',{answer:{workSample:el('answer').value},requestKey:crypto.randomUUID()}));
+      const workSample=el('answer').value;
+      if(!workSample.trim()){el('message').textContent='Wpisz odpowiedź przed wysłaniem.';return;}
+      await check();
+      show(await send('submit',{answer:{workSample},requestKey:crypto.randomUUID()}));
     });
     run(async()=>{
       try {
