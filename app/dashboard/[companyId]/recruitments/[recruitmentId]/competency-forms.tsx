@@ -17,17 +17,18 @@ type GrantAction=(state:CompetencyActionState,form:FormData)=>Promise<Competency
 function useGrantAction(command:GrantAction,showLink:(link:string|undefined)=>void){
  const [requestKey,setRequestKey]=useState('');useEffect(()=>setRequestKey(crypto.randomUUID()),[]);
  const retry=useRef<GrantAction|null>(null);
- const [state,action,pending]=useActionState(async(_state:CompetencyActionState,form:FormData):Promise<CompetencyActionState>=>{
+ const [state,action,pending]=useActionState(async(previous:CompetencyActionState,form:FormData):Promise<CompetencyActionState>=>{
   // Preserve the original operation/revision as well as its key until a known
   // receipt. A refreshed row must not turn an uncertain retry into a rotation.
   const current=retry.current??=command;
   showLink(undefined);
   try{
-   const result=await current({},form);
+   // Only the unknown flag goes back to the server, never the one-time link.
+   const result=await current(previous.unknown?{unknown:true}:{},form);
    if(result.confirmed){retry.current=null;setRequestKey(crypto.randomUUID());}
    showLink(result.link);
    return result;
-  }catch{return {error:'Nie znamy wyniku operacji. Ponów ją, aby sprawdzić zapis. Poprzedniego podglądu linku nie należy używać.'};}
+  }catch{return {error:'Nie znamy wyniku operacji. Ponów ją, aby sprawdzić zapis. Poprzedniego podglądu linku nie należy używać.',unknown:true};}
  },{});
  return {state,action,pending,requestKey};
 }
