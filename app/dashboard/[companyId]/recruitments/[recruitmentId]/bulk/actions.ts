@@ -13,8 +13,9 @@ const deps: BulkActionDeps = { access: companyAccess, pump: pumpWithSession, aiE
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Reserves package slots and registers the file list; uploads follow file by file. */
-export async function createBulkBatch(companyId: string, recruitmentId: string, requestKey: string, files: BulkFileMeta[]): Promise<CreatedBatch> {
-  return createBulkBatchCore(deps, companyId, recruitmentId, requestKey, files);
+export async function createBulkBatch(companyId: string, recruitmentId: string, requestKey: string, files: BulkFileMeta[],
+  earlierUnknown = false): Promise<CreatedBatch> {
+  return createBulkBatchCore(deps, companyId, recruitmentId, requestKey, files, earlierUnknown === true);
 }
 
 /** Ends uploading; unsent files give their package slots back. */
