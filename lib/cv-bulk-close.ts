@@ -22,3 +22,8 @@ export function createBatchCloser(close: () => Promise<CloseResult>) {
     }
   };
 }
+
+// SC-005at (#1044): shown when nobody can tell whether the batch was created. Clicking again sends the same request
+// key, so the database returns the same batch; a refresh or a new file pick would make a second one.
+export const batchUnknown = 'Nie wiemy, czy paczka została utworzona. Nie odświeżaj strony i nie wybieraj plików ponownie. '
+  + 'Kliknij „Rozpocznij przetwarzanie” jeszcze raz — jeśli paczka już powstała, zostanie wznowiona ta sama.';
