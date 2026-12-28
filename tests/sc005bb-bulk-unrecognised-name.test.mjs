@@ -187,6 +187,32 @@ for (const [text, candidate] of [
   });
 }
 
+// Zwykłe CV nie są zatrzymywane (dwie uwagi Codex w PR #1100).
+for (const [text, candidate, kept] of [
+  ['Jan Kowalski\nO mnie\nNazywam się Jan Kowalski. Posiadam doświadczenie w analizie danych.\nSQL', 'Jan Kowalski', /Posiadam doświadczenie/],
+  ['Nazywam się Jan Kowalski. Mam 30 lat.\nSQL', 'Jan Kowalski', /Mam 30 lat/],
+  ...['', ':'].map(colon => [`John Smith\njohn.smith@example.com\nWork experience\nName and address of employer${colon}\nMicrosoft Corporation, London\nMain activities: SQL, Python`, 'John Smith', /Microsoft Corporation, London/]),
+  ['John Smith\njohn.smith@example.com\nEducation\nName and type of organisation providing education and training\nOxford Brookes\nSQL', 'John Smith', /Oxford Brookes/],
+]) {
+  test(`zwykłe CV przechodzi: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text);
+    assert.equal(identity(saved), candidate);
+    assert.doesNotMatch(saved.redacted_text, /Kowalski|Smith/i);
+    assert.match(saved.redacted_text, kept);
+  });
+}
+for (const text of [
+  'Nazywam się Anna Maria. Kowalska jest moim nazwiskiem.\nSQL',
+  'Nazywam się Jan Kowalski Qwerty. Posiadam doświadczenie.\nSQL',
+  'Name and address of candidate: Xymena Qwerty Testowa, London\nSQL',
+]) {
+  test(`nazwisko nie przechodzi: ${JSON.stringify(text)}`, () => {
+    let saved;
+    try { saved = extract(text); } catch (error) { assert.ok(held(error)); return; }
+    assert.doesNotMatch(saved.redacted_text, /Kowalsk|Qwerty|Xymena|Testowa/i);
+  });
+}
+
 test('CV w dwóch kolumnach: nazwisko pod sekcjami z boku jest rozpoznane', () => {
   const saved = extract('KONTAKT\n600 700 800\nUMIEJĘTNOŚCI\nMicrosoft Excel\nJAN PRZYKŁADOWY\nHandlowiec');
   assert.equal(identity(saved), 'Jan Przykładowy');

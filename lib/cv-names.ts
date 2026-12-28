@@ -56,6 +56,8 @@ const KINDS = ['reversed', 'full', 'weak', 'first', 'last'] as const;
 const OWN_WORD = /kandydat|aplik|uczestni|pracownik|wnioskodawc|zglaszaj|ubiega|candidate|applicant/;
 const OWN_SUFFIX = new RegExp(String.raw`^ (?:kandydat|aplik|uczestni|pracownik|wnioskodawc|zgłaszaj)\p{L}*(?:/\p{L}+)?`, 'iu');
 const OTHER_WORD = /ojc|matk|rodzic|opiekun|przelozon|referent|referencj|osoby|polecaj|kierownik|promotor|malzon|panienski|rodow/;
+/** "Name and address of employer", "Name and type of organisation": a field of a company, with or without a colon. */
+const COMPANY_FIELD = /^ (?:(?:and|&) \p{L}+ )?of (?:the |your |current |previous )?(?:employer|company|firm|business|organi[sz]ation|institution|school|university)(?!\p{L})/iu;
 /** Labels of other fields: in a table they are headers, not values. */
 const FIELD_LABEL = new RegExp(String.raw`^(?:tel|telefon|e-?mail|adres|data|miejsce|miejscowosc|wiek|obywatelstwo|stanowisko|phone|address|date|nationality|position|plec|pesel|miasto|kraj|wojewodztwo|narodowosc|zawod|numer|nr|kod|city|country)(?![\p{L}\p{N}])`, 'u');
 
@@ -264,6 +266,7 @@ function labelsIn(text: string): Label[] {
       let kind = part ? labelOf(part) : undefined;
       if (!kind) continue;
       let rest = part.match(LABELS[kind])![1].replace(PAREN_SUFFIX, '');
+      if (kind === 'full' && COMPANY_FIELD.test(rest)) continue;
       let own = true;
       const colon = rest.slice(0, 45).search(/[:=]| [-–—] /);
       const qualifier = colon > 0 ? rest.slice(0, colon).trim() : '';
@@ -440,12 +443,13 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
     let rest = nameValue(value).replace(DATA, ',');
     if (WITHHELD.test(rest) || (nextLine && otherField(rest))) return false;
     const run: string[] = [];
-    let index = 0, dangling = false;
+    let index = 0, dangling = false, stopped = false;
     const read = () => {
       for (;;) {
         const word = rest.match(NEXT_WORD);
         if (!word || !(isGone(word[1]) || isParticle(word[1]))) break;
         dangling = isParticle(word[1]);
+        stopped = !dangling && word[1].length > 2 && word[0].endsWith('.');
         if (!dangling) run.push(word[1]);
         rest = rest.slice(word[0].length);
       }
@@ -483,6 +487,8 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
     if (kind === 'reversed' && run.length > 2 && !run.some(isFirstName)) return true;
     // Only given names so far, or an initial instead of the surname: the surname may still come.
     const open = (kind === 'first' && !hasSurname) || (!field && (run.every(isFirstName) || run.some(word => word.length === 1)));
+    // "Nazywam się Jan Przykładowy. Posiadam doświadczenie": a whole name, a full stop and the next sentence.
+    if (stopped && !open && /^\s+\p{Lu}\p{Ll}*\s+[\p{Ll}\d]/u.test(rest)) return false;
     if (clean(rest)) {
       // Other words stand directly after the name: "Anna Testowa vel Qwerty", "Anna Testowa / Qwerty".
       const words = (rest.split(/[,;|:\d]/)[0].match(ANY_WORD) ?? []) as string[];
