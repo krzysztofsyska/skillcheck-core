@@ -5,10 +5,9 @@ import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
 import { parsePosition } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
-import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, unknownPositionEdit, writeRejected, type EditorState } from "../../../lib/write-result";
 
 const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
-const unknownPositionEdit = "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.";
 const unknownRecruitment = "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście.";
 // SC-005ap (#1015): profil i oznaczenie można zapisać drugi raz bez szkody. Nowa karta, bo odświeżenie tej strony
 // usuwa niezapisany tekst z jej formularzy.
@@ -47,8 +46,10 @@ export async function setRequirementFlag(companyId: string, positionId: string, 
   return { saved: true };
 }
 
-export async function savePosition(companyId: string, positionId: string | null, state: EditorState, form: FormData): Promise<EditorState> {
-  const unknown = positionId ? unknownPositionEdit : unknownPosition;
+// SC-005be (#1107): edycja przechodzi tylko dla wersji stanowiska, od której zaczął się formularz (updatedAt), więc zmiana
+// z innego okna nie ginie po cichu. updatedAt to tekst z bazy: obiekt Date gubi mikrosekundy i zapis nigdy by nie przeszedł.
+export async function savePosition(companyId: string, opened: { id: string; updatedAt: string } | null, state: EditorState, form: FormData): Promise<EditorState> {
+  const unknown = opened ? unknownPositionEdit : unknownPosition;
   const access = await accessForSave(companyAccess(companyId));
   // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
   if (!access) return state.unknown ? { error: unknown, unknown: true } : { error: accessReadFailed };
@@ -56,15 +57,33 @@ export async function savePosition(companyId: string, positionId: string | null,
   if (!canEdit) return readOnly(state);
   let input;
   try { input = parsePosition(form); } catch (error) { return afterUnknown(state, error instanceof Error ? error.message : "Sprawdź formularz.", unknown); }
-  const query = positionId
-    ? client.from("positions").update(input).eq("company_id", companyId).eq("id", positionId)
+  const saved = (id: string, stamp?: string) => {
+    revalidatePath("/dashboard/" + companyId);
+    // Nowa wersja w adresie: strona zaczyna wtedy formularz od nowa, od właśnie zapisanych danych.
+    redirect("/dashboard/" + companyId + "/positions/" + id + "?saved=1" + (stamp ? "&v=" + encodeURIComponent(stamp) : ""));
+  };
+  const query = opened
+    ? client.from("positions").update(input).eq("company_id", companyId).eq("id", opened.id).eq("updated_at", opened.updatedAt)
     : client.from("positions").insert({ ...input, company_id: companyId });
-  const { data, error } = await query.select("id").single();
+  const { data, error } = await query.select("id,updated_at").single();
+  // PGRST116 to zero wierszy: ta próba na pewno nic nie zapisała, a odczyt mówi tylko dlaczego.
+  if (opened && error?.code === "PGRST116") {
+    const notSaved = state.unknown ? retryRefused : "Zmiany nie zostały zapisane.";
+    const current = await client.from("positions").select("title,description,tasks,kpis,autonomy_level,required_competencies,required_behaviors,updated_at").eq("company_id", companyId).eq("id", opened.id).maybeSingle();
+    if (current.error) return afterUnknown(state, `Nie udało się sprawdzić aktualnych danych stanowiska. ${notSaved}`, unknown);
+    // Bez stanowiska ta strona już się nie otworzy, więc nie odsyłamy na nią po wynik.
+    if (!current.data) return { error: `Tego stanowiska nie można teraz edytować: nie jest już dostępne. ${notSaved}`, ...(state.unknown && { unknown: true }) };
+    const { updated_at, ...row } = current.data;
+    // Wiersz jest widoczny i niezmieniony, więc zapis zatrzymało prawo edycji odebrane po sprawdzeniu dostępu.
+    if (updated_at === opened.updatedAt) return readOnly(state);
+    // Zgubiona odpowiedź: wcześniejsza próba zapisała dokładnie te dane.
+    if ((Object.keys(row) as (keyof typeof row)[]).every(key => JSON.stringify(row[key]) === JSON.stringify(input[key]))) return saved(opened.id, updated_at);
+    return afterUnknown(state, `To stanowisko zmieniło się po otwarciu tej strony. ${notSaved} Otwórz to stanowisko w nowej karcie, porównaj je z tekstem wpisanym tutaj i w nowej karcie wprowadź swoje poprawki.`, unknown);
+  }
   if (error && writeRejected(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu.", unknown);
   // Edycja powtórzona nie tworzy drugiego rekordu, więc wystarczy sprawdzić stanowisko w nowej karcie.
   if (error || !data) return { error: unknown, unknown: true };
-  revalidatePath("/dashboard/" + companyId);
-  redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
+  return saved(data.id, opened ? data.updated_at : undefined);
 }
 export async function saveProfile(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
