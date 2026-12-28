@@ -136,7 +136,7 @@ async function renderCandidate(pairs, { canEdit = true, applications = [], posit
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
     '../../../../../lib/recruitment-status': recruitmentStatus,
-    '../forms': { AssignmentForm: props => { forms.push(props); return null; } },
+    '../forms': { CandidateDetailsForm: () => null, AssignmentForm: props => { forms.push(props); return null; } },
   });
   const html = toHtml(await mod.default({ params: Promise.resolve({ companyId, candidateId }) }));
   return { html, offered: forms.flatMap(f => f.recruitments.map(r => r.id)), forms, positionReads: fake.positionReads };

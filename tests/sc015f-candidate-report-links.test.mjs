@@ -146,7 +146,7 @@ async function renderCandidate({ canEdit = true, candidateId = ids.anna, tables 
     '../../../../../lib/application-withdrawal': withdrawal,
     '../../../../../lib/screening-closed': screeningClosed,
     '../../../../../lib/recruitment-status': recruitmentStatus,
-    '../forms': { AssignmentForm: () => null },
+    '../forms': { CandidateDetailsForm: () => null, AssignmentForm: () => null },
   });
   const element = await mod.default({
     params: Promise.resolve({ companyId: ids.company, candidateId }),
