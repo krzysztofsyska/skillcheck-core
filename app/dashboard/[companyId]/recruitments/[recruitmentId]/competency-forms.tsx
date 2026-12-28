@@ -10,6 +10,7 @@ import {issueCompetencyGrant,rotateCompetencyGrant,revokeCompetencyGrant,saveCom
 function Status({state}:{state:CompetencyActionState}) {
  return <>{state.error&&<p role="alert">{state.error}</p>}{state.message&&<p role="status">{state.message}</p>}
  {state.link&&<section><h3>Jednorazowy podgląd linku</h3><p>Skopiuj link i przekaż go kandydatowi własnym kanałem. Po odświeżeniu nie pokażemy go ponownie. Nie publikuj linku.</p>
+ {state.linkNote&&<p>{state.linkNote}</p>}
  <label>Link do testu<textarea readOnly value={state.link} rows={3} spellCheck={false}/></label>
  <button type="button" onClick={()=>window.location.reload()}>Zamknij podgląd linku</button></section>}</>;
 }

@@ -1,6 +1,7 @@
 import { evaluateCompetencyTest } from './competency-test.ts';
 import { staffWorkSample } from './competency-staff-response.ts';
 import { COMPETENCY_PACKAGE_MISSING_TEXT } from './competency-package.ts';
+import { polishDateTime } from './polish-date-time.ts';
 import { writeRejected } from './write-result.ts';
 import type { BehaviorRoute } from './behavior-context';
 import type { ExerciseDefinition } from './exercise-definition';
@@ -10,6 +11,19 @@ export const competencyStates={not_started:'Nie rozpoczęto',in_progress:'W trak
  revoked:'Dostęp odwołany',withdrawn:'Dostęp wycofany',unavailable:'Poza shortlistą',expired:'Termin minął'} as const;
 export type CompetencyAccess={grantId:string;definitionId:string;revision:number;startBy:string;
  state:keyof typeof competencyStates;attemptId:string|null;deadlineAt:string|null};
+// SC-014ai (#1110): przed rozpoczęciem liczy się startBy, po rozpoczęciu deadlineAt. Stan „expired” z bazy obejmuje oba
+// przypadki; rozróżnia je tylko attemptId.
+export function competencyAccessText(grant:CompetencyAccess):string {
+ if(grant.state==='expired')return grant.attemptId===null?`Nie rozpoczęto do ${polishDateTime(grant.startBy)}`:
+  `Rozpoczęto, nie wysłano${grant.deadlineAt?` do ${polishDateTime(grant.deadlineAt)}`:' w terminie'}`;
+ return competencyStates[grant.state]+(grant.deadlineAt?` · termin odpowiedzi ${polishDateTime(grant.deadlineAt)}`:
+  grant.state==='not_started'?` · rozpoczęcie do ${polishDateTime(grant.startBy)}`:'');
+}
+/** Zdanie obok jednorazowego linku: do kiedy kandydat może z niego skorzystać. */
+export function competencyLinkNote(grant:Pick<CompetencyAccess,'startBy'|'deadlineAt'>):string {
+ return grant.deadlineAt?`Kandydat już rozpoczął test. Termin odpowiedzi: ${polishDateTime(grant.deadlineAt)}.`:
+  `Kandydat musi rozpocząć test do ${polishDateTime(grant.startBy)}. Przekaż mu ten termin razem z linkiem.`;
+}
 function object(value:unknown):Record<string,unknown> {
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Niezgodne dane testu.');
  return value as Record<string,unknown>;
