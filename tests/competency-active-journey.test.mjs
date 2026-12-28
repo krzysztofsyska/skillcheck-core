@@ -62,7 +62,8 @@ test('C1-C3 synthetic journey: server-authorized work and draft recovery despite
  await page.getByText('Szkic zapisany.').waitFor();await page.reload();
  await page.getByLabel('Twoja odpowiedź').waitFor();assert.equal(await page.getByLabel('Twoja odpowiedź').inputValue(),answer);
  const sent=page.waitForResponse(r=>r.request().postDataJSON()?.operation==='submit');
- await page.getByRole('button',{name:'Wyślij odpowiedź ostateczną'}).click();const {attemptId}=await(await sent).json();
+ await page.getByRole('button',{name:'Wyślij odpowiedź ostateczną'}).click();
+ await page.getByRole('button',{name:'Tak, wyślij'}).click();const {attemptId}=await(await sent).json();
  await page.getByText('Odpowiedź została przyjęta.').waitFor();
  await h.asUser(users.recruiter);
  assert.equal(parseCompetencyAccess(await call('public.list_competency_test_access',[f.application.id])).access[0].state,'submitted');

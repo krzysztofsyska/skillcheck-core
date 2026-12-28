@@ -64,6 +64,7 @@ test('one-time invitation, browser draft recovery, submission and recruiter read
   await second.getByRole('button',{name:'Zapisz szkic'}).click();
   await second.getByText('Szkic zapisany.').waitFor();
   await page.getByRole('button',{name:'Wyślij odpowiedź ostateczną'}).click();
+  await page.getByRole('button',{name:'Tak, wyślij'}).click();
   await page.getByText('W innej karcie lub oknie zapisano').waitFor();
   assert.equal(await page.getByLabel('Twoja zachowana odpowiedź').inputValue(),older);
   page.once('dialog',dialog=>dialog.accept());
@@ -72,10 +73,12 @@ test('one-time invitation, browser draft recovery, submission and recruiter read
   assert.equal(await page.getByLabel('Twoja odpowiedź').inputValue(),answer);
   const receipt = page.waitForResponse(r=>r.request().postDataJSON()?.operation==='submit');
   await page.getByRole('button',{name:'Wyślij odpowiedź ostateczną'}).click();
+  await page.getByRole('button',{name:'Tak, wyślij'}).click();
   const {attemptId} = await (await receipt).json();
   await page.getByText('Odpowiedź została przyjęta.').waitFor();
   await second.getByLabel('Twoja odpowiedź').fill('Tekst wpisany po wysłaniu.');
   await second.getByRole('button',{name:'Wyślij odpowiedź ostateczną'}).click();
+  await second.getByRole('button',{name:'Tak, wyślij'}).click();
   await second.getByText('Nie wysłaliśmy tekstu z tej karty').waitFor();
   assert.equal(await second.getByText('Odpowiedź została przyjęta.').isVisible(),false);
   await e.h.asUser(users.recruiter);
