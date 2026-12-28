@@ -206,8 +206,9 @@ test('przypisanie: PT402 z bazy ma sam tekst o pakiecie, a stan dalej pamięta w
 
 test('oba formularze zaczynają od pustego stanu, oddają akcji poprzedni stan i mają nazwy podane w radach', async () => {
   const used = [];
-  const react = { useActionState: (...args) => { used.push(args); return [{}, () => {}, false]; }, useState: value => [value, () => {}], useRef: current => ({ current }) };
-  const { PairedAssessorAssignmentForm, PairedAssessorForm } = load(DIR + 'paired-assessor-form.tsx', { react, [UP + 'behavior-assessment']: behavior });
+  const react = { useActionState: (...args) => { used.push(args); return [{}, () => {}, false]; }, useState: value => [typeof value === 'function' ? value() : value, () => {}], useRef: current => ({ current }) };
+  const { PairedAssessorAssignmentForm, PairedAssessorForm } = load(DIR + 'paired-assessor-form.tsx', { react, [UP + 'behavior-assessment']: behavior,
+    [UP + 'unsaved-changes']: { useUnsavedChangesWarning() {} } });
   const reply = { error: 'x', unknown: true }, seen = [], action = async (previous, form) => { seen.push([previous, form]); return reply; };
   const html = [PairedAssessorAssignmentForm({ action, options: [] }), PairedAssessorForm({ action, definition })].map(element => JSON.stringify(element));
   for (const [index, legend] of ['Przypisz dwie osoby', 'Twój niezależny arkusz'].entries()) {

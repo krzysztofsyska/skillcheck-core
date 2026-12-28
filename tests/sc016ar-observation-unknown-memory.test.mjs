@@ -176,6 +176,7 @@ function mount(save) {
     'next/navigation': navigation,
     [lib + 'behavior-assessment']: behavior,
     [lib + 'exercise-observation']: observation,
+    [lib + 'unsaved-changes']: { useUnsavedChangesWarning() {} },
     './exercise-observation-actions': { saveExerciseObservations: save },
   });
   const entry = { version: 2, work_sample: '', observations: [{ criterionIndex: 0, rating: 'meets', evidence: 'x' }] };

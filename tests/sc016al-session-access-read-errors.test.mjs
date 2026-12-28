@@ -188,10 +188,11 @@ for (const item of cases) {
 
 // „Wpisana treść pozostaje w formularzu” jest prawdą tylko, gdy formularz anuluje reset, który React robi po każdej akcji.
 test('formularze sesji i arkusza anulują reset po odmowie', () => {
-  const react = { useActionState: () => [{ error: TEXT_STAYS }, () => {}, false], useState: initial => [initial, () => {}] };
+  const react = { useActionState: () => [{ error: TEXT_STAYS }, () => {}, false], useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] };
   const forms = [
     load(`${base}assessment-center/forms.tsx`, { react }).AcSessionForm({ action: () => {}, legend: '', button: '', saved: '' }),
-    load(`${base}paired-assessor-form.tsx`, { react, '../../../../../lib/behavior-assessment': behavior })
+    load(`${base}paired-assessor-form.tsx`, { react, '../../../../../lib/behavior-assessment': behavior,
+      '../../../../../lib/unsaved-changes': { useUnsavedChangesWarning() {} } })
       .PairedAssessorForm({ action: () => {}, definition: sheetDefinition }),
   ];
   for (const element of forms) {
