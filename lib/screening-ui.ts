@@ -6,6 +6,9 @@ export const reviewLabels = { approved: 'Zatwierdzono', approved_with_changes: '
 // unknown (SC-005ao, #996): wynik wcześniejszej próby zapisu z tego formularza nie jest znany; znika dopiero po udanym zapisie.
 export type ScreeningFormState = { error?: string; message?: string; saved?: boolean; unknown?: true };
 export const checkReview = 'Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.';
+// SC-005as (#1039): ekran analizy pokazuje „Stan analizy” i, gdy są już analizy, listę „Historia analiz”.
+export const checkAnalysis = 'Wybierz „Odśwież stan” i sprawdź „Stan analizy” oraz listę „Historia analiz”, zanim spróbujesz ponownie.';
+export const analysisUnknown = `Nie wiemy, czy analiza się rozpoczęła. ${checkAnalysis}`;
 export type ScreeningRoute = { companyId: string; recruitmentId: string; applicationId: string };
 export const screeningPath = (r: ScreeningRoute) => `/dashboard/${r.companyId}/recruitments/${r.recruitmentId}/applications/${r.applicationId}/screening`;
 export const isUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

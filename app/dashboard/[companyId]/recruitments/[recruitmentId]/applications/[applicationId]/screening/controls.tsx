@@ -1,10 +1,10 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { startAnalysis, retryAnalysis, reviewAnalysis, addToShortlist, removeFromShortlist } from './actions';
-import { checkReview, ratingLabels, reviewLabels, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { analysisUnknown, checkReview, ratingLabels, reviewLabels, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { afterUnknown } from '../../../../../../../../lib/write-result';
 import type { ShortlistSource } from '../../../../../../../../lib/screening-shortlist';
 import type { ScreeningCriterionResult, ScreeningResultReview, ScreeningCriterionReviewOverride } from '../../../../../../../../lib/supabase/database.types';
@@ -25,8 +25,11 @@ export function RefreshStatus({ active }: { active: boolean }) {
 }
 
 export function AnalysisControl({ route, requestId, retryId, label, disabled, upgrade = false }: { route: ScreeningRoute; requestId: string; retryId?: string; label: string; disabled: boolean; upgrade?: boolean }) {
-  const action = retryId ? retryAnalysis.bind(null, route, retryId) : startAnalysis.bind(null, route);
-  const [state, submit, pending] = useActionState(action, {});
+  const [state, submit, pending] = useActionState(async (previous: ScreeningFormState, form: FormData): Promise<ScreeningFormState> => {
+    try { return await (retryId ? retryAnalysis(route, retryId, previous, form) : startAnalysis(route, previous, form)); }
+    // SC-005as: bez odpowiedzi serwera też nie wiadomo, czy analiza ruszyła; wyjątek zastąpiłby stronę ekranem błędu.
+    catch (error) { unstable_rethrow(error); return { error: analysisUnknown, unknown: true }; }
+  }, {});
   return <form action={submit}>
     <input type="hidden" name="requestId" value={requestId} />
     {upgrade && <input type="hidden" name="upgrade" value="evidence" />}
