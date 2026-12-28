@@ -1,5 +1,5 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, joinBrokenSurnames, LABEL_WORD, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
   withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
@@ -275,7 +275,8 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   redact: (text: string, names: string[]) => string): BulkExtraction {
   // Same normalisation as the redactor: digits or names split by invisible characters, Unicode
   // hyphens or non-breaking spaces must be found and redacted.
-  text = normalizeForRedaction(text);
+  // The normalisation drops a soft hyphen, but at the end of a line it says that the word continues below.
+  text = normalizeForRedaction(text.replace(/\u00AD(?=[ \t]*\n)/g, '-')).replace(/\u2010/g, '-');
   const email = detectEmail(text);
   const phone = detectPhone(text);
   const isPlainWord = (word: string) => isJobWord(word) || HEADING.test(word);
@@ -302,10 +303,10 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
     const header = detectName(lines.join('\n'), isThing)
       // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line.
       ?? detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), isThing);
-    if (!header) return null;
+    if (!header || wordsOf(header).some(word => LABEL_WORD.test(word))) return null;
     const names = [...labelled.own, ...known.names];
     // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
-    if (names.length && (isHeadline(wordsOf(header)) || wordsOf(header).some(word => LABEL_WORD.test(word)))) return null;
+    if (names.length && isHeadline(wordsOf(header))) return null;
     // "Programista Jan Przykładowy" repeats a known name with a job title.
     if (names.some(n => wordsOf(header).every(word => wordsOf(n).includes(word) || isPlainWord(word)) && wordsOf(n).every(word => wordsOf(header).includes(word)))) return null;
     return withParticles(header, part.split('\n').map(withoutDegrees));
@@ -354,15 +355,17 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const all = [...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])];
   const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
-  // A labelled value we read only in part would leave the rest of the name in the text.
-  if (labelled.partial || names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
+  if (names.length > MAX_NAME_PARTS || labelHoldsName(joined.text, names, isPlainWord)
+    // Something was read as a name, but it is not the candidate we would save.
+    || (!name && (known.names.length || labelled.own.length))
+    || (labelled.nameless && !(name && wordsOf(name).some(word => labelled.parts.some(part => part.toLowerCase() === word.toLowerCase()))))) throw new BulkIntakeError('bad_format');
   const redacted = redact(text, names);
   // Detection and redaction must never drift apart: the approved text goes to the AI provider without
   // a human check, so a phone, an e-mail or a possible name still visible after redaction stops the file.
   // Normalise provider-bound text again: invisible characters introduced by
   // a failed redactor must not hide a residual name, telephone or e-mail.
   const inspected = normalizeForRedaction(redacted);
-  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(inspected, n))
+  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(inspected, n)) || labelled.parts.some(part => unredactedCandidateName(inspected, { first: part, last: part }))
     || mayHoldName(inspected, { found, sure, contact: !!(email || phone), isPlainWord })) {
     throw new BulkIntakeError('bad_format');
   }

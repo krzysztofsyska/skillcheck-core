@@ -15,6 +15,8 @@ import * as cvText from '../lib/cv-text.ts';
 
 const { buildExtraction, BulkIntakeError, errorLabel } = bulk;
 const extract = text => buildExtraction(text, 4, false, cvText.suggestRedaction);
+// Czas procesora, a nie zegara: test nie zależy od tego, jak zajęta jest maszyna.
+const cpu = () => { const used = process.cpuUsage(); return (used.user + used.system) / 1000; };
 const held = error => error instanceof BulkIntakeError && error.reason === 'bad_format';
 
 // [nagłówek CV, imię, nazwisko]
@@ -138,17 +140,17 @@ test('stanowisko w jednej linii z nazwiskiem nie jest częścią nazwiska i zost
 test('tysiące różnych nazwisk w spreparowanym pliku nie blokują serwera', () => {
   const letters = n => String.fromCharCode(97 + n % 26, 97 + (n / 26 | 0) % 26, 97 + (n / 676 | 0) % 26);
   const text = Array.from({ length: 6000 }, (_, n) => `Name: Jan Q${letters(n)}`).join('\n').slice(0, 99_000);
-  const started = Date.now();
+  const started = cpu();
   assert.throws(() => extract(text), held);
-  assert.ok(Date.now() - started < 1500);
+  assert.ok(cpu() - started < 1500);
 });
 
 test('długi, złośliwy tekst nie blokuje serwera', () => {
-  const started = Date.now();
+  const started = cpu();
   for (const piece of ['A-', 'A ', 'Jan ', 'Imię: ', 'Nazywam się ', 'CV\n', "A'"]) {
     try { extract(piece.repeat(1e5).slice(0, 99_990) + 'x'); } catch (error) { assert.ok(held(error)); }
   }
-  assert.ok(Date.now() - started < 5000);
+  assert.ok(cpu() - started < 5000);
 });
 
 // --- poprawki po recenzji PR #1100 --------------------------------------------------------------------------------------
@@ -313,11 +315,69 @@ for (const sections of [
 
 test('powtarzane fragmenty etykiet, tytułów i adresów nie blokują serwera', () => {
   for (const piece of ['ul. Jana ', '1. ', 'mgr ', 'J. ', 'Imię (', 'Imię: a ', 'Imię|Nazwisko\n', 'Xx Yy - ', '(Aa', 'z domu ', 'Jan\t', 'Szpital Jana ', 'Referencje\n']) {
-    const started = Date.now();
+    const started = cpu();
     try { extract(piece.repeat(1e5).slice(0, 99_990) + 'x'); } catch (error) { assert.ok(held(error)); }
-    assert.ok(Date.now() - started < 1500, piece);
+    assert.ok(cpu() - started < 1500, piece);
   }
 });
+
+// --- po etykiecie: całe nazwisko jest przeczytane i usunięte albo plik jest zatrzymany ------------------------------------
+const rest = '\nDoświadczenie\nExcel, SQL';
+for (const text of [
+  // Imię spoza listy i dalsze dane w tej samej linii.
+  'Dane osobowe: Xymena Qwerty, ur. 1990', 'Kandydat: Mykhailo Testenko, ur. 1990', 'CV: Brajan Kowalski, ur. 1990',
+  'Dane osobowe: Brajan Kowalski ur. 1990', 'Dane osobowe: ur. 1990, Brajan Kowalski', 'CV - Brajan Kowalski - Kierowca', 'CV 2024 Brajan Kowalski',
+  'Aplikant: Brajan Kowalski, ur. 1990', 'CV Kowalski', 'Kandydat: brajan kowalski, ur. 1990', 'Imię i nazwisko: Kowalski, Brajan, ur. 1990', 'Name: Kowalski, Brajan',
+  // Nie wolno też zapisać „Truck Driver” jako kandydata.
+  'Dane osobowe: Brajan Kowalski, ur. 1990\nTruck Driver\n600 700 800', 'Kandydat: brajan kowalski\nTruck Driver', 'Imię:\nJan\nNazwisko:\nKucharz\nTruck Driver',
+  // Nazwisko przechodzi do następnej linii.
+  'Imię i nazwisko: Anna Kowalska-\nKucharz\nTelefon: 600 700 800\nanna.kowalska@example.com',
+  'Imię i nazwisko: Anna Kowalska\u2011\nKucharz', 'Imię i nazwisko: Anna Kowalska\u00AD\nKucharz',
+  'Imię i nazwisko: Anna Maria\nKowalska\nTelefon: 600 700 800\nanna.kowalska@example.com', 'Imię i nazwisko: Anna Maria\nKucharz',
+  'Imię i nazwisko: Jan van der\nTestowy', 'Imię i nazwisko: Anna\nKowalska', 'Imię i nazwisko: Anna\n\nKowalska', 'Imię i nazwisko:\nXymena\nQwerty',
+  'Dane osobowe\nXymena\nQwerty', 'Imię i nazwisko: Anna Kowalska\n-Nowak', 'Imię i nazwisko: Anna Kowalska\n- Nowak, ur. 1990', 'Imię i nazwisko: Anna Kowalska\nNowak',
+  'CV\nAnna Kowalska\nNowak', 'Nazwisko: Kowalska\nNowak\nImię: Anna', 'Nazywam się Brajan\nKowalski i mam 30 lat', 'Imię i nazwisko: Brajan K.\nKowalski',
+  'Imię i nazwisko | Anna Kowalska\n-Nowak | kucharz', 'Imię i nazwisko: Brajan | Kowalski',
+  // Reszta nazwiska w tej samej linii.
+  'Imię i nazwisko: Anna Kowalska vel Nowak', 'Imię i nazwisko: Anna Kowalska / Nowak', 'Mam na imię Brajan, a na nazwisko Kowalski', 'Imię i nazwisko: B r a j a n',
+]) {
+  test(`po etykiecie nie ma całego nazwiska, plik jest zatrzymany: ${JSON.stringify(text)}`, () => assert.throws(() => extract(text + rest), held));
+}
+
+for (const [text, expected] of [
+  ['Imię i nazwisko: Anna Kowalska\u2011\nNowak', 'Anna Kowalska-Nowak'],
+  ['Imię i nazwisko: Anna Kowalska\u00AD\nNowak', 'Anna Kowalska-Nowak'],
+  ['Imię i nazwisko: Anna\u00ADmaria Kowalska', 'Annamaria Kowalska'],
+  ['Imię i nazwisko\nKowalska Anna (30 lat)\nTruck Driver', 'Anna Kowalska'],
+  ['Imię: Anna\nDrugie imię: Maria\nNazwisko: Kowalska', 'Anna Kowalska'],
+  // Świadomy wybór: pod całym nazwiskiem znany zawód albo linia z kilku słów to dalsza treść CV.
+  ['Imię i nazwisko: Anna Kowalska\nKucharz', 'Anna Kowalska'],
+  ['Imię i nazwisko: Anna Kowalska\nTruck Driver', 'Anna Kowalska'],
+  ['Imię i nazwisko: Anna Kowalska\nWarszawa', 'Anna Kowalska'],
+  ['Imię i nazwisko: Anna Kowalska\nul. Polna 5, Kraśnik', 'Anna Kowalska'],
+  ['CV\nJan Kowalski\nHydraulik', 'Jan Kowalski'],
+  ['CV\nJan Kowalski\nKraśnik, ul. Polna 5', 'Jan Kowalski'],
+  ['Dane osobowe\nJan Kowalski\n- komunikatywność', 'Jan Kowalski'],
+]) {
+  test(`po etykiecie jest całe nazwisko, plik przechodzi: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + rest);
+    assert.equal(identity(saved), expected);
+    assert.doesNotMatch(saved.redacted_text, /Anna|Maria|Kowalsk|Nowak|Jan(?!\p{L})/iu);
+    assert.match(saved.redacted_text, /Doświadczenie\nExcel, SQL/);
+  });
+}
+
+for (const text of [
+  'CV: Python Developer', 'CV Magazynier', 'CV Europass', 'CV: Obsługa Klienta, Excel', 'CV\nKierowca kat. B', 'Dane osobowe\nTelefon: brak', 'Dane osobowe\nMężczyzna, 30 lat',
+  'Imię i nazwisko:', 'Imię i nazwisko: ........', 'Imię i nazwisko: XXX', 'Imię:\nNazwisko:\nKucharz', 'Kandydat: K-17', 'Kandydat na stanowisko: Kierowca', 'Imię ojca: brak',
+  'Dane osobowe przetwarzane zgodnie z RODO',
+]) {
+  test(`po etykiecie nie ma nazwiska, CV przechodzi bez zmian: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + rest);
+    assert.equal(saved.redacted_text, text + rest);
+    assert.equal(saved.name_detected, false);
+  });
+}
 
 // --- trasa wgrywania -------------------------------------------------------------------------------------------------
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

@@ -46,7 +46,7 @@ const FIRST = 'imi(?:ę|e|ona)(?: ?/ ?imi(?:ę|e|ona))?', LAST = 'nazwisk(?:o|a)
 const EN_FIRST = '(?:first |given |fore)?names?', EN_LAST = '(?:last |family |sur)names?';
 const FULL_LABEL = `${FIRST}${AND}${LAST}|(?:(?:candidate|applicant)(?:[’']s)? )?full name|${EN_FIRST}${AND}${EN_LAST}|first and last name|(?:candidate|applicant)(?:[’']s)? name|name|ім[’']?я${AND}прізвище|имя${AND}фамилия`;
 const REVERSED_LABEL = `${LAST}${AND}${FIRST}|${EN_LAST}${AND}${EN_FIRST}|прізвище${AND}ім[’']?я|фамилия${AND}имя`;
-const WEAK_LABEL = 'dane osobowe|dane kandydata|dane kandydatki|personal data|personal details|personal information|kandydat(?:ka)?(?: ?/ ?(?:ka|kandydatka))?|candidate|applicant|curriculum vitae|cv|życiorys(?: zawodowy)?|zyciorys(?: zawodowy)?|resume';
+const WEAK_LABEL = 'dane osobowe|dane kandydata|dane kandydatki|personal data|personal details|personal information|kandydat(?:ka)?(?: ?/ ?(?:ka|kandydatka))?|aplikant(?:ka)?|candidate|applicant|curriculum vitae|cv|życiorys(?: zawodowy)?|zyciorys(?: zawodowy)?|resume';
 const FIRST_LABEL = `${FIRST}|first names?|given names?|forenames?`;
 const LAST_LABEL = 'nazwisko|last name|surname|family name';
 const label = (names: string) => new RegExp(`^(?:${names})(?![\\p{L}\\p{N}])(.*)$`, 'iu');
@@ -57,14 +57,14 @@ const OWN_WORD = /kandydat|aplik|uczestni|pracownik|wnioskodawc|zglaszaj|ubiega|
 const OWN_SUFFIX = new RegExp(String.raw`^ (?:kandydat|aplik|uczestni|pracownik|wnioskodawc|zgłaszaj)\p{L}*(?:/\p{L}+)?`, 'iu');
 const OTHER_WORD = /ojc|matk|rodzic|opiekun|przelozon|referent|referencj|osoby|polecaj|kierownik|promotor|malzon|panienski|rodow/;
 /** Labels of other fields: in a table they are headers, not values. */
-const FIELD_LABEL = new RegExp(String.raw`^(?:tel|telefon|e-?mail|adres|data|miejsce|miejscowosc|wiek|obywatelstwo|stanowisko|phone|address|date|nationality|position|plec|pesel)(?![\p{L}\p{N}])`, 'u');
+const FIELD_LABEL = new RegExp(String.raw`^(?:tel|telefon|e-?mail|adres|data|miejsce|miejscowosc|wiek|obywatelstwo|stanowisko|phone|address|date|nationality|position|plec|pesel|miasto|kraj|wojewodztwo|narodowosc|zawod|numer|nr|kod|city|country)(?![\p{L}\p{N}])`, 'u');
 
 const INTRO = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:nazywam się|nazywam sie|mam na imię|mam na imie|my name is)(?![\p{L}\p{N}])[ \t:]*([^\n]{0,120})`, 'giu');
 // "Nazywam się Anna Testowa" alone in a line: the introduction is not a part of the name.
 const INTRO_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:nazywam się|nazywam sie|mam na imię|mam na imie|my name is)(?![\p{L}\p{N}])`, 'giu');
-const MAIDEN = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:z domu|z d\.|de domo|née)[ \t]{1,3}(\p{Lu}[\p{L}’'-]*)`, 'gu');
+const MAIDEN = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:z domu|z d\.|de domo|née|[Dd]rugie imi[ęe]:?|[Mm]iddle name:?)[ \t]{1,3}(\p{Lu}[\p{L}’'-]*)`, 'gu');
 // "Imię i nazwisko: nie podano" is an anonymous CV, not a name.
-const WITHHELD = new RegExp(String.raw`^(?:nie (?:podano|podaję|podaje|dotyczy)|brak|ukryt[eoay]|anonim\p{L}*|do wiadomości|usunięt[eoay]|zanonimizowan[eoay]|poufne|n/a|not provided|hidden|confidential|anonymous|dane osobowe)(?![\p{L}\p{N}])`, 'iu');
+const WITHHELD = new RegExp(String.raw`^(?:nie (?:podano|podaję|podaje|dotyczy)|brak|ukryt[eoay]|anonim\p{L}*|do wiadomości|usunięt[eoay]|zanonimizowan[eoay]|poufne|n/a|not provided|hidden|confidential|anonymous|x{2,}|dane osobowe)(?![\p{L}\p{N}])`, 'iu');
 // Words that end a name written without a comma ("Nazywam się Jan Przykładowy i mam 10 lat doświadczenia").
 const STOP = new Set('i oraz a z ze w we na od do mam jestem and with from i\'m am ur tel telefon e-mail email mail adres data'.split(' '));
 const PARTICLES = new Set('de da di du del dos la van von der den el al bin'.split(' '));
@@ -104,10 +104,9 @@ const SPACED_LETTERS = new RegExp('^\\p{L}(?: +\\p{L}){4,}$', 'u');
 const INITIAL_AND_SURNAME = new RegExp(String.raw`^(?:\p{Lu}\. ?\p{Lu}\p{L}[\p{L}-]*|\p{Lu}\p{L}[\p{L}-]* \p{Lu}\.)$`, 'u');
 const CAPITAL_PAIR = new RegExp('(?<![\\p{L}\\p{N}-])(\\p{Lu}[\\p{L}-]*)[ \\t]+(?=(\\p{Lu}[\\p{L}-]*))', 'gu');
 /** "CV Jan Przykładowy", "Imię Anna": the label is not a part of the name. */
-export const LABEL_WORD = /^(?:cv|imię|imie|imiona|nazwisko|name|surname)$/i;
+export const LABEL_WORD = /^(?:cv|imię|imie|imiona|nazwisko|name|surname|życiorys|zyciorys|resume|kandydat|kandydatka|candidate)$/i;
 const PAREN_SUFFIX = new RegExp(String.raw`^ ?\([\p{Ll} /]{0,30}\)`, 'u');
 const LOWER_QUALIFIER = new RegExp(String.raw`^[\p{Ll}\s/().’'-]+$`, 'u');
-const ANY_CAPITAL = new RegExp(String.raw`\p{Lu}`, 'u');
 const CELL = new RegExp(String.raw`[\p{L}\p{M} ’'\-–—]+`, 'gu');
 const AFTER_ABBREVIATION = new RegExp(String.raw`(?<![\p{L}\p{N}])(?!(?:ul|al|os|pl|im|św|woj|pow|gm|ds)\.)\p{L}{1,12}\. ?(\p{Lu}[\p{L}-]+) (\p{Lu}[\p{L}-]+)$`, 'u');
 const NOT_WORD = new RegExp("[^\\p{L}\\p{M}’'-]+", 'u');
@@ -234,54 +233,35 @@ const spacedSurname = (value: string, isPlainWord: (word: string) => boolean) =>
   return part && !isPlainWord(part) ? [part] : [];
 };
 
-type Labelled = {
-  /** Names of the candidate: labelled in the header or in the personal data. */
-  own: PersonName[];
-  /** Names labelled in another section; they are removed, but they may belong to somebody else. */
-  others: PersonName[];
-  /** The part of `others` that may be the candidate when nothing else is known (not from the references). */
-  uncertain: PersonName[];
-  parts: string[];
-  /** There is a value, but not one we can read. */
-  unread: boolean;
-  /** Only a part of the value was read, so the rest of the name may stay in the text. */
-  partial: boolean;
+/** One name label: what stands next to it and what follows. */
+type Label = {
+  kind: typeof KINDS[number]; part: string; own: boolean; separated: boolean; section: Section;
+  value: string;
+  /** The value stands below the label, or in the next cell, not directly after it. */
+  nextLine: boolean;
+  /** The cells or the lines after the value. */
+  after: string[]; inRow: boolean;
 };
 
-/** The same for a name with an unknown first name, also when the surname is broken at the end of the line. */
-export const restOfSurname = (head: string, name: PersonName, isPlainWord: (word: string) => boolean) => {
-  const last = fold(name.last.split(' ').pop() ?? '');
-  const lines = head.split('\n').map(line => withoutDegrees(line).trim());
-  return lines.flatMap((line, index) => {
-    if (!fold(line).includes(last)) return [];
-    const next = /-$/.test(line) ? (lines[index + 1] ?? '') : '';
-    return [...spacedSurname(line, isPlainWord), ...(ONLY_WORDS.test(next) && !next.includes(' ') ? [next] : [])];
-  });
-};
+// "Imię: Anna Nazwisko: Testowa" on one line is two cells.
+const cellsOf = (line: string) => line.slice(0, 2000).replace(/(:[^:|]{1,60}?) +(?=(?:imię|imie|nazwisko|first name|last name|surname) ?:)/gi, '$1\t').split(/[|•·;\t]/);
+const labelOf = (part: string) => KINDS.find(key => LABELS[key].test(part));
+const isLabel = (part: string) => !!labelOf(part) || FIELD_LABEL.test(fold(part));
 
-/** Names given next to a label or an introduction, anywhere in the text. */
-export function labelledNames(text: string, isPlainWord: (word: string) => boolean): Labelled {
-  const result: Labelled = { own: [], others: [], uncertain: [], parts: [], unread: false, partial: false };
-  let first: string[] = [], last: string[] = [];
+/** Every name label in the text, with its value. */
+function labelsIn(text: string): Label[] {
+  const found: Label[] = [];
   let section: Section = 'candidate';
-  const add = (name: PersonName, own: boolean, where: Section) => {
-    if (own && where === 'candidate') { result.own.push(name); return; }
-    result.others.push(name);
-    if (own && where === 'other') result.uncertain.push(name);
-  };
-  // "Imię: Anna Nazwisko: Testowa" on one line is two cells.
-  const cellsOf = (line: string) => line.slice(0, 2000).replace(/(:[^:|]{1,60}?) +(?=(?:imię|imie|nazwisko|first name|last name|surname) ?:)/gi, '$1\t').split(/[|•·;\t]/);
-  const labelOf = (part: string) => KINDS.find(key => LABELS[key].test(part));
-  const isLabel = (part: string) => !!labelOf(part) || FIELD_LABEL.test(fold(part));
-  const lines = text.split('\n');
+  const lines = text.split('\n').filter(line => line.trim());
+  const rows: string[][] = [];
+  const rowAt = (index: number) => rows[index] ??= cellsOf(lines[index]);
   for (let index = 0; index < lines.length; index++) {
     section = sectionAt(lines[index], section);
     // Table rows and one-line headers: every cell may start with its own label.
-    const cells = cellsOf(lines[index]);
+    const cells = rowAt(index);
     for (let column = 0; column < cells.length; column++) {
       const part = clean(cells[column].replace(NUMBERING, ''));
-      if (!part) continue;
-      let kind = labelOf(part);
+      let kind = part ? labelOf(part) : undefined;
       if (!kind) continue;
       let rest = part.match(LABELS[kind])![1].replace(PAREN_SUFFIX, '');
       let own = true;
@@ -298,61 +278,93 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
         rest = rest.slice(colon);
       } else rest = rest.replace(OWN_SUFFIX, '');
       const separated = /^\s*[:=*.…\-–—]/.test(rest);
-      let value = clean(rest);
-      let nextLine = false;
-      if (!value) {
-        // A table: the value is the next cell, or the same column of the next row.
-        const next = clean(cells[column + 1] ?? '');
-        if (next && !isLabel(next)) value = next;
-        else {
-          const row = lines.slice(index + 1, index + 4).find(line => line.trim()) ?? '';
-          const rowCells = cellsOf(row);
-          value = clean(cells.length > 1 && rowCells.length > 1 ? rowCells[column] ?? '' : row);
-        }
-        nextLine = true;
-      }
-      value = nameValue(value);
-      if (!value || WITHHELD.test(value)) continue;
-      // "Testowa, Anna"
-      const comma = value.match(COMMA_NAME);
-      if (comma && kind !== 'first' && kind !== 'last' && (kind === 'reversed' || isFirstName(comma[1]) || isFirstName(comma[2]))) value = `${comma[1]} ${comma[2]}`;
-      const found = withoutTitle(words(value), isPlainWord);
-      const known = found.some(isFirstName);
-      const looksLikeName = found.length > 0 && !found.every(isPlainWord) && (known || found.every(word => capital(word) || PARTICLES.has(word)));
-      if (kind === 'weak' || nextLine || !separated || !own) {
-        // A section title, a sentence or the next line: it counts only when it looks like a name.
-        // "CV Jan Przykładowy" is a name; "Kandydat Java Developer" and "Imię ojca" are not.
-        const complete = kind === 'first' || kind === 'last' ? found.length === 1 : found.length >= 2;
-        if (!complete || (nextLine && !ONLY_WORDS.test(value))) continue;
-        if (nextLine && isLabel(value)) continue;
-        if (kind === 'weak' && !known) {
-          // "Kandydat: Xymena Qwerty": unknown words count only as a whole short value without job or section words.
-          if (!ONLY_WORDS.test(value) || found.length > 4 || found.length < words(value).length || words(value).length < value.split(' ').length || found.some(isPlainWord)) continue;
-          if (isThing(value) || isHeading(value)) continue;
-          if (!looksLikeName) { if (separated || nextLine || (found.length === 2 && /^(?:cv|curriculum|życiorys|zyciorys|resume)/i.test(part))) { result.parts.push(...found); result.unread = true; } continue; }
-        } else if (!looksLikeName && !(own && nextLine && (kind === 'full' || kind === 'reversed') && found.length <= 4 && !found.some(isPlainWord) && !isHeading(value))) continue;
-      }
-      if (kind !== 'weak') result.parts.push(...spacedSurname(value, isPlainWord));
-      if (kind === 'first' || kind === 'last') {
-        if (own && section === 'candidate') { if (kind === 'first') first = found; else last = found; }
-      } else {
-        const name = person(found, kind === 'reversed');
-        // "Nazwisko i imię" with three unknown words: nobody can tell where the surname ends.
-        if (kind === 'reversed' && !found.some(isFirstName) && found.filter(word => !isParticle(word)).length > 2) result.partial = true;
-        if (name) add(name, own, section);
-        else if (kind !== 'weak') {
-          result.parts.push(...found);
-          result.unread = true;
-          if (ANY_CAPITAL.test(value.slice(found.join(' ').length))) result.partial = true;
-        }
-        continue;
-      }
-      if (!found.length) result.unread = true;
-      result.parts.push(...found);
+      // A table: the value is the next cell, or the same column of the next rows.
+      const right = cells.slice(column + 1, column + 6).map(clean).filter(Boolean);
+      const value = clean(rest);
+      const nextLine = !value, beside = nextLine && right.length > 0 && !isLabel(right[0]);
+      // The same column of the next rows. With the label beside the value, the first column holds the next label.
+      const below = lines.slice(index + 1, index + 6).map((line, offset) => {
+        const row = rowAt(index + 1 + offset);
+        return cells.length < 2 || row.length < 2 ? line : beside ? row[0].trim() || row[column + 1] : row[column] ?? '';
+      });
+      const next = beside ? right.slice(1) : right;
+      const inRow = next.length > 0 && !isLabel(next[0]) && (beside || !nextLine);
+      const list = beside ? [right[0], ...(inRow ? next : below)] : inRow ? next : nextLine || !right.length ? below : [];
+      const after = nextLine ? list.slice(1) : list;
+      found.push({ kind, part, own, separated, section, value: nextLine ? clean(list[0] ?? '') : value, nextLine, after, inRow });
     }
+  }
+  return found;
+}
+
+type Labelled = {
+  /** Names of the candidate: labelled in the header or in the personal data. */
+  own: PersonName[];
+  /** Names labelled in another section; they are removed, but they may belong to somebody else. */
+  others: PersonName[];
+  /** The part of `others` that may be the candidate when nothing else is known (not from the references). */
+  uncertain: PersonName[];
+  parts: string[];
+  /** Something that may be the candidate's name was read, but not as a first name and a surname. */
+  nameless: boolean;
+};
+
+/** The same for a name with an unknown first name, also when the surname is broken at the end of the line. */
+export const restOfSurname = (head: string, name: PersonName, isPlainWord: (word: string) => boolean) => {
+  const last = fold(name.last.split(' ').pop() ?? '');
+  const lines = head.split('\n').map(line => withoutDegrees(line).trim());
+  return lines.flatMap((line, index) => {
+    if (!fold(line).includes(last)) return [];
+    const next = /-$/.test(line) ? (lines[index + 1] ?? '') : '';
+    return [...spacedSurname(line, isPlainWord), ...(ONLY_WORDS.test(next) && !next.includes(' ') ? [next] : [])];
+  });
+};
+
+/** Names given next to a label or an introduction, anywhere in the text. */
+export function labelledNames(text: string, isPlainWord: (word: string) => boolean): Labelled {
+  const result: Labelled = { own: [], others: [], uncertain: [], parts: [], nameless: false };
+  let first: string[] = [], last: string[] = [];
+  const add = (name: PersonName, own: boolean, where: Section) => {
+    if (own && where === 'candidate') { result.own.push(name); return; }
+    result.others.push(name);
+    if (own && where === 'other') result.uncertain.push(name);
+  };
+  for (const { kind, part, own, separated, section, nextLine, value: raw } of labelsIn(text)) {
+    let value = nameValue(raw);
+    if (!value || WITHHELD.test(value)) continue;
+    // "Testowa, Anna"
+    const comma = value.match(COMMA_NAME);
+    if (comma && kind !== 'first' && kind !== 'last' && (kind === 'reversed' || isFirstName(comma[1]) || isFirstName(comma[2]))) value = `${comma[1]} ${comma[2]}`;
+    const found = withoutTitle(words(value), isPlainWord);
+    const known = found.some(isFirstName);
+    const looksLikeName = found.length > 0 && !found.every(isPlainWord) && (known || found.every(word => capital(word) || PARTICLES.has(word)));
+    if (kind === 'weak' || nextLine || !separated || !own) {
+      // A section title, a sentence or the next line: it counts only when it looks like a name.
+      // "CV Jan Przykładowy" is a name; "Kandydat Java Developer" and "Imię ojca" are not.
+      const complete = kind === 'first' || kind === 'last' ? found.length === 1 || (kind === 'last' && own && nextLine && looksLikeName && found.length <= 3 && !found.some(isPlainWord) && !isThing(value) && !isHeading(value)) : found.length >= 2;
+      if (!complete || (nextLine && !ONLY_WORDS.test(value) && !known)) continue;
+      if (nextLine && (isLabel(value) || isThing(value) || isHeading(value))) continue;
+      if (kind === 'weak' && !known) {
+        // "Kandydat: Xymena Qwerty": unknown words count only as a whole short value without job or section words.
+        if (!ONLY_WORDS.test(value) || found.length > 4 || found.length < words(value).length || words(value).length < value.split(' ').length || found.some(isPlainWord)) continue;
+        if (isThing(value) || isHeading(value)) continue;
+        if (!looksLikeName) { if (separated || nextLine || (found.length === 2 && /^(?:cv|curriculum|życiorys|zyciorys|resume)/i.test(part))) { result.parts.push(...found); result.nameless = true; } continue; }
+      } else if (!looksLikeName && !(own && nextLine && (kind === 'full' || kind === 'reversed') && found.length <= 4 && !found.some(isPlainWord) && !isHeading(value))) continue;
+    }
+    if (kind !== 'weak') result.parts.push(...spacedSurname(value, isPlainWord));
+    if (kind === 'first' || kind === 'last') {
+      if (own && section === 'candidate') { if (kind === 'first') first = found; else last = found; }
+    } else {
+      const name = person(found, kind === 'reversed');
+      if (name) add(name, own, section);
+      else if (kind !== 'weak') result.parts.push(...found);
+      continue;
+    }
+    result.parts.push(...found);
   }
   // Separate fields already say which part is which: no guessing of the order ("Imię: Jean", "Nazwisko: Martin").
   if (first.length && last.length) result.own.push({ first: first.map(titleCase).join(' '), last: last.map(titleCase).join(' ') });
+  else if (first.length || last.length) result.nameless = true;
   for (const match of Array.from(text.matchAll(INTRO))) {
     const value = nameValue(match[1]);
     if (WITHHELD.test(value)) continue;
@@ -361,10 +373,141 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     const capitals = found.findIndex(word => !capital(word) && !PARTICLES.has(word));
     found = capitals < 0 ? found : capitals > 0 ? found.slice(0, capitals) : found.slice(0, 2);
     const name = person(found);
-    if (name) result.own.push(name); else { result.parts.push(...found); result.unread = true; }
+    if (name) result.own.push(name); else result.parts.push(...found);
   }
   for (const match of Array.from(text.matchAll(MAIDEN))) result.parts.push(match[1]);
   return result;
+}
+
+/** Towns that often stand right after the name; everything else in one unknown word may be a surname. */
+const CITIES = new Set(`warszawa krakow lodz wroclaw poznan gdansk gdynia sopot szczecin bydgoszcz lublin bialystok katowice czestochowa radom
+torun kielce rzeszow gliwice zabrze olsztyn opole bytom tychy plock elblag koszalin legnica tarnow kalisz polska poland`.split(/\s+/));
+/** Job titles of one word that the job words in lib/cv-bulk.ts do not have (there they would change what counts as a headline). */
+const TITLES = new Set(`hydraulik murarz tynkarz dekarz malarz stolarz lakiernik tokarz frezer operator informatyk mechatronik automatyk elektronik
+geodeta sekretarka kasjer kasjerka piekarz cukiernik barman barmanka fryzjer kosmetolog ratownik farmaceuta psycholog trener trenerka tlumacz
+tlumaczka dziennikarz redaktor listonosz kurier ochroniarz pomocnik driver waiter waitress cook welder electrician cleaner nauczycielka ekonomista`.split(/\s+/));
+const DATA = new RegExp(String.raw`\S*@\S*|(?:https?:|www\.)\S*`, 'gi');
+const PIECES = new RegExp(String.raw`[^\p{L}\p{M} .’'-]+|\.(?= |$)| [-–—]+ ?`, 'u');
+const NEXT_WORD = new RegExp(`^[ ,/(]*(${WORD})\\.?`, 'u');
+const ANY_WORD = new RegExp(WORD, 'gu');
+const SENTENCE_WORD = /(?:[aoę]ne|rte|ęte|nie|ych|ego|ują|uje|ada)$/i;
+const HYPHEN_START = /^\s*[-–—]/;
+const ADDRESS = /(?:[ ,]ul\.|\d{2}-\d{3})/i;
+const STREET = /^(?:ul|al|os|pl)\. ?/i;
+const HYPHEN_END = /^\s*[-–—]+\s*$/;
+
+/** The one rule after a name label or an introduction: the value must be a whole name that is being removed. True when it is
+ * not, or when the name may go on in the next line; the file is then held. A label may also stand before something that is
+ * clearly not a name ("CV: Python Developer", "Dane osobowe" above "Telefon: ...", an empty field).
+ * Trade-off: below a whole name one job word ("Kucharz") or a line of several words ("Truck Driver") is read as the next
+ * piece of information, but a single unknown word ("Nowak") holds the file. */
+export function labelHoldsName(text: string, removed: string[], isPlainWord: (word: string) => boolean): boolean {
+  const gone = new Set(removed.flatMap(name => name.toLowerCase().split(' ')));
+  const isGone = (word: string) => gone.has(word.toLowerCase()) || word.toLowerCase().split('-').every(part => gone.has(part));
+  const explained = (word: string) => { const f = fold(word); return isPlainWord(word) || STOP.has(f) || THING_WORDS.has(f) || FIRM_WORDS.has(f) || CITIES.has(f) || TITLES.has(f) || isHeading(word) || f === 'europass'; };
+  const unknown = (word: string) => !isGone(word) && !isParticle(word) && !explained(word);
+  const piecesOf = (value: string) => value.slice(0, 300).replace(DATA, ',').split(PIECES).flatMap(piece => {
+    const pieces: string[][] = [[]];
+    for (const word of piece.split(' ').map(part => part.replace(/^[-’'.]+|[-’'.]+$/g, '')).filter(Boolean)) { if (STOP.has(word.toLowerCase())) pieces.push([]); else pieces[pieces.length - 1].push(word); }
+    return pieces;
+  }).filter(piece => piece.length);
+  /** Two unknown words side by side, or a short piece of unknown words in small letters. */
+  const pairIn = (list: string[]) => {
+    const words = list.filter(word => !isParticle(word));
+    if (TOWNS.has(fold(words.join(' ')))) return false;
+    return words.some((word, index) => index > 0 && unknown(word) && unknown(words[index - 1]) && capital(word) && capital(words[index - 1]))
+      || (words.length > 1 && words.length < 4 && words.every(unknown)) || (words.length === 2 && words.some(isFirstName) && words.some(unknown));
+  };
+  /** This line says something else: a heading, another field, contact data, a date or nothing. */
+  const otherField = (line: string) => !line || isLabel(line) || isHeading(line) || WITHHELD.test(line) || FIELD_LABEL.test(fold(line)) || !ANY_LETTER.test(line.charAt(0))
+    || /^[^:\n]{1,40}:/.test(line) || STREET.test(line) || /^\S*@/.test(line);
+  const labels = labelsIn(text);
+  const hasSurname = labels.some(label => label.kind === 'last' && label.own);
+  const hasFirstName = labels.some(label => label.kind === 'first' && label.own && isGone(label.value.split(' ')[0]));
+  const holds = ({ kind, separated, value, nextLine, after, inRow }: Pick<Label, 'kind' | 'separated' | 'value' | 'nextLine' | 'after' | 'inRow'>) => {
+    const weak = kind === 'weak', field = kind === 'first' || kind === 'last';
+    let rest = nameValue(value).replace(DATA, ',');
+    if (WITHHELD.test(rest) || (nextLine && otherField(rest))) return false;
+    const run: string[] = [];
+    let index = 0, dangling = false;
+    const read = () => {
+      for (;;) {
+        const word = rest.match(NEXT_WORD);
+        if (!word || !(isGone(word[1]) || isParticle(word[1]))) break;
+        dangling = isParticle(word[1]);
+        if (!dangling) run.push(word[1]);
+        rest = rest.slice(word[0].length);
+      }
+    };
+    read();
+    // "ANNA" and "TESTOWA": the name on two lines.
+    const second = nameValue(after[0] ?? '');
+    if (!field && !inRow && run.length === 1 && !clean(rest) && !second.includes(' ') && isGone(second)) { rest = second; read(); index = 1; }
+
+    if (!run.length) {
+      const pieces = piecesOf(rest);
+      const first = pieces[0];
+      if (!first) return false;
+      const single = first.length === 1 && first[0].length > 1 && unknown(first[0]) && capital(first[0]);
+      // "Kucharz, Jan, ur. 1990": a surname and a first name with a comma between them.
+      const alone = pieces.slice(0, 3).filter(piece => piece.length === 1).map(piece => piece[0]);
+      if ((separated || nextLine || capital(first[0])) && (alone.some(isFirstName) || (pieces[1]?.length === 1 && single && capital(pieces[1][0]) && unknown(pieces[1][0])))) return true;
+      if (nextLine) {
+        if (pairIn(first)) return true;
+        if (!weak) return first.length === 1 && (unknown(first[0]) || (kind === 'last' && hasFirstName && capital(first[0]) && isPlainWord(first[0])));
+        // "CV" above "Logistyka" is a title; a first name, or another line like a name below it, may be the name.
+        const below = otherField(clean(after[0] ?? '')) ? [] : piecesOf(nameValue(after[0]))[0] ?? [];
+        return single && (isFirstName(first[0]) || ((below.length === 1 || below.length === 2) && below.every(word => capital(word) && (isGone(word) || isFirstName(word) || unknown(word)))));
+      }
+      if (separated) return !weak || single || pieces.some(pairIn);
+      // Without a colon it may be a sentence: "Dane osobowe przetwarzane zgodnie z RODO".
+      return single || (field && capital(first[0])) || ((!weak || capital(first[0]) || !first.some(word => SENTENCE_WORD.test(word))) && pieces.some(pairIn));
+    }
+
+    const next = clean(after[index] ?? '');
+    // One word, or a name with a space after every letter.
+    if (run.length < (field ? 1 : 2) || run.every(word => word.length === 1)) return true;
+    if (dangling && !clean(rest)) return true;
+    // "Nazwisko i imię" with three unknown words: nobody can tell where the surname ends.
+    if (kind === 'reversed' && run.length > 2 && !run.some(isFirstName)) return true;
+    // Only given names so far, or an initial instead of the surname: the surname may still come.
+    const open = (kind === 'first' && !hasSurname) || (!field && (run.every(isFirstName) || run.some(word => word.length === 1)));
+    if (clean(rest)) {
+      // Other words stand directly after the name: "Anna Testowa vel Qwerty", "Anna Testowa / Qwerty".
+      const words = (rest.split(/[,;|:\d]/)[0].match(ANY_WORD) ?? []) as string[];
+      const end = words.findIndex(explained);
+      if (words.slice(0, end < 0 ? words.length : end).some(word => unknown(word) && capital(word))) return true;
+      const following = piecesOf(rest)[0] ?? [];
+      return open && following.length === 1 && unknown(following[0]) && capital(following[0]);
+    }
+    const broken = HYPHEN_END.test(rest);
+    if (otherField(next)) return false;
+    if (broken) return true;
+    const list = piecesOf(nameValue(next))[0] ?? [];
+    const hyphen = HYPHEN_START.test(after[index] ?? '');
+    if (list.length === 1) {
+      if (run.some(word => word.toLowerCase() === list[0].toLowerCase())) return false;
+      // A whole name in a cell of a table ends there.
+      if (inRow && !open && !hyphen) return false;
+      // "CV", the name and "Kraśnik, ul. Polna 5" below it: an address.
+      if (weak && nextLine && !open && !hyphen && ADDRESS.test(next)) return false;
+      return (capital(list[0]) || !capital(run[0])) && (isGone(list[0]) || unknown(list[0]) || ((open || hyphen) && (isPlainWord(list[0]) || TITLES.has(fold(list[0])))));
+    }
+    return open && !list.every(isGone) && pairIn(list);
+  };
+  for (const label of labels) {
+    // The father's first name is not the candidate's.
+    if ((label.own || label.kind !== 'first') && holds(label)) return true;
+  }
+  for (const match of Array.from(text.matchAll(INTRO))) {
+    const value = clean(match[1]);
+    const after = text.slice(match.index + match[0].length).slice(0, 500).split('\n').slice(1).filter(line => line.trim());
+    const given = /^mam/i.test(match[0]);
+    // "Mam na imię Brajan, a na nazwisko Kowalski"
+    if (given && /nazwisk/i.test(match[1])) return true;
+    if (holds({ kind: given ? 'first' : 'full', separated: true, value: value || after[0] || '', nextLine: !value, after: value ? after : after.slice(1), inRow: false })) return true;
+  }
+  return false;
 }
 
 /** Names with a known first name, also in small letters or next to other data on the same line. After the first one the
@@ -388,7 +531,7 @@ export function headerNames(text: string, isPlainWord: (word: string) => boolean
       const after = line.slice(match.index + match[0].length);
       const before = fold(clean(line.slice(0, match.index)));
       for (const cell of match[0].split(/ [-–—]+ |[–—]/)) {
-        const part = clean(cell).replace(/[\s-]+$/, '');
+        const part = clean(cell).replace(/ (?:ur|tel|e-?mail|adres)$/i, '').replace(/[\s-]+$/, '');
         if (!part || !ONLY_WORDS.test(part)) continue;
         let list = part.split(' ').filter(word => !LABEL_WORD.test(word));
         const at = list.findIndex(isFirstName);
@@ -396,7 +539,7 @@ export function headerNames(text: string, isPlainWord: (word: string) => boolean
         // "Programista Jan Przykładowy"
         while (list.length > 2 && isPlainWord(list[0]) && !isFirstName(list[0])) list = list.slice(1);
         list = withoutTitle(list, isPlainWord);
-        if (list.length < 2 || list.length > (list.some(word => PARTICLES.has(word)) ? 6 : 4) || !list.some(isFirstName)) continue;
+        if (list.length < 2 || list.length > (list.some(word => PARTICLES.has(word)) ? 6 : 4) || !list.some(isFirstName) || (list.length > 2 && isParticle(list[list.length - 1]))) continue;
         if (list.some(word => STOP.has(word.toLowerCase())) || list.filter(isPlainWord).length >= 2) continue;
         if (list.some(word => FIRM_WORDS.has(fold(word)))) address.push(person(list)!);
         else if (isGenitive(list[at > 0 && at < list.length ? at : 0]) && /ego$/i.test(list[list.length - 1]) || isGenitive(list[0]) && /^\d{1,4} ?[a-z]?(?:\/\d{1,4})?(?:\s*,|\s+m\.|\s*$|\s+\d{2}-\d{3})/i.test(after)) address.push(person(list)!);
@@ -481,7 +624,7 @@ export function mayHoldName(redacted: string, options: { found: boolean; sure: b
   // The tag itself reads like the heading "Dane osobowe".
   const text = redacted.replaceAll('[DANE OSOBOWE]', '(Anonim)');
   const labelled = labelledNames(text, isPlainWord);
-  if (labelled.own.length || labelled.others.length || labelled.unread) return true;
+  if (labelled.own.length || labelled.others.length) return true;
   const top = text.split('\n').filter(line => line.trim()).slice(0, 15);
   // Even a recognised name does not excuse another one above the first section.
   const end = top.findIndex((line, index) => index > 0 && isHeading(line));
