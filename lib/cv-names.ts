@@ -187,10 +187,14 @@ function words(value: string) {
   const stop = found.findIndex(word => STOP.has(word.toLowerCase()));
   return stop < 0 ? found : found.slice(0, stop);
 }
-const person = (found: string[], reversed = false): PersonName | null => {
+/** Endings of Polish surnames: "Kowalski Jan" is a surname and a first name, whatever the label says. */
+export const looksLikeSurname = (word: string) => /(?:sk|ck|dzk)[iay]$|(?:wicz|czyk|czak|owa|ak|ek|uk)$/.test(fold(word));
+/** `asWritten`: the label names the first name first ("Imię i nazwisko"), so "Jean Martin" is not turned round only because
+ * the surname is also a known first name. */
+const person = (found: string[], reversed = false, asWritten = false): PersonName | null => {
   if (found.length < 2) return null;
   // "Testowa Anna": the only known first name comes after the surname.
-  const surnameFirst = reversed ? !(isFirstName(found[0]) && !isFirstName(found[found.length - 1])) : !isFirstName(found[0]) && isFirstName(found[found.length - 1]);
+  const surnameFirst = reversed ? !(isFirstName(found[0]) && !isFirstName(found[found.length - 1])) : !isFirstName(found[0]) && isFirstName(found[found.length - 1]) && !(asWritten && found.length === 2 && !looksLikeSurname(found[0]));
   // "van der Testowa Anna", "Testowa Przykładowa Anna": everything before the first name is the surname.
   const start = found.findIndex(word => !isParticle(word)) + 1;
   const known = found.findIndex((word, index) => index >= start && isFirstName(word));
@@ -358,7 +362,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     if (kind === 'first' || kind === 'last') {
       if (own && section === 'candidate') { if (kind === 'first') first = found; else last = found; }
     } else {
-      const name = person(found, kind === 'reversed');
+      const name = person(found, kind === 'reversed', kind === 'full');
       if (name) add(name, own, section);
       else if (kind !== 'weak') result.parts.push(...found);
       continue;
@@ -375,7 +379,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     // Capitalised words belong to the name; in small letters only the first two do.
     const capitals = found.findIndex(word => !capital(word) && !PARTICLES.has(word));
     found = capitals < 0 ? found : capitals > 0 ? found.slice(0, capitals) : found.slice(0, 2);
-    const name = person(found);
+    const name = person(found, false, true);
     if (name) result.own.push(name); else result.parts.push(...found);
   }
   for (const match of Array.from(text.matchAll(MAIDEN))) result.parts.push(match[1]);

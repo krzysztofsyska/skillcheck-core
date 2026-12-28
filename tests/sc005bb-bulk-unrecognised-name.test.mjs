@@ -187,6 +187,22 @@ for (const [text, candidate] of [
   });
 }
 
+// Nazwisko, które jest też znanym imieniem, nie odwraca kolejności wskazanej etykietą albo adresem (uwaga Codex w PR #1100).
+for (const [text, first, last] of [
+  ['First name and last name: Jean Martin\nDoświadczenie: SQL', 'Jean', 'Martin'],
+  ['Imię i nazwisko: Jean Martin\nDoświadczenie: SQL', 'Jean', 'Martin'],
+  ['Jean Martin\njean.martin@example.com\nDoświadczenie: SQL', 'Jean', 'Martin'],
+  ['Imię i nazwisko: Kowalski Jan\nDoświadczenie: SQL', 'Jan', 'Kowalski'],
+  ['Kowalski Jan\nkowalski.jan@example.com\nDoświadczenie: SQL', 'Jan', 'Kowalski'],
+  ['Nazwisko i imię: Jean Martin\nDoświadczenie: SQL', 'Martin', 'Jean'],
+]) {
+  test(`kolejność imienia i nazwiska: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text);
+    assert.deepEqual([saved.first_name, saved.last_name], [first, last]);
+    assert.doesNotMatch(saved.redacted_text, /Jean|Martin|Kowalski|Jan/i);
+  });
+}
+
 // Zwykłe CV nie są zatrzymywane (dwie uwagi Codex w PR #1100).
 for (const [text, candidate, kept] of [
   ['Jan Kowalski\nO mnie\nNazywam się Jan Kowalski. Posiadam doświadczenie w analizie danych.\nSQL', 'Jan Kowalski', /Posiadam doświadczenie/],

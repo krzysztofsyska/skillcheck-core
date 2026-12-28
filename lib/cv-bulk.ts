@@ -1,6 +1,6 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
 import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
-  withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
+  looksLikeSurname, withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -350,8 +350,13 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const name = strong ?? (plain && !headline ? plain : null) ?? column ?? labelled.uncertain[0] ?? plain;
   const found = !!strong || (!!plain && !headline) || (!!column && !hasUnexplainedLine(head, isPlainWord));
   const sure = !!strong;
-  const first = name?.first ?? 'Kandydat';
-  const last = name?.last ?? `nr ${position}`;
+  // "Jean Martin" with jean.martin@...: the header and the e-mail agree on the order, so a surname that is also a known
+  // first name does not turn it round. A labelled name already has its order.
+  const asWritten = !!name && !!email && !labelled.own.includes(name) && !looksLikeSurname(name.last)
+    && head.toLowerCase().includes(`${name.last} ${name.first}`.toLowerCase())
+    && email.split('@')[0].split(/[._-]/).join(' ') === `${name.last} ${name.first}`.toLowerCase();
+  const first = (asWritten ? name?.last : name?.first) ?? 'Kandydat';
+  const last = (asWritten ? name?.first : name?.last) ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
   const all = [...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])];
   const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
