@@ -34,3 +34,11 @@ export const unknownPositionEdit = 'Nie wiemy, czy zmiany stanowiska zostały za
 // SC-005az (#1088): nazwa i status rekrutacji. Tutaj, bo te same teksty pokazują akcje i formularze.
 export const unknownRecruitmentName = 'Nie wiemy, czy nowa nazwa rekrutacji została zapisana. Nazwa pozostała w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tej rekrutacji, jaką ma nazwę.';
 export const unknownRecruitmentStatus = 'Nie wiemy, czy status rekrutacji został zmieniony. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tej rekrutacji, jaki jest „Status rekrutacji”.';
+
+// SC-015aa (#1130): przesunięcie kandydata i decyzja człowieka. Tutaj, bo te same teksty pokazują akcje i formularze.
+export const checkMove = 'Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.';
+export const unknownMove = `Nie wiemy, czy kandydat został przesunięty. ${checkMove}`;
+// Baza dopisuje każdą decyzję do historii, także taką samą, więc ponowienie może dać drugi wpis.
+export const checkDecision = 'Skopiuj uzasadnienie, bo odświeżenie strony je usunie. '
+  + 'Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.';
+export const unknownDecision = `Nie wiemy, czy decyzja została zapisana. ${checkDecision}`;

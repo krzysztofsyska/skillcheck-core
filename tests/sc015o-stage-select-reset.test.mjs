@@ -36,10 +36,12 @@ function browserBundle() {
   modules['../../../../components/submit-button'] = compile('app/components/submit-button.tsx');
   modules['../../../../../lib/assessment-fields'] = compile('lib/assessment-fields.ts');
   modules['../../../../../lib/interview-decision'] = compile('lib/interview-decision.ts');
+  modules['../../../../../lib/write-result'] = compile('lib/write-result.ts');
+  modules['next/navigation'] = 'exports.unstable_rethrow=()=>{};';
   modules['./assessment-actions'] =
     'exports.saveAssessmentProgress=(c,r,a,s,previous,form)=>window.server("status",Object.fromEntries(form));';
   modules['./interview-actions'] =
-    'exports.moveCandidateStage=(c,r,a,previous,form)=>window.server("move",Object.fromEntries(form));'
+    'exports.moveCandidateStage=(c,r,a,opened,previous,form)=>(window.opened??=[]).push(opened)&&window.server("move",Object.fromEntries(form));'
     + 'exports.autosaveInterviewNote=(c,r,a,s,note,version)=>window.server("autosave",{note,version});';
   modules.forms = compile('app/dashboard/[companyId]/recruitments/[recruitmentId]/assessment-forms.tsx');
   return `(() => {
@@ -226,14 +228,14 @@ for (const [name, reply, sentence] of [
 }
 
 test('candidate stage: a refused save keeps the chosen stage and the retry sends it', { timeout: 30_000 }, async () => {
-  const page = await open('CandidateStageForm', { ...route, currentStageId: null, stages });
+  const page = await open('CandidateStageForm', { ...route, current: { stageId: null, eventId: null }, stages });
   await page.select('stageId', 'stage-2');
   await page.reply('move', refused);
   await page.submit();
   assert.equal(await page.alert(), refused.result.error);
   assert.equal(await page.value('stageId'), 'stage-2', 'the chosen stage stays selected after a refusal');
 
-  await page.reply('move', { result: { saved: true }, refresh: { ...route, currentStageId: 'stage-2', stages } });
+  await page.reply('move', { result: { saved: true }, refresh: { ...route, current: { stageId: 'stage-2', eventId: 'event-1' }, stages } });
   await page.submit();
   assert.deepEqual(await page.calls('move'), [{ stageId: 'stage-2' }, { stageId: 'stage-2' }]);
   assert.equal(await page.value('stageId'), 'stage-2');
@@ -241,11 +243,28 @@ test('candidate stage: a refused save keeps the chosen stage and the retry sends
   await page.close();
 });
 
+// SC-015aa (#1130): another form on the page refreshes its data after a refused move.
+test('candidate stage: after a refusal a page refresh keeps the chosen stage and the retry sends the originally shown one', { timeout: 30_000 }, async () => {
+  const shown = { stageId: 'stage-1', eventId: 'event-1' };
+  const page = await open('CandidateStageForm', { ...route, current: shown, stages });
+  await page.select('stageId', 'stage-2');
+  await page.reply('move', refused);
+  await page.submit();
+  await page.evaluate(`window.refresh(${JSON.stringify({ ...route, current: { stageId: null, eventId: 'event-2' }, stages })})`);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(await page.value('stageId'), 'stage-2', 'the chosen stage survives the refresh');
+  await page.reply('move', refused);
+  await page.submit();
+  assert.deepEqual(await page.calls('move'), [{ stageId: 'stage-2' }, { stageId: 'stage-2' }]);
+  assert.deepEqual(await page.evaluate('window.opened'), [shown, shown]);
+  await page.close();
+});
+
 for (const [moment, target] of [['with', 'stage-2'], ['with', ''], ['after', 'stage-2'], ['after', '']]) {
   test(`candidate stage: saved "${target || 'unassigned'}" is shown when the page refreshes ${moment} the result`,
     { timeout: 30_000 }, async () => {
-      const props = { ...route, currentStageId: 'stage-1', stages };
-      const saved = { ...props, currentStageId: target || null };
+      const props = { ...route, current: { stageId: 'stage-1', eventId: 'event-1' }, stages };
+      const saved = { ...props, current: { stageId: target || null, eventId: 'event-2' } };
       const page = await open('CandidateStageForm', props);
       await page.select('stageId', target);
       await page.reply('move', { result: { saved: true }, ...(moment === 'with' && { refresh: saved }) });
