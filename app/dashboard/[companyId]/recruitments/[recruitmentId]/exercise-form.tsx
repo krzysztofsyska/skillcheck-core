@@ -5,7 +5,7 @@ import type { ExerciseDefinition, ExerciseCriterion } from '../../../../../lib/e
 import type { ExerciseEditorContext } from '../../../../../lib/exercise-editor';
 import { saveExerciseDefinition } from './exercise-actions';
 import { editExerciseAiProposal } from './exercise-ai-actions';
-import type { ExerciseAiApprovalContext } from '../../../../../lib/exercise-ai-review';
+import type { ExerciseAiApprovalContext, ExerciseAiFailure } from '../../../../../lib/exercise-ai-review';
 
 const blankCriterion = (): ExerciseCriterion => ({ competency: '', below: '', meets: '', above: '' });
 export function ExerciseForm({ companyId, context, initial, aiContext }: {
@@ -20,7 +20,7 @@ export function ExerciseForm({ companyId, context, initial, aiContext }: {
   const [duration, setDuration] = useState(String(initial?.durationMinutes ?? 20));
   const [criteria, setCriteria] = useState(() => (initial?.criteria ?? [blankCriterion()]).map((value, id) => ({ id, ...value })));
   const nextId = useRef(criteria.length);
-  const [state, action, pending] = useActionState(async (previous: { error?: string; entryId?: string }, form: FormData) => {
+  const [state, action, pending] = useActionState(async (previous: ExerciseAiFailure & { entryId?: string }, form: FormData) => {
     const result = aiContext
       ? await editExerciseAiProposal(companyId,aiContext,opened.positionUpdatedAt,previous,form)
       : await saveExerciseDefinition(companyId, opened, previous, form);

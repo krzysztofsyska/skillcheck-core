@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, useRef } from 'react';
 import { approveExerciseAiProposal, rejectExerciseAiProposal } from './exercise-ai-actions';
-import type { ExerciseAiApprovalContext } from '../../../../../lib/exercise-ai-review';
+import type { ExerciseAiApprovalContext, ExerciseAiFailure } from '../../../../../lib/exercise-ai-review';
 
 export function ExerciseAiApproval({companyId,context}: {companyId:string;context:ExerciseAiApprovalContext}) {
   const [state,action,pending]=useActionState(approveExerciseAiProposal.bind(null,companyId,context),{});
@@ -20,7 +20,7 @@ export function ExerciseAiRejection({companyId,context}: {companyId:string;conte
   // Keep what was typed after a failed save; let the reset happen after a successful one.
   const saved=useRef(false);
   const reject=rejectExerciseAiProposal.bind(null,companyId,context);
-  const [state,action,pending]=useActionState(async (previous:{error?:string;rejected?:boolean},form:FormData)=>{
+  const [state,action,pending]=useActionState(async (previous:ExerciseAiFailure & {rejected?:boolean},form:FormData)=>{
     const next=await reject(previous,form);
     saved.current=!next.error;
     return next;
