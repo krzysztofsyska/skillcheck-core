@@ -146,6 +146,7 @@ async function openPage(t) {
         field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
       }, name, value);
     },
+    alert: () => run(() => document.querySelector('[role="alert"]')?.textContent ?? ''),
     shown: names => run(names => Object.fromEntries(names.map(name => [name, document.querySelector(`[name="${name}"]`).value])), names),
     // Klika przycisk, podaje wynik akcji i czeka, aż React wykona reset i pokaże komunikat.
     async submit(intent, result, next) {
@@ -249,7 +250,7 @@ function formFor(intent) {
 }
 
 // `reads` nadpisuje wynik odczytu tabeli; `user: null` to brak sesji. Każde wywołanie RPC jest zapisywane.
-async function perform(intent, { reads = {}, user = { id: 'user' } } = {}) {
+async function perform(intent, { reads = {}, user = { id: 'user' }, approval = { data: 'version-id', error: null }, state = {} } = {}) {
   const calls = [], revalidated = [];
   const client = {
     auth: { getUser: async () => ({ data: { user } }) },
@@ -258,7 +259,7 @@ async function perform(intent, { reads = {}, user = { id: 'user' } } = {}) {
         maybeSingle: async () => reads[table] ?? { data: rows[table], error: null } };
       return query;
     },
-    async rpc(name) { calls.push(name); return { data: name === 'method_profile_save_draft' ? 3 : 'version-id', error: null }; },
+    async rpc(name) { calls.push(name); return name === 'method_profile_save_draft' ? { data: 3, error: null } : approval; },
   };
   const next = { 'next/cache': { revalidatePath: path => revalidated.push(path) }, 'next/navigation': navigation };
   const lib = '../../../../../../lib/';
@@ -270,7 +271,7 @@ async function perform(intent, { reads = {}, user = { id: 'user' } } = {}) {
   const run = { calls, revalidated };
   const log = console.error;
   console.error = () => {};
-  try { run.result = await saveMethodProfile(companyId, positionId, {}, formFor(intent)); }
+  try { run.result = await saveMethodProfile(companyId, positionId, state, formFor(intent)); }
   catch (error) { run.thrown = error; }
   finally { console.error = log; }
   return run;
@@ -302,6 +303,20 @@ for (const intent of ['save', 'approve']) {
     untouched(run);
   });
 }
+
+// SC-014z (#966): wyniki prawdziwej akcji podane prawdziwemu formularzowi.
+test('po nieznanym zatwierdzeniu i chwilowym błędzie odczytu formularz pokazuje to samo i wysyła numer zapisanego szkicu', async t => {
+  const first = (await perform('approve', { approval: { data: null, error: { message: RAW } } })).result;
+  const retry = (await perform('approve', { state: first, reads: { companies: { data: null, error: { code: '57014', message: RAW } } } })).result;
+  assert.equal(first.revision, 3);
+  const page = await openPage(t);
+  await page.mount(props(content('', '', ''), 2));
+  assert.equal((await page.submit('approve', first)).expectedRevision, '2');
+  assert.equal((await page.submit('approve', retry)).expectedRevision, '3');
+  assert.equal((await page.submit('approve', retry)).expectedRevision, '3');
+  assert.match(await page.alert(), /^Szkic został zapisany, ale nie wiemy/);
+  assert.deepEqual(page.errors, []);
+});
 
 test('udany zapis szkicu bez zmian', async () => {
   const run = await perform('save');

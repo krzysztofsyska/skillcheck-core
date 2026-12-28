@@ -3,6 +3,8 @@
 // z bazy (klasy 22, 23, 42, 55, P0, 57014 i PT4xx: PT409 to konflikt szkicu). Zatwierdzenie bez odpowiedzi: szkic jest
 // zapisany, a numer szkicu wraca do formularza. Prawdziwa akcja saveMethodProfile, prawdziwe companyAccess i accessForSave;
 // atrapy tylko dla klienta bazy i next/cache. Zapis wysłany raz. Dane syntetyczne.
+// SC-014z (issue #966): ponowienie po wyniku nieznanym, przy którym na chwilę nie da się odczytać firmy, uprawnień
+// albo stanowiska, nadal mówi, że wyniku nie znamy, zamiast „nie zapisano”, i nie wysyła zapisu.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -82,13 +84,14 @@ const rows = {
   positions: { required_competencies: ['Planowanie'] },
 };
 
-// Prawdziwa akcja z atrapą klienta: `draft` i `approval` to odpowiedzi RPC. Zapisuje wszystkie wysłane wywołania.
-async function perform(intent, { draft = saveOk, approval = approveOk } = {}) {
+// Prawdziwa akcja z atrapą klienta: `draft` i `approval` to odpowiedzi RPC, `state` to poprzedni wynik formularza,
+// `reads` nadpisuje wynik odczytu tabeli. Zapisuje wszystkie wysłane wywołania.
+async function perform(intent, { draft = saveOk, approval = approveOk, state = {}, reads = {} } = {}) {
   const calls = [], revalidated = [];
   const client = {
     auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
     from(table) {
-      const query = { select() { return query; }, eq() { return query; }, maybeSingle: async () => ({ data: rows[table], error: null }) };
+      const query = { select() { return query; }, eq() { return query; }, maybeSingle: async () => reads[table] ?? { data: rows[table], error: null } };
       return query;
     },
     async rpc(name) {
@@ -105,7 +108,7 @@ async function perform(intent, { draft = saveOk, approval = approveOk } = {}) {
   const run = { calls, revalidated };
   const log = console.error;
   console.error = () => {};
-  try { run.result = await saveMethodProfile(companyId, positionId, {}, formFor(intent)); }
+  try { run.result = await saveMethodProfile(companyId, positionId, state, formFor(intent)); }
   catch (error) { run.thrown = error; }
   finally { console.error = log; }
   return run;
@@ -211,3 +214,49 @@ test('zatwierdzenie: sukces nadal przekierowuje', async () => {
   assert.deepEqual(run.calls, ['method_profile_save_draft', 'method_profile_approve']);
   assert.deepEqual(run.revalidated, [path]);
 });
+
+// --- SC-014z (#966): ponowienie po wyniku nieznanym, gdy odczyt przed zapisem na chwilę się nie udaje -------
+
+const ACCESS_FAILED = 'Nie zapisano z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.';
+const POSITION_FAILED = 'Nie udało się wczytać stanowiska. Twoje odpowiedzi pozostały w formularzu.';
+const momentary = { data: null, error: { code: '57014', message: RAW } };
+const noCode = { data: null, error: { message: RAW } };
+const unknownStates = { 'nieznany szkic': { error: DRAFT_UNKNOWN }, 'nieznane zatwierdzenie': { error: APPROVAL_UNKNOWN, revision: 3 } };
+const otherStates = { 'pusty stan': {}, 'po innym błędzie': { error: CONFLICT }, 'po zapisie': { saved: true, revision: 3 } };
+const failingReads = [
+  ...['save', 'approve'].flatMap(intent => ['companies', 'company_members'].map(table => [intent, table, momentary, ACCESS_FAILED])),
+  ['approve', 'positions', momentary, POSITION_FAILED],
+  ['approve', 'positions', noCode, POSITION_FAILED],
+];
+
+for (const [intent, table, reply, today] of failingReads) {
+  const label = `${intent}, błąd odczytu ${table}${reply.error.code ? '' : ' bez kodu'}`;
+  for (const [name, state] of Object.entries(unknownStates)) {
+    test(`${label}, ${name}: ponowienie i kolejne mówią to samo, bez zapisu`, async () => {
+      let previous = state;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const run = await perform(intent, { state: previous, reads: { [table]: reply } });
+        assert.deepEqual(run.result, state);
+        assertNoRaw(run);
+        assert.deepEqual(run.calls, []);
+        assert.deepEqual(run.revalidated, []);
+        previous = run.result;
+      }
+    });
+  }
+  for (const [name, state] of Object.entries(otherStates)) {
+    test(`${label}, ${name}: dotychczasowy tekst, bez zapisu`, async () => {
+      const run = await perform(intent, { state, reads: { [table]: reply } });
+      assert.deepEqual(run.result, { error: today });
+      assert.deepEqual(run.calls, []);
+    });
+  }
+}
+
+for (const [name, reply] of [['brak wiersza', { data: null, error: null }], ['22P02', { data: null, error: { code: '22P02', message: RAW } }]]) {
+  test(`approve, stanowisko: ${name} to nie chwilowy błąd, także po wyniku nieznanym`, async () => {
+    const run = await perform('approve', { state: { error: DRAFT_UNKNOWN }, reads: { positions: reply } });
+    assert.deepEqual(run.result, { error: POSITION_FAILED });
+    assert.deepEqual(run.calls, []);
+  });
+}
