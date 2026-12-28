@@ -1,6 +1,6 @@
 import {retentionClasses,revision,requestKey} from './erasure-preview';
 export type RetentionMode='suggest_only'|'automatic';
-export type SchedulerActionState={error?:string;saved?:string};
+export type SchedulerActionState={error?:string;saved?:string;unknown?:true};
 export const schedulerClasses=Object.keys(retentionClasses) as (keyof typeof retentionClasses)[];
 export function delegationInput(form:FormData){
  const mode=String(form.get('execution_mode'));
@@ -15,6 +15,12 @@ export function delegationInput(form:FormData){
  return {execution_mode:mode as RetentionMode,policy_revision,expected_revision,max_batch,data_classes:schedulerClasses,request_key:requestKey(form)};
 }
 export function schedulerFailure(code?:string){return code==='PT409'?'Konfiguracja lub dane zmieniły się albo warunki uruchomienia nie są spełnione. Odśwież monitor przed ponowieniem.':code==='PGRST202'||code==='42883'?'Harmonogram retencji nie jest jeszcze dostępny w tym środowisku.':'Nie udało się potwierdzić zmiany. Odśwież monitor i spróbuj ponownie.';}
+// SC-010k (#1030): po zapisie bez odpowiedzi bazy nie wiadomo, czy się udał. Ponowienie tej samej treści ma ten sam klucz
+// żądania, więc baza oddaje pierwszy wynik; inną treść z tej samej wersji delegacji baza odrzuca.
+export const checkConfigure='Zapamiętaj numer przy „Wersja delegacji” w części „Harmonogram retencji” i odśwież stronę: wyższy numer oznacza, że zapis się udał.';
+export const unknownConfigure=`Nie wiemy, czy zasady harmonogramu zostały zapisane. Automatyczne zatwierdzanie mogło już zostać włączone albo wyłączone. Możesz ponowić zapis bez zmian w formularzu: jeśli poprzedni się udał, drugi nie powstanie. Możesz też to najpierw sprawdzić. ${checkConfigure}`;
+export const checkRevoke='Odśwież stronę i sprawdź stan w części „Harmonogram retencji”: „Delegacja wycofana” oznacza, że wycofanie się udało.';
+export const unknownRevoke=`Nie wiemy, czy delegacja została wycofana. Harmonogram może nadal działać według niej. Możesz ponowić wycofanie: jeśli poprzednie się udało, drugie nie powstanie. Możesz też to najpierw sprawdzić. ${checkRevoke}`;
 export const schedulerBlockerLabels:Record<string,string>={
  active_purpose:'Dane są nadal potrzebne do aktywnego procesu.',delegation_changed:'Delegacja zmieniła się. Odśwież ocenę.',canonical_event_missing:'Brakuje potwierdzonego zdarzenia rozpoczynającego retencję.',retention_not_due:'Okres przechowywania jeszcze nie upłynął.',shared_subject:'Zakres osoby wymaga uzgodnienia z innymi rekordami.',execution_not_provisioned_or_busy:'Wykonawca nie jest gotowy albo zakres jest zajęty.',hold_requires_review:'Wstrzymanie wymaga przeglądu właściciela.',active_screening:'Analiza jest nadal w toku.',retention_policy_incomplete:'Polityka nie obejmuje wszystkich ośmiu kategorii.',subject_resolution_changed:'Potwierdzenie rekordów osoby zmieniło się.',retention_scope_busy:'Zakres jest obecnie zajęty.',
  scheduler_disabled:'Harmonogram nie jest uruchomiony w tym środowisku.',execution_disabled:'Wykonawca usuwania nie jest uruchomiony.',execution_not_configured:'Wykonanie usunięcia wymaga konfiguracji.',execution_not_provisioned:'Wykonawca usuwania nie został przygotowany.',
