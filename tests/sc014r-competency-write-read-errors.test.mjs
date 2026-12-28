@@ -152,7 +152,9 @@ test('udany zapis oceny bez zmian', async () => {
 
 test('udane wydanie dostępu z linkiem bez zmian', async () => {
   const { result, calls, revalidated } = await issue();
-  assert.deepEqual(result, { confirmed: true, link: `${ORIGIN}/zadanie-kompetencyjne#grant=${TOKEN}` });
+  const { linkNote, ...rest } = result;
+  assert.deepEqual(rest, { confirmed: true, link: `${ORIGIN}/zadanie-kompetencyjne#grant=${TOKEN}` });
+  assert.match(linkNote, /^Kandydat musi rozpocząć test do .+ \(czasu polskiego\)\./);
   assert.deepEqual(calls, ['list_competency_test_access', 'create_competency_test_grant']);
   assert.equal(revalidated.length, 1);
 });
