@@ -16,6 +16,11 @@ export const messages: Record<string, string> = {
   forbidden: "Markę może zmieniać tylko właściciel konta firmy.",
   storage_unavailable: "Przechowywanie plików jest niedostępne w tym środowisku.",
   failed: "Nie udało się zapisać zmian. Spróbuj ponownie.",
+  // SC-020g (#1045): nie wiadomo, czy baza przyjęła zmianę; nazwy w cudzysłowach są na stronie marki.
+  draft_unknown: "Nie wiemy, czy szkic został zapisany. Wpisane dane pozostały w formularzu. Zanim spróbujesz ponownie, otwórz tę stronę w nowej karcie i sprawdź w części „Podgląd szkicu” godzinę przy „Szkic zapisany” i treść podglądu.",
+  asset_unknown: "Nie wiemy, czy plik został zapisany. Zanim wgrasz go ponownie, sprawdź, czy jest już na liście „Logo” albo „Favicon” w części „Szkic”. Drugie wgranie doda ten sam plik jeszcze raz i zajmie miejsce w limicie.",
+  publish_unknown: "Nie wiemy, czy marka została opublikowana. Zanim spróbujesz ponownie, sprawdź numer i godzinę przy „Opublikowana wersja” oraz „Historia wersji”. Jeśli kolejna próba powie, że szkic się zmienił, publikacja mogła już się udać.",
+  rollback_unknown: "Nie wiemy, czy wersja została przywrócona. Zanim spróbujesz ponownie, sprawdź numer i godzinę przy „Opublikowana wersja” oraz „Historia wersji”. Ponowienie udanej próby opublikuje jeszcze jedną wersję.",
   // SC-020d: dostęp nie dał się sprawdzić, więc akcja nic nie zrobiła.
   access_retry: "Z powodu chwilowego błędu nic nie zmieniono — spróbuj ponownie.",
 };

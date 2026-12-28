@@ -121,7 +121,7 @@ function database(ids) {
       if (name === 'brand_editor_state') return { data: structuredClone(state), error: null };
       if (name === 'brand_published') return { data: [], error: null };
       window.writes.push([name, args]);
-      if (window.fail.write) return { data: null, error: { message: window.fail.write } };
+      if (window.fail.write) return { data: null, error: { code: window.fail.code ?? '57014', message: window.fail.write } };
       if (name === 'brand_save_draft') Object.assign(state.draft, { config: args.draft_config, logo_asset_id: args.logo,
         favicon_asset_id: args.favicon, updated_at: `stamp-${window.writes.length + 1}` });
       return { data: null, error: null };
@@ -229,6 +229,8 @@ const refusals = [
   ['błąd walidacji', typed, {}, /Nie zapisano szkicu\. Wstęp panelu kandydata: niedozwolone znaki/, []],
   ['za słaby kontrast', { ...saved, text: '#eeeeee' }, {}, /Nie zapisano szkicu\. Za słaby kontrast: Tekst na tle/, []],
   ['błąd bazy', saved, { write: RAW }, /Nie udało się zapisać zmian\. Spróbuj ponownie\./, [write]],
+  // SC-020g (#1045): błąd bez kodu odmowy to wynik nieznany.
+  ['nieznany wynik zapisu', saved, { write: RAW, code: '' }, /Nie wiemy, czy szkic został zapisany\./, [write]],
   ['odmowa bazy', saved, { write: 'brand_asset_invalid' }, /Nie przyjęto pliku\./, [write]],
   ['błąd odczytu firmy', saved, { companies: databaseError }, /Nie zapisano z powodu chwilowego błędu/, []],
   ['błąd odczytu uprawnień', saved, { company_members: databaseError }, /Nie zapisano z powodu chwilowego błędu/, []],
