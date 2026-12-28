@@ -151,6 +151,7 @@ async function renderRecruitment(single, { canEdit = true, positionError = false
     '../../../../../lib/recruitment-status': recruitmentStatus,
     '../../../../../lib/screening-closed': screeningClosed,
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
     '../../../../../lib/preselection-currency': {
       loadCurrentRanking: async () => new Map(),
