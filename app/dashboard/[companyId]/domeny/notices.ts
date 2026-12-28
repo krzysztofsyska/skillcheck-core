@@ -20,5 +20,8 @@ export const domainNotices = {
   failed: 'Nie udało się wykonać operacji. Spróbuj ponownie.',
   // SC-020c: dostęp nie dał się sprawdzić, więc akcja nic nie zrobiła.
   access_retry: 'Z powodu chwilowego błędu nic nie zmieniono — spróbuj ponownie.',
+  // SC-020h: baza nie odpowiedziała, czy przyjęła zmianę, więc mogła już zostać zapisana.
+  claim_unknown: 'Nie wiemy, czy domena została dodana. Zanim spróbujesz ponownie, odśwież stronę i sprawdź, czy ta nazwa jest na liście „Twoje domeny” ze stanem innym niż „odwołana”.',
+  change_unknown: 'Nie wiemy, czy zmiana domeny została wykonana. Zanim spróbujesz ponownie, odśwież stronę i sprawdź stan domeny na liście „Twoje domeny” oraz ostatni wpis w sekcji „Historia zmian”.',
 } as const;
 export type DomainNotice = keyof typeof domainNotices;
