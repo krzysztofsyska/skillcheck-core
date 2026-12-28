@@ -172,7 +172,7 @@ test('B3 shared real Redis limiter: global and per-source budget across independ
  const limiterA=createSharedLimiter({global:6,source:3});
  const limiterB=createSharedLimiter({global:6,source:3});
  const minute=Math.floor(Date.now()/60000);
- const source='e'.repeat(64),other='d'.repeat(64);
+ const source=()=>'e'.repeat(64),other=()=>'d'.repeat(64);
  const results=[
   await limiterA.consume(source,minute),
   await limiterB.consume(source,minute),
@@ -182,7 +182,7 @@ test('B3 shared real Redis limiter: global and per-source budget across independ
  assert.deepEqual(results,[true,true,true,false],suffix);
  const more=[await limiterB.consume(other,minute),await limiterA.consume(other,minute),await limiterB.consume(other,minute)];
  assert.deepEqual(more,[true,true,true]);
- assert.equal(await limiterA.consume('c'.repeat(64),minute),false,'global cap is shared');
+ assert.equal(await limiterA.consume(()=>'c'.repeat(64),minute),false,'global cap is shared');
 });
 
 test('SC-016s #338 L1: candidate A cannot read or write candidate B in the same company and recruitment (broker and DB path), with negative proof',async t=>{

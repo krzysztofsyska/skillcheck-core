@@ -255,10 +255,10 @@ export function createCompetencyBroker(deps: CompetencyBrokerDependencies): (req
       const source = deps.trustedSource(request);
       if (!source || !isIP(source)) return unavailable('source_untrusted');
       const minute = Math.floor(now() / (LIMIT_WINDOW_SECONDS * 1000));
-      const hour = Math.floor(now() / 3600000);
-      const sourceHmac = hmac(deps.sourceKey, 'b3-source-hour-' + String(hour), source);
+      const sourceFor = (windowId: number): string => hmac(deps.sourceKey,
+        'b3-source-hour-' + String(Math.floor(windowId * LIMIT_WINDOW_SECONDS / 3600)), source);
       try {
-        if (!await deps.limiter.consume(sourceHmac, minute)) {
+        if (!await deps.limiter.consume(sourceFor, minute)) {
           return response(429, { error: 'rate_limited' });
         }
       } catch (error) {
