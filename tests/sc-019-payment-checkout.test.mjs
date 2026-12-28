@@ -624,3 +624,103 @@ test('R5 W2b: page.tsx passes the slider flag from the server environment only',
   assert.match(page, /cvPoolEnabled=\{process\.env\.PRICING_CV_SLIDER_ENABLED==='true'\}/);
   assert.doesNotMatch(source, /NEXT_PUBLIC_PRICING_CV_SLIDER/);
 });
+
+// SC-019v: back from Stripe through the cancel link, and an order whose session expired.
+const cancelSearch = `?stripe=${returnOrder}&cancelled=1`;
+const orderRead = (status, extra = {}) => ok({ status, credits: 60, offerId: 'offer-a', termsRevision: 'terms-v1',
+  packageCode: 'PRESELEKCJA', ...extra });
+const statusText = h => String(h.find('p', 'Płatność nie została dokończona')?.props.children ?? '');
+
+test('SC-019v: a cancelled unpaid order says so and the next click resumes it with its own request id', async t => {
+  const oldRequest = '00000000-0000-4000-8000-000000000097';
+  const h = await harness({ search: cancelSearch, entries: [[requestKey(offer()), oldRequest]],
+    order: async () => orderRead('awaiting_payment'), checkout: async () =>
+      ok({ orderId: returnOrder, status: 'awaiting_payment', checkoutUrl: 'https://pay.fixture.invalid/same' }) });
+  t.after(h.close);
+  assert.match(statusText(h), /tego samego zamówienia, wybierz ten sam pakiet \(PRESELEKCJA, 60 analiz CV\)/);
+  assert.match(statusText(h), /nie płać ponownie/);
+  assert.equal(h.find('p', 'Czekamy na potwierdzenie'), undefined);
+  h.accept();
+  await h.click('Zamawiam');
+  assert.equal(h.posts[0].requestId, oldRequest);
+  assert.deepEqual(h.redirects, ['https://pay.fixture.invalid/same']);
+});
+
+test('SC-019v: the server status wins over the cancelled address, at once and on a later check', async t => {
+  const paid = await harness({ search: cancelSearch, order: async () => orderRead('paid') });
+  t.after(paid.close);
+  assert.ok(paid.find('p', 'Płatność potwierdzona'));
+  assert.equal(statusText(paid), '');
+  let status = 'awaiting_payment';
+  const later = await harness({ search: cancelSearch, order: async () => orderRead(status) });
+  t.after(later.close);
+  assert.notEqual(statusText(later), '');
+  status = 'paid';
+  await later.click('Sprawdź status');
+  assert.ok(later.find('p', 'Płatność potwierdzona'));
+  assert.equal(statusText(later), '');
+  assert.ok(later.find('button', 'Kup kolejny'));
+});
+
+test('SC-019v: only cancelled=1 of the returned order changes the text; a status-only screen names no missing button', async t => {
+  for (const search of [`?stripe=${returnOrder}`, `?stripe=${returnOrder}&cancelled=0`]) {
+    const h = await harness({ search, order: async () => orderRead('awaiting_payment') });
+    t.after(h.close);
+    assert.ok(h.find('p', 'Czekamy na potwierdzenie'), search);
+    assert.equal(statusText(h), '');
+  }
+  const h = await harness({ statusOnly: true, search: cancelSearch, order: async () => orderRead('awaiting_payment') });
+  t.after(h.close);
+  assert.match(statusText(h), /napisz na pomoc@skillcheck\.pl/);
+  assert.doesNotMatch(statusText(h), /Zamawiam/);
+});
+
+test('SC-019v: after an expired order is read, the first click is a new purchase', async t => {
+  const oldRequest = '00000000-0000-4000-8000-000000000096';
+  const weryfikacja = { ...offer('offer-w'), packageCode: 'WERYFIKACJA', amountMinor: 61500 };
+  for (const [search, options, key, extra, pool] of [
+    [cancelSearch, {}, requestKey(offer()), {}],
+    [`?stripe=${returnOrder}`, {}, `sc19:request:${companyId}:offer-a:terms-v1:2`, { credits: 120 }, 120],
+    [cancelSearch, { offers: [weryfikacja], cvPoolEnabled: true }, `sc19:request:${companyId}:offer-w:terms-v1:1:cv100`,
+      { offerId: 'offer-w', packageCode: 'WERYFIKACJA', credits: 100 }, 100],
+  ]) for (const mark of [[], [[`${key}:order`, returnOrder]]]) {
+    const h = await harness({ ...options, search, entries: [[key, oldRequest], ...mark],
+      order: async () => orderRead('expired', extra), checkout: redirecting });
+    t.after(h.close);
+    assert.ok(h.find('p', 'Sesja płatności wygasła'));
+    if (pool) h.setPool(pool);
+    h.accept();
+    await h.click('Zamawiam');
+    assert.equal(h.posts.length, 1);
+    assert.notEqual(h.posts[0].requestId, oldRequest);
+    assert.equal(h.storage.get(key), h.posts[0].requestId);
+    assert.deepEqual(h.redirects, ['https://pay.fixture.invalid/a']);
+  }
+});
+
+test('SC-019v: going back to an expired order keeps the request id of a newer purchase', async t => {
+  const buying = await harness({ checkout: redirecting });
+  t.after(buying.close);
+  buying.accept();
+  await buying.click('Zamawiam');
+  const newer = buying.posts[0].requestId;
+  const h = await harness({ search: cancelSearch, entries: [...buying.storage],
+    order: async () => orderRead('expired'), checkout: redirecting });
+  t.after(h.close);
+  h.accept();
+  await h.click('Zamawiam');
+  assert.equal(h.posts[0].requestId, newer);
+  assert.equal(h.uuidCount(), 0);
+});
+
+test('SC-019v: a failed status read claims nothing and keeps the request id', async t => {
+  const oldRequest = '00000000-0000-4000-8000-000000000095';
+  const h = await harness({ search: cancelSearch, entries: [[requestKey(offer()), oldRequest]],
+    order: async () => ({ ok: false, status: 503, json: async () => ({ error: 'SC19_PAYMENT_RETRY' }) }), checkout: redirecting });
+  t.after(h.close);
+  assert.ok(h.find('p', 'Nie udało się sprawdzić statusu'));
+  assert.equal(statusText(h), '');
+  h.accept();
+  await h.click('Zamawiam');
+  assert.equal(h.posts[0].requestId, oldRequest);
+});
