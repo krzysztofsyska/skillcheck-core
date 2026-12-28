@@ -81,6 +81,7 @@ async function render({ env = PREVIEW, canEdit = true, listed = people, states =
     'next/link': { default: props => createElement('a', { href: props.href }, props.children) },
     'next/navigation': { notFound() { throw new Error('notFound'); } },
     '../../../../../lib/company-access': { companyAccess: async () => ({ client, canEdit }) },
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     '../../../../../lib/preselection-currency': { loadCurrentRanking: async () => new Map(), withGroupCurrency: rows => rows,
       withClosedNotice: async (_client, _company, _recruitment, rows) => rows },
     './assessment-forms': { StageForm: () => null, StageControls: () => null },

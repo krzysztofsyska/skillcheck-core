@@ -13,6 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import ts from 'typescript';
 import * as applicationWithdrawal from '../lib/application-withdrawal.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
 import * as writeResult from '../lib/write-result.ts';
 
@@ -268,6 +269,7 @@ test('strona rekrutacji: formularze dla osoby z prawem edycji, brak dla roli tyl
       [LIB + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => false },
       [LIB + 'preselection-currency']: { loadCurrentRanking: async () => new Map(), withGroupCurrency: rows => rows, withClosedNotice: async (_c, _i, _r, rows) => rows },
       './assessment-forms': { StageForm: () => null, StageControls: () => null }, './bulk/groups': { PreselectionGroups: () => null },
+      [LIB + 'shortlist-test-states']: shortlistTestStates,
       './recruitment-forms': { RecruitmentNameForm: spy('name'), RecruitmentStatusForm: spy('status') },
     }).default;
     renderToStaticMarkup(await Page({ params: Promise.resolve({ companyId: company, recruitmentId: recruitment }) }));
