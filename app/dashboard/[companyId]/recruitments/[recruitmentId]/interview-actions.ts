@@ -6,8 +6,7 @@ import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access
 import { companyAccess } from '../../../../../lib/company-access';
 import { noteUnknownResult, parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
-import { afterUnknown, readOnly, retryRefused, writeRejected } from '../../../../../lib/write-result';
-import type { EditorState } from '../../../../../lib/position-fields';
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from '../../../../../lib/write-result';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
 // SC-015p (#881): przekierowanie do logowania i notFound() to wyjątki Next.js, więc idą dalej zamiast na formularz.

@@ -3,9 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
-import { parsePosition, type EditorState } from "../../../lib/position-fields";
+import { parsePosition } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
-import { afterUnknown, readOnly, retryRefused, writeRejected } from "../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../lib/write-result";
 
 const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
 const unknownPositionEdit = "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.";
