@@ -45,7 +45,7 @@ test('SC-016h: the two server actions have no environment, live-sales or package
 test('SC-016h: the actions still authorize by role and tenant (not by package)', () => {
   const def = src(R + 'exercise-actions.ts');
   assert.match(def, /companyAccess\(companyId\)/);
-  assert.match(def, /if \(!canEdit\) return \{ error: 'Masz dostęp tylko do odczytu\.' \}/);
+  assert.match(def, /if \(!canEdit\) return afterUnknown\(state, 'Masz dostęp tylko do odczytu\.', check\);/);
   assert.match(def, /\.from\('recruitments'\)\.select\('id'\)\.eq\('company_id', companyId\)/, 'foreign recruitment rejected in app');
   assert.match(def, /rpc\('save_exercise_definition'/);
   const obs = src(R + 'exercise-observation-actions.ts');
