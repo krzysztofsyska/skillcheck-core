@@ -84,6 +84,7 @@ function clientFor(data, { cap = 1000, fail = null } = {}) {
       eq(key, value) { q.eq[key] = value; return this; },
       in(key, values) { q.in[key] = values; return this; },
       gt(key, value) { q.gt[key] = value; return this; },
+      is(key, value) { q.eq[key] = value; return this; },
       order(key, options) { q.orders.push([key, options?.ascending === false ? -1 : 1]); return this; },
       limit(n) { q.to = q.from + n - 1; return this; },
       range(from, to) { q.from = from; q.to = to; return this; },
