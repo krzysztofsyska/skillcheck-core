@@ -89,6 +89,7 @@ function fakeClient(tables, { positionError = false, rowLimit = Infinity } = {})
         limit(n) { rows = rows.slice(0, n); return query; },
         range(from, to) { rows = rows.slice(from, to + 1); return query; },
         gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
+        is(column, value) { rows = rows.filter(row => (row[column] ?? null) === value); return query; },
         eq(column, value) { filters[column] = value; rows = rows.filter(row => row[column] === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         async maybeSingle() { const { data, error } = result(); return { data: data?.[0] ?? null, error }; },

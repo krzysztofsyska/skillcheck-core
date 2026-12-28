@@ -57,6 +57,7 @@ function fakeClient(tables) {
         eq(column, value) { rows = rows.filter(row => row[column] === value); return query; },
         neq(column, value) { rows = rows.filter(row => row[column] !== value); return query; },
         gt(column, value) { rows = rows.filter(row => row[column] > value); return query; },
+        is(column, value) { rows = rows.filter(row => (row[column] ?? null) === value); return query; },
         in(column, values) { rows = rows.filter(row => values.includes(row[column])); return query; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         then(resolve, reject) { return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject); },
