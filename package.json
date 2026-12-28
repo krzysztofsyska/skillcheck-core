@@ -67,7 +67,7 @@
     "test:contact-verification-concurrency": "node --test tests/contact-verification-concurrency.test.mjs",
     "test:erasure-preview": "node --test tests/erasure-preview-database.test.mjs tests/erasure-preview-ui.test.mjs tests/sc010c-retention-read-errors.test.mjs tests/sc010d-retention-action-read-errors.test.mjs tests/sc010e-retention-authorize-read-errors.test.mjs tests/sc010g-retention-polish-times.test.mjs tests/sc010h-retention-temporary-auth-error.test.mjs tests/sc010i-retention-unknown-result.test.mjs",
     "test:erasure-preview-concurrency": "node --test tests/erasure-preview-concurrency.test.mjs",
-    "test:erasure-lifecycle": "node --test tests/erasure-lifecycle-database.test.mjs tests/erasure-lifecycle-ui.test.mjs",
+    "test:erasure-lifecycle": "node --test tests/erasure-lifecycle-database.test.mjs tests/erasure-lifecycle-ui.test.mjs tests/sc010j-erasure-request-unknown-result.test.mjs",
     "test:erasure-lifecycle-concurrency": "node --test tests/erasure-lifecycle-concurrency.test.mjs",
     "test:erasure-execution": "node --test tests/erasure-execution-database.test.mjs tests/erasure-ledger.test.mjs",
     "test:erasure-execution-concurrency": "node --test tests/erasure-execution-concurrency.test.mjs tests/erasure-ledger-concurrency.test.mjs",
