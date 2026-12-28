@@ -83,6 +83,7 @@ SC-014l: zapisanego wycofania kandydata nie da się zastąpić innym statusem zg
 SC-014y: zapis szkicu i zatwierdzenie profilu metody po zerwanym połączeniu albo błędzie bez kodu mówi, że nie wiadomo, czy zapis przeszedł (przy zatwierdzeniu: szkic zapisany, zatwierdzenie nieznane), a odmowa bazy zachowuje dotychczasowy tekst — ZROBIONE (issue #960, PR #961; `tests/sc014y-method-unknown-result.test.mjs`).
 SC-014z: po zapisie profilu metody z nieznanym wynikiem ponowienie, przy którym na chwilę nie da się odczytać danych, nadal mówi, że wyniku nie znamy, zamiast „nie zapisano” — ZROBIONE, issue #966, PR #969.
 SC-014aa: gdy przy wydaniu, wymianie lub odwołaniu dostępu do testu albo przy zapisie oceny testu zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy operacja przeszła, i jak to sprawdzić, zamiast sugerować brak dostępu; ponowienie dostępu zachowuje ten sam klucz żądania — ZROBIONE, issue #978, PR #992: `tests/sc014aa-competency-unknown-result.test.mjs`.
+SC-014ac: gdy przy zatwierdzaniu, poprawianiu lub odrzucaniu zadania od AI albo przy zmianie trybu zatwierdzania zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i gdzie to sprawdzić, zamiast „nie udało się”; pamięta o tym aż do udanego zapisu — ZROBIONE, issue #997, PR #1013: `tests/sc014ac-ai-proposal-unknown-result.test.mjs`.
 
 | Krok | Status | Dowód |
 |---|---|---|
