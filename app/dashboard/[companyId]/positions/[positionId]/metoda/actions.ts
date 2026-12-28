@@ -21,9 +21,12 @@ const unknownApproval = "Szkic został zapisany, ale nie wiemy, czy profil zosta
 // w firmie, rolę (właściciel lub rekruter), stanowisko i kompletność profilu.
 // Nie dotyka public.positions, więc nie unieważnia analiz CV; nie zmienia też
 // żadnej istniejącej definicji zadania ani rozpoczętej próby.
-export async function saveMethodProfile(companyId: string, positionId: string, _state: MethodFormState, form: FormData): Promise<MethodFormState> {
+export async function saveMethodProfile(companyId: string, positionId: string, state: MethodFormState, form: FormData): Promise<MethodFormState> {
+  // SC-014z (#966): po wyniku nieznanym chwilowy błąd odczytu przed zapisem nie może mówić „nie zapisano”, bo
+  // pierwsza próba mogła przejść. Poprzedni wynik wraca bez zmian: ten sam tekst i, jeśli był, ten sam numer szkicu.
+  const unknownBefore = state.error === unknownDraft || state.error === unknownApproval;
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return unknownBefore ? state : { error: accessReadFailed };
   const { client, canEdit } = access;
   if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
   if (!uuid.test(positionId)) return { error: "Nie rozpoznano stanowiska. Odśwież stronę." };
@@ -38,6 +41,7 @@ export async function saveMethodProfile(companyId: string, positionId: string, _
   if (approve) {
     // Czytelna lista braków przed zapisem; baza i tak sprawdza to samo ponownie.
     const position = await client.from("positions").select("required_competencies").eq("company_id", companyId).eq("id", positionId).maybeSingle();
+    if (unknownBefore && position.error && position.error.code !== "22P02") return state;
     if (position.error || !position.data) return { error: "Nie udało się wczytać stanowiska. Twoje odpowiedzi pozostały w formularzu." };
     const problems = methodProfileProblems(content, position.data.required_competencies);
     if (problems.length) return { error: `Nie można jeszcze zatwierdzić. ${problems.slice(0, 5).join(" ")}` };
