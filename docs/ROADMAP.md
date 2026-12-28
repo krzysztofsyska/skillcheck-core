@@ -90,6 +90,7 @@ SC-014aa: gdy przy wydaniu, wymianie lub odwołaniu dostępu do testu albo przy 
 SC-014ac: gdy przy zatwierdzaniu, poprawianiu lub odrzucaniu zadania od AI albo przy zmianie trybu zatwierdzania zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i gdzie to sprawdzić, zamiast „nie udało się”; pamięta o tym aż do udanego zapisu — ZROBIONE, issue #997, PR #1013: `tests/sc014ac-ai-proposal-unknown-result.test.mjs`.
 SC-014ae: gdy przy ręcznym zapisie zadania zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i gdzie to sprawdzić (nowe zadanie na liście zadań, zmienione w historii), a każda kolejna nieudana próba nadal o tym przypomina, aż do udanego zapisu — ZROBIONE, issue #1018, PR #1033: `tests/sc014ae-manual-exercise-unknown-result.test.mjs`.
 SC-014ad: gdy przy otwieraniu, zapisie lub wysyłaniu testu minuta zmieni się między aplikacją a bazą, kandydat nie dostaje już odmowy „za dużo prób”; minutę wyznacza baza, zapytanie liczy się raz, a limity (300 łącznie, 15 na źródło) zostają bez zmian — ZROBIONE (issue #1008, PR #1021; `tests/sc014ad-rate-limit-minute-boundary.test.mjs`, `tests/sc014ad-rate-limit-minute-boundary-database.test.mjs`).
+SC-014af: gdy rekruter poprawia zapisaną ocenę testu, formularz otwiera się z poprzednimi ocenami i cytatami, więc poprawka jednego kryterium nie kasuje pozostałych — ZROBIONE (issue #1079, PR #PRNUM; `tests/competency-review-form-browser.test.mjs`, `tests/sc014n-submitted-test-read-errors.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|

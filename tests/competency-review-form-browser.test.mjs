@@ -110,3 +110,27 @@ for(const scenario of ['invalid quote','version conflict'])test('review preserve
  }
  assert.deepEqual(errors,[]);
 });
+
+// SC-014af (#1079): zapis tworzy pełną nową wersję, więc poprawka jednego kryterium wysyła też pozostałe oceny i cytaty.
+test('correcting one criterion of a saved review keeps the other ratings and quotes',async t=>{
+ const sent=[],errors=[];
+ const browser=await chromium.launch({headless:true,executablePath:process.env.SKILLCHECK_TEST_CHROME});
+ t.after(()=>browser.close());
+ const page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));
+ await page.exposeFunction('saveReview',async(_route,_attempt,receivedVersion,_state,entries)=>{
+  sent.push({version:receivedVersion,entries});return {error:'Odmowa syntetyczna.'};
+ });
+ await page.setContent('<div id="root"></div>');
+ await page.addScriptTag({content:browserBundle()});
+ await page.evaluate(props=>window.mountReview(props),{route,attemptId,version,definition,previous:[
+  {criterionIndex:0,rating:'above',evidence:'Plan obejmuje terminy.'},{criterionIndex:1,rating:'insufficient_data',evidence:''}]});
+ await page.locator('[name="rating-1"]').selectOption('meets');
+ await page.locator('[name="evidence-1"]').fill('Komunikacja obejmuje ryzyka.');
+ await page.getByRole('button',{name:'Zapisz ocenę z dowodami'}).click();
+ await page.getByRole('alert').waitFor();
+ const values={'rating-0':'above','evidence-0':'Plan obejmuje terminy.','rating-1':'meets','evidence-1':'Komunikacja obejmuje ryzyka.'};
+ assert.deepEqual(sent,[{version,entries:Object.entries(values)}]);
+ const shown=await page.locator('select,textarea').evaluateAll(fields=>Object.fromEntries(fields.map(field=>[field.name,field.value])));
+ assert.deepEqual(shown,values,'a refusal keeps the previous review and the correction');
+ assert.deepEqual(errors,[]);
+});
