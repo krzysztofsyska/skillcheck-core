@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { salesOperator } from '../sales/access';
 import {
   AI_COST_NOTICES, COST_GROUPINGS, MARGIN_GROUPINGS, MARGIN_STATUS, OTHER_COST_CATEGORIES, PACKAGE_CODES,
-  describeCostMicros, describeReasons, formatMicros, formatPln, formatRate, parseGrouping, parsePeriod, type CostGrouping, type CostMicros, type MarginGrouping,
+  describeCostMicros, describeReasons, formatMicros, formatPln, formatRate, isUuid, parseGrouping, parsePeriod, pendingNotice, type CostGrouping, type CostMicros, type MarginGrouping,
 } from '../../../lib/ai-cost-dashboard';
 import { loadVoiceCostCap } from '../../../lib/voice/cost-cap-operator';
 import { addFxRate, addOtherCost } from './actions';
@@ -28,7 +28,7 @@ const dates = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeZone: 
  * /operator/billing); every RPC re-checks the operator in the database. Read-only apart from the
  * two append-only forms (exchange rates, other variable costs). Never shown to companies. */
 export default async function OperatorAiCostsPage({ searchParams }: {
-  searchParams: Promise<{ from?: string; to?: string; view?: string; margin?: string; status?: string; cq?: string; oc?: string; op?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; view?: string; margin?: string; status?: string; cq?: string; oc?: string; op?: string; pending?: string; retry?: string }>;
 }) {
   const client = await salesOperator();
   const params = await searchParams;
@@ -59,13 +59,21 @@ export default async function OperatorAiCostsPage({ searchParams }: {
     || !marginTotal.data || !marginRows.data) throw new Error('Nie udało się odczytać kosztów AI.');
   const total = costTotal.data[0] ?? null;
   const margin = marginTotal.data[0] ?? null;
-  const notice = params.status && Object.hasOwn(AI_COST_NOTICES, params.status) ? AI_COST_NOTICES[params.status as keyof typeof AI_COST_NOTICES] : null;
+  const status = params.status && Object.hasOwn(AI_COST_NOTICES, params.status) ? params.status as keyof typeof AI_COST_NOTICES : null;
+  // SC-021c: an earlier attempt with an unknown result; its form keeps the request key, also after changing the period.
+  const pending = status && (params.pending === 'fx' || params.pending === 'cost' || isUuid(params.pending)) ? params.pending : null;
+  const retry = pending && isUuid(params.retry) ? params.retry : null;
+  const notice = !status ? null : pending ? pendingNotice(status, pending, Boolean(retry)) : AI_COST_NOTICES[status];
+  const kept: Record<string, string> = pending ? { status: status!, pending, ...(retry ? { retry } : {}) } : {};
+  const keptFields = Object.entries(kept).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
+  const keyFields = (form: string) => <><input type="hidden" name="requestKey" value={retry && pending === form ? retry : randomUUID()} />
+    {pending === form && <input type="hidden" name="earlier" value="yes" />}</>;
   const query = new URLSearchParams({ from: period.from.slice(0, 7), to: period.to.slice(0, 7), view, margin: marginView }).toString();
   const month = period.from.slice(0, 7);
   const costLines = (otherCosts.data ?? []).slice(0, OTHER_COSTS_PAGE);
   const hasNextCosts = (otherCosts.data ?? []).length > OTHER_COSTS_PAGE;
   const costLink = (pageNo: number) => `?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(query)),
-    ...(companySearch ? { cq: companySearch } : {}), ...(costCompany ? { oc: costCompany } : {}), op: String(pageNo) })}#other`;
+    ...(companySearch ? { cq: companySearch } : {}), ...(costCompany ? { oc: costCompany } : {}), ...kept, op: String(pageNo) })}#other`;
 
   return <main className={styles.page}>
     <nav><Link href="/operator/billing">Pakiety firm</Link><Link href="/operator/sales">Proces sprzedaży</Link><Link href="/">Strona główna</Link></nav>
@@ -76,6 +84,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
     {period.adjusted && <p role="status" className={styles.empty}>Okres był nieprawidłowy (najwyżej 24 miesiące, „do” nie wcześniej niż „od”) — pokazuję bieżący miesiąc.</p>}
 
     <form className={styles.filters} method="get">
+      {keptFields}
       <label>Od miesiąca <input type="month" name="from" defaultValue={period.from.slice(0, 7)} /></label>
       <label>Do miesiąca <input type="month" name="to" defaultValue={period.to.slice(0, 7)} /></label>
       <label>Koszty według <select name="view" defaultValue={view}>
@@ -158,7 +167,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
           {rate.placeholder ? ' — kurs testowy (szacunek)' : ''} · {rate.source_note}{rate.from_migration ? ' · wpis startowy' : ''}</li>)}</ul>}
       <details><summary>Dodaj kurs</summary>
         <form action={addFxRate} className={styles.form}>
-          <input type="hidden" name="requestKey" value={randomUUID()} /><input type="hidden" name="back" value={query} />
+          {keyFields('fx')}<input type="hidden" name="back" value={query} />
           <label>Waluta <select name="base" defaultValue="USD"><option value="USD">USD</option><option value="EUR">EUR</option></select></label>
           <label>Ile złotych za 1 jednostkę (do 6 miejsc po przecinku) <input name="rate" inputMode="decimal" required placeholder="np. 4,0512" /></label>
           <label>Obowiązuje od dnia (od północy UTC) <input type="date" name="validFrom" required /></label>
@@ -180,7 +189,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
           {line.note ? ` · ${line.note}` : ''}{line.superseded ? ' · zastąpione nowszą wersją' : ''}
           {!line.superseded && <details><summary>Popraw</summary>
             <form action={addOtherCost} className={styles.form}>
-              <input type="hidden" name="requestKey" value={randomUUID()} /><input type="hidden" name="back" value={query} />
+              {keyFields(line.id)}<input type="hidden" name="back" value={query} />
               <input type="hidden" name="supersedes" value={line.id} /><input type="hidden" name="month" value={line.period_month.slice(0, 7)} />
               <input type="hidden" name="companyId" value={line.company_id} /><input type="hidden" name="package" value={line.package_code ?? ''} />
               <input type="hidden" name="category" value={line.category} />
@@ -195,6 +204,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
         {hasNextCosts && <Link href={costLink(costPage + 1)}>następna strona</Link>}
       </nav>
       {companies.data && <form className={styles.filters} method="get" action="#other">
+        {keptFields}
         {Object.entries({ from: period.from.slice(0, 7), to: period.to.slice(0, 7), view, margin: marginView, cq: companySearch }).map(([k, v]) =>
           <input key={k} type="hidden" name={k} value={v} />)}
         <label>Pokaż koszty firmy <select name="oc" defaultValue={costCompany ?? ''}><option value="">wszystkie firmy</option>
@@ -203,6 +213,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
       </form>}
       <details open={Boolean(companySearch)}><summary>Dodaj koszt</summary>
         <form className={styles.filters} method="get">
+          {keptFields}
           {Object.entries({ from: period.from.slice(0, 7), to: period.to.slice(0, 7), view, margin: marginView }).map(([k, v]) =>
             <input key={k} type="hidden" name={k} value={v} />)}
           <label>Szukaj firmy (nazwa lub ID) <input name="cq" defaultValue={companySearch} maxLength={200} /></label>
@@ -211,7 +222,7 @@ export default async function OperatorAiCostsPage({ searchParams }: {
         {companies.data && companies.data.length >= 200 && <p className={styles.hint}>Pokazano pierwsze 200 firm — zawęź wyszukiwanie, jeśli brakuje firmy.</p>}
         {companies.error || !companies.data ? <p className={styles.empty}>Nie udało się odczytać listy firm.</p> :
           <form action={addOtherCost} className={styles.form}>
-            <input type="hidden" name="requestKey" value={randomUUID()} /><input type="hidden" name="back" value={query} />
+            {keyFields('cost')}<input type="hidden" name="back" value={query} />
             <label>Miesiąc <input type="month" name="month" defaultValue={month} required /></label>
             <label>Firma <select name="companyId" required>{companies.data.map(c => <option key={c.company_id} value={c.company_id}>{c.company_name}</option>)}</select></label>
             <label>Pakiet (opcjonalnie) <select name="package" defaultValue=""><option value="">bez pakietu</option>
