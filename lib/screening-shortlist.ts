@@ -2,7 +2,9 @@
 // shortlistę, decyduje baza (get_screening_ranking i add_recruitment_shortlist_entry); tu tylko
 // tłumaczymy jej odpowiedź i pilnujemy, żeby formularz dotyczył dokładnie wyniku widocznego na ekranie.
 import { parseRanking, type RankingRow } from './screening-report.ts';
+import type { ScreeningFormState } from './screening-ui';
 import type { ScreeningAnalysisVersion } from './supabase/database.types';
+import { afterUnknown, retryRefused } from './write-result.ts';
 
 export type ShortlistSource = { analysisId: string; reviewId: string; policyVersion: string };
 export type ShortlistState = {
@@ -53,6 +55,12 @@ export function shortlistState(input: {
   };
 }
 
+export const shortlistUnknown = {
+  add: 'Nie wiemy, czy osoba została dodana do shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.',
+  remove: 'Nie wiemy, czy osoba została usunięta z shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.',
+};
+export const shortlistCheck = 'Odśwież stronę i sprawdź w sekcji „Shortlista”, czy ta osoba jest na shortliście, zanim spróbujesz ponownie.';
+
 /** Kody błędów funkcji bazy; surowy tekst z bazy nigdy nie trafia na ekran. */
 export function shortlistError(code: string | undefined, command: 'add' | 'remove') {
   if (code === '42501') return 'Nie masz uprawnień do zmiany shortlisty.';
@@ -64,7 +72,19 @@ export function shortlistError(code: string | undefined, command: 'add' | 'remov
   // SC-008c (#948): tylko 22023 i 57014 znaczą, że baza odrzuciła zmianę albo ją wycofała. Pozostałe kody
   // (także brak kodu przy zerwanym połączeniu albo 5xx z bramy) mogą oznaczać, że zapis już przeszedł.
   if (code === '22023' || code === '57014') return 'Nie udało się zapisać zmiany na shortliście. Odśwież stronę i spróbuj ponownie.';
-  return command === 'add'
-    ? 'Nie wiemy, czy osoba została dodana do shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.'
-    : 'Nie wiemy, czy osoba została usunięta z shortlisty. Odśwież stronę i sprawdź to, zanim spróbujesz ponownie.';
+  return shortlistUnknown[command];
+}
+
+/** SC-008d (#999): stan formularza po błędzie zapisu; wynik nieznany zostaje w nim aż do udanego zapisu. */
+export function shortlistFailure(state: ScreeningFormState, code: string | undefined, command: 'add' | 'remove'): ScreeningFormState {
+  const error = shortlistError(code, command);
+  if (error === shortlistUnknown[command]) return { error, unknown: true };
+  if (!state.unknown) return { error };
+  // Gdy pierwsza próba przeszła, ponowienie trafia właśnie tutaj: osoba już jest na shortliście albo wpis jest już usunięty.
+  if (code === 'PT409') return { error: `${command === 'add'
+    ? 'Ta ponowna próba nic nie dodała: analiza, przegląd albo shortlista zmieniły się'
+    : 'Ta ponowna próba nic nie usunęła: shortlista zmieniła się'}, być może po Twojej wcześniejszej próbie. ${shortlistCheck}`, unknown: true };
+  if (code === '42501') return afterUnknown(state, error, shortlistCheck);
+  return afterUnknown(state, code === '55000' && command === 'add'
+    ? 'Ta ponowna próba nic nie dodała: ta osoba nie ma teraz aktualnej, zatwierdzonej analizy.' : retryRefused, shortlistCheck);
 }

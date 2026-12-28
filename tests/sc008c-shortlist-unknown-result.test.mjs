@@ -114,7 +114,7 @@ for (const [name, command] of Object.entries(commands)) {
   for (const [replyName, reply] of Object.entries(unknownReplies)) {
     test(`${name}: ${replyName} to wynik nieznany, RPC wysłane raz`, async () => {
       const { result, calls, revalidated } = await scenario(command, reply);
-      assert.deepEqual(result, { error: command.unknown });
+      assert.deepEqual(result, { error: command.unknown, unknown: true });
       assert.ok(!JSON.stringify(result).includes(RAW), 'surowy komunikat bazy nie trafia na ekran');
       assert.deepEqual(calls, [command.rpc]);
       assert.deepEqual(revalidated, []);
