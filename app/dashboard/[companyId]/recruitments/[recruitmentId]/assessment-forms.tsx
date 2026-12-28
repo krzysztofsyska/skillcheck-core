@@ -5,7 +5,7 @@ import { assessmentStatuses } from '../../../../../lib/assessment-fields';
 import { humanDecisions, noteUnknownResult } from '../../../../../lib/interview-decision';
 import type { Step4CandidateAssessment } from '../../../../../lib/step4-database';
 import type { EditorState } from '../../../../../lib/position-fields';
-import { addAssessmentStage, saveAssessmentProgress, type AssessmentProgressState } from './assessment-actions';
+import { addAssessmentStage, saveAssessmentProgress, type AssessmentProgressState, type AssessmentStageState } from './assessment-actions';
 import { autosaveInterviewNote, moveCandidateStage, saveHumanDecision,
   renameRecruitmentStage, reorderRecruitmentStage, removeUnusedRecruitmentStage } from './interview-actions';
 
@@ -15,7 +15,7 @@ function Feedback({ state }: { state: EditorState }) {
 
 export function StageForm({ companyId, recruitmentId, nextSequence }: { companyId: string; recruitmentId: string; nextSequence: number }) {
   const [values, setValues] = useState({ name: '', description: '', sequence: String(nextSequence) });
-  const [state, action] = useActionState(async (previous: EditorState, form: FormData) => {
+  const [state, action] = useActionState(async (previous: AssessmentStageState, form: FormData) => {
     const result = await addAssessmentStage(companyId, recruitmentId, previous, form);
     if (result.saved) setValues({ name: '', description: '', sequence: String(Number(form.get('sequence')) + 1) });
     return result;
