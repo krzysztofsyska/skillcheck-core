@@ -34,7 +34,11 @@ test('candidate can open an invitation, start, save and submit one attempt', asy
       assert.equal(url, '/api/competency/attempt');
       const body = JSON.parse(init.body);
       requests.push(body);
-      return { ok: true, json: async () => replies[body.operation] };
+      const reply = replies[body.operation];
+      // From here the server reports the attempt with the draft version it stored.
+      if (body.operation === 'start') replies.inspect = reply;
+      if (body.operation === 'save') replies.inspect = { ...replies.inspect, draft: { text: body.draft, version: reply.version } };
+      return { ok: true, json: async () => reply };
     },
   });
   ready();
@@ -45,10 +49,10 @@ test('candidate can open an invitation, start, save and submit one attempt', asy
   get('answer').value = 'Odpowiedź';
   await get('save').onclick();
   await get('submit').onclick();
-  assert.deepEqual(requests.map(row => row.operation), ['bootstrap','exchange','inspect','start','save','submit']);
+  assert.deepEqual(requests.map(row => row.operation), ['bootstrap','exchange','inspect','start','save','inspect','submit']);
   assert.equal(requests[1].token, token);
   assert.equal(requests[4].expectedVersion, 2);
-  assert.equal(requests[5].answer.workSample, 'Odpowiedź');
+  assert.equal(requests[6].answer.workSample, 'Odpowiedź');
   assert.equal(get('receipt').hidden, false);
   assert.equal(get('answer').value, '');
 });
@@ -82,7 +86,8 @@ test('uncertain save or submit preserves a selectable copy and never retries the
             draft: { text: '', version: 1 },
           },
         };
-        return { ok: true, json: async () => values[body.operation] };
+        const started = requests.includes('start');
+        return { ok: true, json: async () => values[started && body.operation === 'inspect' ? 'start' : body.operation] };
       },
     });
     ready();
@@ -182,7 +187,8 @@ test('unreadable candidate deadline still ends in the current error and shows no
 });
 
 // Runs the page script with scripted server replies. A number is an HTTP status, 'network' a rejected
-// fetch, 'malformed' a reply whose JSON cannot be read; anything else is a JSON body.
+// fetch, 'malformed' a reply whose JSON cannot be read; anything else is a JSON body. After the start,
+// inspect answers with the attempt and the last stored draft; `check` replaces that answer.
 async function openCandidatePage({ hash = '', replies = {}, edit }) {
   const nodes = new Map();
   const get = id => {
@@ -202,7 +208,7 @@ async function openCandidatePage({ hash = '', replies = {}, edit }) {
     save: { version: 2 },
     submit: { state: 'submitted' },
   };
-  let ready;
+  let ready, stored;
   const html = candidateDocument('e'.repeat(24));
   const context = {
     location: { hash, pathname: '/zadanie-kompetencyjne' },
@@ -210,9 +216,11 @@ async function openCandidatePage({ hash = '', replies = {}, edit }) {
     document: { getElementById: get, addEventListener: (_, fn) => { ready = fn; } },
     crypto: { randomUUID: () => 'request-id' },
     fetch: async (_, init) => {
-      const { operation } = JSON.parse(init.body);
+      const { operation, draft } = JSON.parse(init.body);
       requests.push(operation);
-      const reply = replies[operation] ?? defaults[operation];
+      const reply = operation === 'inspect' && stored ? replies.check ?? stored : replies[operation] ?? defaults[operation];
+      if (operation === 'start' && reply?.draft) stored = reply;
+      if (operation === 'save' && reply?.version) stored = { ...stored, draft: { text: draft, version: reply.version } };
       if (reply === 'network') throw new TypeError('Failed to fetch');
       if (typeof reply === 'number') return { ok: false, status: reply };
       return {
@@ -396,4 +404,69 @@ test('an unconfirmed save or submission keeps the leave question, even for text 
       assert.equal(page.get('recovery-text').value, text, name);
     }
   }
+});
+
+const attempt = (text, version) => ({
+  state: 'in_progress', deadlineAt: new Date(Date.now() + 900000).toISOString(),
+  test: { title: 'Diagnoza', instructions: 'Ustal przyczynę', expectedOutput: 'Plan' }, draft: { text, version },
+});
+const submitText = (text, save) => async get => {
+  await get('begin').onclick();
+  get('answer').value = text;
+  if (save) await get('save').onclick();
+  await get('submit').onclick();
+};
+
+test('SC-014ak: an unchanged draft version is checked once and the answer is submitted once', async () => {
+  for (const save of [false, true]) {
+    const page = await openCandidatePage({ edit: submitText('Odpowiedź', save) });
+    assert.deepEqual(page.requests, ['bootstrap', 'inspect', 'start', ...(save ? ['save'] : []), 'inspect', 'submit']);
+    assert.equal(page.message(), 'Odpowiedź została przyjęta.');
+    assert.equal(page.get('receipt').hidden, false);
+    assert.equal(page.asks(), false);
+  }
+});
+
+test('SC-014ak: a changed draft, an earlier submission or a failed check submits nothing and keeps the text', async () => {
+  const failed = /^Nie wysłaliśmy tej odpowiedzi, bo nie udało się sprawdzić stanu zadania\. Skopiuj ją, odśwież stronę, wklej/;
+  const cases = [
+    ['newer draft', attempt('Nowszy tekst z innej karty', 2), /^Nie wysłaliśmy tej odpowiedzi\. W innej karcie.*Skopiuj swój tekst, odśwież stronę/],
+    ['already submitted', { state: 'submitted' }, /^Nie wysłaliśmy tekstu z tej karty, bo .* została już wysłana wcześniej/],
+    ['not available', 404, /^Nie wysłaliśmy tej odpowiedzi: zadanie nie jest teraz dostępne lub czas minął\. Skopiuj ją/],
+    ...[403, 409, 429, 503, 'network', 'malformed'].map(reply => ['check ' + reply, reply, failed]),
+    ['reply without a draft', { state: 'in_progress' }, failed],
+    ['unexpected state', { state: 'not_started', durationMinutes: 15 }, failed],
+  ];
+  // 'Szkic' is the text this tab knows as saved, so the leave question must not rely on a visible change.
+  for (const [name, check, text] of cases) for (const typed of ['Starszy tekst z tej karty', 'Szkic']) {
+    const page = await openCandidatePage({
+      replies: { check },
+      edit: submitText(typed),
+    });
+    assert.deepEqual(page.requests, ['bootstrap', 'inspect', 'start', 'inspect'], name);
+    assert.match(page.message(), text, name);
+    assert.doesNotMatch(page.message(), /przyjęta/, name);
+    assert.notEqual(page.get('receipt').hidden, false, name);
+    assert.equal(page.get('answer').value, typed, name);
+    assert.equal(page.get('recovery').hidden, false, name);
+    assert.equal(page.get('recovery-text').value, typed, name);
+    assert.equal(page.get('controls').disabled, true, name);
+    assert.equal(page.asks(), true, name);
+    assert.match(page.get('unsaved').textContent, /^Nie mamy potwierdzenia/, name);
+  }
+});
+
+test('SC-014ak: the leave question covers the check, and an empty answer is not checked', async () => {
+  const page = await openCandidatePage({ edit: get => get('begin').onclick() });
+  const { get } = page;
+  get('answer').value = '  ';
+  await get('submit').onclick();
+  assert.equal(page.message(), 'Wpisz odpowiedź przed wysłaniem.');
+  assert.deepEqual(page.requests, ['bootstrap', 'inspect', 'start']);
+  get('answer').value = 'Szkic';
+  const submitting = get('submit').onclick();
+  assert.deepEqual(page.requests.slice(3), ['inspect']);
+  assert.equal(page.asks(), true, 'saved text, check in progress');
+  await submitting;
+  assert.equal(page.requests.at(-1), 'submit');
 });

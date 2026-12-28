@@ -168,6 +168,7 @@ export async function reviewEvidenceRow(
   });
   if (result.error) return refusal(result.error) ? refused('Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.', retryRefused) : { error: unknownRow, unknown: true };
   revalidatePath(screeningPath(route));
+  if (intent === 'note') return { saved: true, savedNote: note, message: 'Zapisano tylko notatkę.' };
   return { saved: true, message: 'Zapisano decyzję człowieka.' };
 }
 
