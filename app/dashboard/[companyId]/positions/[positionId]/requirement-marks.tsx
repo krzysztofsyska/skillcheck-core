@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useRef } from "react";
 import { setRequirementFlag } from "../../actions";
-import type { EditorState } from "../../../../../lib/position-fields";
+import type { EditorState } from "../../../../../lib/write-result";
 import {
   criterionKindLabels, requirementMarkLabels,
   type PositionRequirement, type RequirementMark,
