@@ -8,6 +8,7 @@ import { assessmentCenterPreviewEnabled } from "../../../../../lib/assessment-ce
 import { applicationStatuses, withdrawalStage } from "../../../../../lib/application-withdrawal";
 import { recruitmentStatusLabel } from "../../../../../lib/recruitment-status";
 import { isUsableRecruitmentStatus } from "../../../../../lib/screening-closed";
+import { loadShortlistTestStates } from "../../../../../lib/shortlist-test-states";
 import type { Application, Candidate } from "../../../../../lib/supabase/database.types";
 type Client=Awaited<ReturnType<typeof companyAccess>>["client"];
 // SC-005p (#794): wszystkie zgłoszenia rekrutacji w kolejności id, każde ze swoim kandydatem. API może uciąć porcję
@@ -64,6 +65,8 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
   // Wpis bez zgłoszenia z listy kandydatów (np. dodany w trakcie wczytywania) też znaczy, że shortlista jest niepełna.
   const shortlist=onList&&onList.length===listed.size?onList:null;
   const finished=shortlist?.filter(({application})=>withdrawalStage(application.status)!=='open').length;
+  // SC-014ag (#1090): stan testu kompetencji osób z shortlisty; gdy firma nie używa testów, lista o nich nie wspomina.
+  const tests=await loadShortlistTestStates(client,{companyId,recruitmentId,canEdit,applicationIds:shortlist?.map(({application})=>application.id)??[]});
   const stages = await client.from('assessment_stages').select('*').eq('company_id',companyId).eq('recruitment_id',recruitmentId).order('sequence');
   if(stages.error) throw new Error('Nie udało się wczytać etapów.');
   const groups = await client.rpc('get_preselection_groups',{target_recruitment:recruitmentId});
@@ -92,7 +95,10 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
     {process.env.SC19_PACKAGES_ENABLED === 'true' && <p className="lead"><Link href={`/dashboard/${companyId}/billing?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Pakiet i pozostałe analizy CV</Link> · <Link href={`/dashboard/${companyId}/billing/checkout?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Kup kolejną PRESELEKCJĘ</Link></p>}{closedForCv && <p role="status">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>}{positionStatus === 'archived' && <p role="status">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>}{canEdit && usable && !positionStatus && <p role="status">Nie udało się wczytać stanowiska, więc nie można teraz dodawać CV. Odśwież stronę.</p>}<p>{uploadCv && <><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}><strong>Wgraj wiele CV</strong></Link>{' — '}</>}<Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}>paczki CV i postęp przetwarzania</Link></p>
     <h2 id="shortlista">Shortlista{shortlist && ` (${shortlist.length})`}</h2>
     {!shortlist ? <p role="alert">Nie udało się wczytać shortlisty — odśwież stronę.</p> : !shortlist.length ? <p>Nikogo nie ma teraz na shortliście.{canEdit && ' Osobę dodasz na ekranie „Preselekcja AI” przy jej nazwisku, po zatwierdzeniu analizy CV.'}</p> : <>
-      <ul>{shortlist.map(({application:a,person:c})=><li key={a.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> — {applicationStatuses[a.status]} · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/screening`}>Analiza CV i shortlista</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/exercises`}>Zadania</Link></li>)}</ul>
+      <ul>{shortlist.map(({application:a,person:c})=><li key={a.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> — {applicationStatuses[a.status]} · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/screening`}>Analiza CV i shortlista</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/exercises`}>Zadania</Link>{tests.kind==='ready' && ` · Test kompetencji: ${tests.labels.get(a.id)}`}</li>)}</ul>
+      {tests.kind==='ready' && <p>Gdy osoba ma kilka testów, lista pokazuje jeden stan, najpierw ten, który czeka na ocenę. Wszystkie testy zobaczysz w „Zadania”.</p>}
+      {tests.kind==='failed' && <p role="alert">{tests.message}</p>}
+      {tests.kind==='unavailable' && <p role="status">{tests.message}</p>}
       {!!finished && <p>Zgłoszenia zakończone lub wycofane na tej liście: {finished}. Tym osobom nie można już wydać dostępu do testu.</p>}
     </>}
     <h2 id="preselekcja">Wyniki preselekcji (grupy)</h2>
