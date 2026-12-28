@@ -23,7 +23,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   if (data.length) redirect(next && !next.startsWith("/onboarding") ? nextRedirectTarget(next, "/dashboard") : "/dashboard");
   return <main><section className="auth"><p className="eyebrow">SKILLCHECK</p><h1>Twoja firma</h1>
     <p>Podaj nazwę firmy, dla której prowadzisz rekrutacje.</p>
-    {message && <p role="alert" className="notice">{message === "temporary" ? "Nie zapisano firmy z powodu chwilowego błędu. Wpisz nazwę jeszcze raz." : "Nie udało się zapisać firmy. Sprawdź nazwę i spróbuj ponownie."}</p>}
+    {message && <p role="alert" className="notice">{message === "temporary" ? "Nie zapisano firmy z powodu chwilowego błędu. Wpisz nazwę jeszcze raz." : message === "unknown" ? "Nie wiemy, czy firma została zapisana. Wpisz nazwę i wyślij formularz jeszcze raz. Jeśli firma już istnieje, otworzymy ją i nie powstanie druga." : "Nie udało się zapisać firmy. Sprawdź nazwę i spróbuj ponownie."}</p>}
     <form action={createCompany}>{next && <input type="hidden" name="next" value={next} />}<label>Nazwa firmy<input name="name" autoComplete="organization" required maxLength={200} /></label><SubmitButton>Utwórz firmę</SubmitButton></form>
     <form action={logout}><SubmitButton>Wyloguj się</SubmitButton></form>
   </section></main>;

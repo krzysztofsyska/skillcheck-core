@@ -10,7 +10,11 @@ import { TENANT_HOST_HEADER, authCallbackUrl, tenantOriginFromHeader } from "../
 import { hasLegalAcceptance, LEGAL_ACCEPTANCE_REVISION, LEGAL_ACCEPTED_DOCUMENTS, LEGAL_VERSION } from "../../lib/legal";
 import { hasMarketingConsent } from "../../lib/marketing-consent";
 import { signedConsentDeclaration, signRegistrationConsentGrant, verifiedConsentVersion } from "../../lib/marketing-consent-server";
+import { writeRejected } from "../../lib/write-result.ts";
 import { nextRedirectTarget, safeNextPath, withNext } from "../../lib/safe-next-path";
+
+// The same refusal codes as app/operator/billing/actions.ts, plus XX000 and a rejected token: the database rolled back.
+const companyRefused = (error: { code?: string }) => writeRejected(error) || /^(XX000|PT4\d\d|40001|40P01|PGRST202|PGRST30\d)$/.test(error.code ?? "");
 
 export async function login(form: FormData) {
   // Only an internal path is ever followed; see lib/safe-next-path.ts.
@@ -31,6 +35,7 @@ export async function register(form: FormData) {
   try { const h = await headers(); emailRedirectTo = authCallbackUrl('signup', h.get('origin'), process.env, next, tenantOriginFromHeader(h.get(TENANT_HOST_HEADER))); }
   catch { redirect(withNext('/register?message=unavailable', next)); }
   const client = await createClient();
+  // SC-005aw (#1066): without an answer the account may exist and its e-mail may be on the way. A 429 is a refusal.
   const { data, error } = await client.auth.signUp({ ...input, options: {
     emailRedirectTo,
     // Server-set record of the accepted Regulamin + DPA + privacy notice version (see lib/legal.ts for the revision history).
@@ -47,7 +52,8 @@ export async function register(form: FormData) {
       // database.
       marketing_consent: signedConsentDeclaration(hasMarketingConsent(form), input.email),
     },
-  } });
+  } }).catch(() => ({ data: { session: null }, error: { status: undefined } }));
+  if (error && (error.status === undefined || (isTemporaryAuthError(error) && error.status !== 429))) redirect(withNext("/register?message=unknown", next));
   if (error) redirect(withNext("/register?message=failed", next));
   if (data.session) redirect(withNext("/onboarding", next));
   redirect(withNext("/login?message=confirm", next));
@@ -66,8 +72,11 @@ export async function createCompany(form: FormData) {
   if (!user) redirect(withNext("/login", next));
   const name = String(form.get("name") ?? "").trim();
   if (!name || name.length > 200) redirect(withNext("/onboarding?message=invalid", next));
-  const { data: companyId, error } = await client.rpc("ensure_initial_company", { company_name: name });
-  if (error) redirect(withNext("/onboarding?message=failed", next));
+  // SC-005aw (#1066): only a refusal proves that nothing was saved. A repeat is safe: ensure_initial_company returns
+  // the company that already exists.
+  const { data: companyId, error } = await Promise.resolve(client.rpc("ensure_initial_company", { company_name: name }))
+    .catch(() => ({ data: null, error: { code: "" } }));
+  if (error) redirect(withNext(`/onboarding?message=${companyRefused(error) ? "failed" : "unknown"}`, next));
   // SC-CONSENT-001: bind the registration-time consent to the new company, but
   // ONLY if the snapshot's HMAC verifies for this account. An unsigned, wrongly
   // signed or edited snapshot records nothing, so the ledger never certifies a
