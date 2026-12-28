@@ -10,6 +10,7 @@ import ts from 'typescript';
 import * as assessmentFields from '../lib/assessment-fields.ts';
 import * as positionFields from '../lib/position-fields.ts';
 import * as behaviorAssessment from '../lib/behavior-assessment.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -77,6 +78,7 @@ function setup(reads) {
     [lib + 'assessment-fields']: assessmentFields,
     [lib + 'position-fields']: positionFields,
     [lib + 'behavior-assessment']: behaviorAssessment,
+    [lib + 'write-result']: writeResult,
   });
   return { actions, writes, revalidated };
 }

@@ -15,6 +15,7 @@ import ts from 'typescript';
 import * as assessmentFields from '../lib/assessment-fields.ts';
 import * as positionFields from '../lib/position-fields.ts';
 import * as behaviorAssessment from '../lib/behavior-assessment.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const id = n => `${String(n).repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), stage: id('d'), position: id('e'),
@@ -81,6 +82,7 @@ function setup({ reads = {}, user = { id: ids.user } } = {}) {
     [lib + 'assessment-fields']: assessmentFields,
     [lib + 'position-fields']: positionFields,
     [lib + 'behavior-assessment']: behaviorAssessment,
+    [lib + 'write-result']: writeResult,
   };
   return { actions: file => load(dir + file + '.ts', mocks), writes, revalidated };
 }
