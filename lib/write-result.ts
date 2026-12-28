@@ -21,3 +21,7 @@ export function afterUnknown(state: EditorState, message: string, unknown: strin
 export function readOnly(state: EditorState): EditorState {
   return { error: 'Masz dostęp tylko do odczytu.', ...(state.unknown && { unknown: true }) };
 }
+
+// SC-005ar (#1038): poprawki i zatwierdzenie tekstu CV. Tutaj, bo te same teksty pokazują akcje i formularz.
+export const unknownCvEdit = 'Nie wiemy, czy poprawki zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy ten dokument ma wyższy numer wersji i Twoje poprawki w tekście.';
+export const unknownCvReview = 'Nie wiemy, czy tekst został zatwierdzony. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy ten dokument ma oznaczenie „Sprawdzone przez rekrutera”.';
