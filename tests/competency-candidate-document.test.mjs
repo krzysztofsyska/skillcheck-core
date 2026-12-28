@@ -204,7 +204,7 @@ async function openCandidatePage({ hash = '', replies = {}, edit }) {
   };
   let ready;
   const html = candidateDocument('e'.repeat(24));
-  vm.runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1], {
+  const context = {
     location: { hash, pathname: '/zadanie-kompetencyjne' },
     history: { replaceState() {} },
     document: { getElementById: get, addEventListener: (_, fn) => { ready = fn; } },
@@ -223,11 +223,18 @@ async function openCandidatePage({ hash = '', replies = {}, edit }) {
         },
       };
     },
-  });
+  };
+  vm.runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1], context);
   ready();
   await new Promise(resolve => setImmediate(resolve));
   if (edit) await edit(get);
-  return { get, requests, message: () => get('message').textContent };
+  // What a leaving browser would do: true when the page wants the leave question.
+  const asks = () => {
+    let prevented = false;
+    context.onbeforeunload?.({ preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  return { get, requests, asks, message: () => get('message').textContent };
 }
 
 const linkHash = 'grant=' + 'f'.repeat(64);
@@ -329,5 +336,64 @@ test('save or submit keep today texts for 409, 503, network and malformed replie
     assert.equal(page.message(), text, `${operation} ${reply}`);
     assert.equal(page.get('recovery').hidden, false, `${operation} ${reply}`);
     assert.equal(page.requests.filter(value => value === operation).length, 1, `${operation} ${reply}`);
+  }
+});
+
+test('leave question and visible status follow the text the server confirmed', async () => {
+  const page = await openCandidatePage({ edit: get => get('begin').onclick() });
+  const { get, asks } = page;
+  const type = text => { get('answer').value = text; get('answer').oninput?.(); };
+  const status = () => get('unsaved').textContent;
+  assert.equal(asks(), false, 'restored draft, nothing typed');
+  assert.match(status(), /^Brak niezapisanych zmian\..*przepadnie/);
+  type('Nowa treść');
+  assert.equal(asks(), true, 'typed');
+  assert.match(status(), /^Masz niezapisane zmiany\. Przepadną/);
+  type('Szkic');
+  assert.equal(asks(), false, 'back to the confirmed text');
+  type('Nowa treść');
+  const saving = get('save').onclick();
+  assert.equal(asks(), true, 'save in progress');
+  assert.match(status(), /Nie zamykaj strony/);
+  await saving;
+  assert.equal(asks(), false, 'saved');
+  assert.match(status(), /^Brak niezapisanych zmian/);
+  type('Nowa treść i ciąg dalszy');
+  assert.equal(asks(), true, 'typed again');
+  const submitting = get('submit').onclick();
+  assert.equal(asks(), true, 'submission in progress');
+  await submitting;
+  assert.equal(asks(), false, 'submitted');
+});
+
+test('only the exact text sent counts as saved', async () => {
+  const page = await openCandidatePage({ edit: async get => {
+    await get('begin').onclick();
+    get('answer').value = 'Wysłana treść';
+    const saving = get('save').onclick();
+    get('answer').value = 'Wysłana treść i dopisek';
+    await saving;
+  } });
+  assert.equal(page.message(), 'Szkic zapisany.');
+  assert.equal(page.asks(), true);
+  assert.match(page.get('unsaved').textContent, /^Masz niezapisane zmiany/);
+});
+
+test('an unconfirmed save or submission keeps the leave question, even for text saved before', async () => {
+  for (const operation of ['save', 'submit']) for (const reply of [404, 409, 503, 'network', 'malformed']) {
+    for (const text of ['Odpowiedź', 'Szkic']) {
+      const page = await openCandidatePage({
+        replies: { [operation]: reply },
+        edit: async get => {
+          await get('begin').onclick();
+          get('answer').value = text;
+          await get(operation).onclick();
+        },
+      });
+      const name = `${operation} ${reply} ${text}`;
+      assert.equal(page.asks(), true, name);
+      assert.match(page.get('unsaved').textContent, /^Nie mamy potwierdzenia/, name);
+      assert.equal(page.get('recovery-text').value, text, name);
+    }
   }
 });
