@@ -6,16 +6,23 @@ import { verifySnapshotQuotes } from '../../../../../../../../lib/screening-evid
 import { companyAccess } from '../../../../../../../../lib/company-access';
 import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
-import { evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { checkReview, evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { shortlistError } from '../../../../../../../../lib/screening-shortlist';
-import { writeRejected } from '../../../../../../../../lib/write-result';
+import { afterUnknown, retryRefused, writeRejected } from '../../../../../../../../lib/write-result';
 
 // SC-005y (#842): brak zgłoszenia oznacza tylko ScreeningNotFoundError; inny błąd to nieudany odczyt.
 const contextError = (error: unknown, temporary: string) => ({ error: error instanceof ScreeningNotFoundError ? 'Nie znaleziono zgłoszenia.' : temporary });
 // SC-005am (#977): „nie zapisano” tylko przy kodzie odmowy (także PT4xx z funkcji w bazie); inaczej zapis mógł przejść.
 const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
-const unknownReview = 'Nie wiemy, czy przegląd został zapisany. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.';
-const unknownRow = 'Nie wiemy, czy zmiana w wierszu została zapisana. Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.';
+const unknownReview = `Nie wiemy, czy przegląd został zapisany. ${checkReview}`;
+const checkRow = 'Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.';
+const unknownRow = `Nie wiemy, czy zmiana w wierszu została zapisana. ${checkRow}`;
+// SC-005ao (#996): po wyniku nieznanym stan niesie `unknown` przez każdy kolejny nieudany wynik, aż do udanego zapisu.
+// refused: odmowa albo błędne dane (later: tekst po wyniku nieznanym); unread: chwilowy błąd odczytu.
+const failures = (state: ScreeningFormState, unknown: string, check: string) => ({
+  refused: (text: string, later = text): ScreeningFormState => afterUnknown(state, state.unknown ? later : text, check),
+  unread: (text: string): ScreeningFormState => state.unknown ? { error: unknown, unknown: true } : { error: text },
+});
 
 export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const access = await accessForSave(companyAccess(route.companyId));
@@ -40,37 +47,40 @@ export async function retryAnalysis(route: ScreeningRoute, analysisId: string, _
 }
 
 export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
-  // Po wyniku nieznanym błąd przed zapisem przy ponowieniu nie może mówić, że nic nie zapisano.
-  const notSaved = (text: string) => state.error === unknownReview ? unknownReview : text;
+  const { refused, unread } = failures(state, unknownReview, checkReview);
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: notSaved(accessReadFailed) };
+  if (!access) return unread(accessReadFailed);
   const { client, canEdit } = access;
-  if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
-  if (!isUuid(analysisId)) return { error: 'Nie znaleziono analizy.' };
+  if (!canEdit) return refused('Masz dostęp tylko do odczytu.');
+  if (!isUuid(analysisId)) return refused('Nie znaleziono analizy.');
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.')); }
+  catch (error) { return error instanceof ScreeningNotFoundError ? refused('Nie znaleziono zgłoszenia.') : unread('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.'); }
   const analysis = await client.from('screening_analysis_versions').select('id,execution_status,input_cv_text_snapshot,stale_at').eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
   // SC-005u (#834): błąd odczytu to nie brak ani zastąpienie wiersza.
-  if (analysis.error) return { error: notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.') };
-  if (!analysis.data || analysis.data.execution_status !== 'completed') return { error: 'Przegląd jest dostępny tylko dla ukończonej analizy.' };
+  if (analysis.error) return unread('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.');
+  if (!analysis.data || analysis.data.execution_status !== 'completed') return refused('Przegląd jest dostępny tylko dla ukończonej analizy.');
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  if (latest.error) return { error: notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.') };
-  if (latest.data?.id !== analysisId) return { error: 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.' };
+  if (latest.error) return unread('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.');
+  if (latest.data?.id !== analysisId) {
+    // Po odświeżeniu widać już nowszą analizę, więc wcześniejszego przeglądu trzeba szukać w historii.
+    return state.unknown ? { error: 'Analiza została zastąpiona nowszą. Wcześniejsza próba mogła się jednak udać. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę, otwórz tę analizę z listy „Historia analiz” i sprawdź „Ostatni przegląd”.', unknown: true }
+      : { error: 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.' };
+  }
   const criteria = await client.from('screening_criterion_results').select('*').eq('company_id', route.companyId).eq('analysis_id', analysisId).order('criterion_order');
-  if (criteria.error) return { error: notSaved('Nie udało się wczytać kryteriów.') };
+  if (criteria.error) return unread('Nie udało się wczytać kryteriów.');
   const versionText = String(form.get('reviewVersion') ?? '');
-  if (!/^\d+$/.test(versionText) || !Number.isSafeInteger(Number(versionText))) return { error: 'Odśwież formularz przeglądu.' };
+  if (!/^\d+$/.test(versionText) || !Number.isSafeInteger(Number(versionText))) return refused('Odśwież formularz przeglądu.', 'Formularz przeglądu jest nieaktualny.');
   let review;
   try { review = readScreeningReview(form, criteria.data, analysis.data.input_cv_text_snapshot); }
-  catch (error) { return { error: error instanceof Error ? error.message : 'Sprawdź formularz.' }; }
+  catch (error) { return refused(error instanceof Error ? error.message : 'Sprawdź formularz.'); }
   const evidenceError = evidenceReviewError(review.disposition, criteria.data);
-  if (evidenceError) return { error: evidenceError };
-  if (analysis.data.stale_at && review.disposition !== 'needs_reanalysis') return { error: 'Nieaktualny wynik wymaga ponownej analizy.' };
+  if (evidenceError) return refused(evidenceError);
+  if (analysis.data.stale_at && review.disposition !== 'needs_reanalysis') return refused('Nieaktualny wynik wymaga ponownej analizy.');
   // The RPC independently checks current input freshness, tenant write access and review version under lock.
   const result = await client.rpc('review_screening_result', { target_analysis: analysisId, expected_review_version: Number(versionText), new_disposition: review.disposition, new_review_note: review.note, new_overrides: review.overrides });
-  if (result.error) return { error: refusal(result.error) ? 'Nie zapisano przeglądu. Wynik, dane lub przegląd mogły się zmienić. Odśwież stronę i porównaj wersje.' : unknownReview };
+  if (result.error) return refusal(result.error) ? refused('Nie zapisano przeglądu. Wynik, dane lub przegląd mogły się zmienić. Odśwież stronę i porównaj wersje.', retryRefused) : { error: unknownReview, unknown: true };
   revalidatePath(screeningPath(route));
   return { saved: true, message: 'Zapisano przegląd. Oryginalny wynik AI pozostał bez zmian.' };
 }
@@ -80,36 +90,38 @@ export async function reviewEvidenceRow(
   route: ScreeningRoute, analysisId: string, criterionId: string,
   state: ScreeningFormState, form: FormData,
 ): Promise<ScreeningFormState> {
-  const notSaved = (text: string) => state.error === unknownRow ? unknownRow : text;
+  const { refused, unread } = failures(state, unknownRow, checkRow);
   if (![route.companyId, route.recruitmentId, route.applicationId, analysisId, criterionId].every(isUuid)) {
-    return { error: 'Nieprawidłowe odwołanie do wyniku.' };
+    return refused('Nieprawidłowe odwołanie do wyniku.');
   }
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: notSaved(accessReadFailed) };
+  if (!access) return unread(accessReadFailed);
   const { client, canEdit } = access;
-  if (!canEdit) return { error: 'Nie masz uprawnień do edycji.' };
+  if (!canEdit) return refused('Nie masz uprawnień do edycji.');
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.')); }
+  catch (error) { return error instanceof ScreeningNotFoundError ? refused('Nie znaleziono zgłoszenia.') : unread('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.'); }
   const analysis = await client.from('screening_analysis_versions')
     .select('id,company_id,candidate_document_id,input_cv_text_snapshot,execution_status')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId)
     .eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
-  if (analysis.error) return { error: notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.') };
+  if (analysis.error) return unread('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.');
   if (!analysis.data || analysis.data.execution_status !== 'completed') {
-    return { error: 'Wynik nie jest gotowy.' };
+    return refused('Wynik nie jest gotowy.');
   }
   const row = await client.from('screening_criterion_results').select('*')
     .eq('company_id', route.companyId).eq('analysis_id', analysisId).eq('id', criterionId).maybeSingle();
-  if (row.error) return { error: notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.') };
-  if (!row.data || row.data.verdict === null) return { error: 'Nie znaleziono wiersza macierzy.' };
+  if (row.error) return unread('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.');
+  if (!row.data || row.data.verdict === null) return refused('Nie znaleziono wiersza macierzy.');
   const current = row.data;
   const suppliedTimestamp = String(form.get('updatedAt') ?? '');
-  if (suppliedTimestamp !== (current.updated_at ?? '')) return { error: 'Wiersz zmieniono. Odśwież stronę.' };
+  if (suppliedTimestamp !== (current.updated_at ?? '')) {
+    return state.unknown ? { error: `Wiersz zmieniono, być może Twoją wcześniejszą próbą zapisu. ${checkRow}`, unknown: true } : { error: 'Wiersz zmieniono. Odśwież stronę.' };
+  }
   const intent = String(form.get('intent') ?? '');
-  if (!['accepted', 'rejected', 'edited', 'note'].includes(intent)) return { error: 'Nieznana operacja.' };
+  if (!['accepted', 'rejected', 'edited', 'note'].includes(intent)) return refused('Nieznana operacja.');
   const nextStatus = intent === 'note' ? current.human_status : intent as 'accepted' | 'rejected' | 'edited';
   const note = String(form.get('note') ?? '').trim();
-  if (note.length > 10000) return { error: 'Notatka jest zbyt długa.' };
+  if (note.length > 10000) return refused('Notatka jest zbyt długa.');
 
   let nextVerdict: typeof current.verdict = null;
   let nextMissingInfo: string | null = null;
@@ -117,7 +129,7 @@ export async function reviewEvidenceRow(
   let nextEvidence: typeof current.evidence | null = null;
   if (intent === 'edited') {
     const verdict = String(form.get('verdict') ?? '');
-    if (!['supported', 'partial', 'missing', 'contradicted'].includes(verdict)) return { error: 'Nieprawidłowy werdykt.' };
+    if (!['supported', 'partial', 'missing', 'contradicted'].includes(verdict)) return refused('Nieprawidłowy werdykt.');
     nextVerdict = verdict as NonNullable<typeof current.verdict>;
     nextMissingInfo = String(form.get('missingInfo') ?? '').trim();
     nextQuestion = String(form.get('question') ?? '').trim();
@@ -125,13 +137,13 @@ export async function reviewEvidenceRow(
     const quoteFields = form.getAll('quote').map(value => String(value));
     const quotes = quoteFields.map(s => s.trim()).filter(Boolean);
     if (quoteFields.length > 5 || quotes.some(q => q.length > 2000) || nextMissingInfo.length > 4000 || nextQuestion.length > 4000) {
-      return { error: 'Przekroczono limit pól wiersza.' };
+      return refused('Przekroczono limit pól wiersza.');
     }
     const verified = verifySnapshotQuotes(analysis.data.input_cv_text_snapshot, analysis.data.candidate_document_id, quotes);
-    if (verified.length !== quotes.length) return { error: 'Każdy cytat musi być sprawdzalny w zatwierdzonym CV.' };
+    if (verified.length !== quotes.length) return refused('Każdy cytat musi być sprawdzalny w zatwierdzonym CV.');
     nextEvidence = verified.map(({ start, end, quote }) => ({ start, end, quote }));
     if ((nextVerdict === 'missing') !== (nextEvidence.length === 0)) {
-      return { error: 'Brak cytatów wymaga werdyktu „Brak informacji”.' };
+      return refused('Brak cytatów wymaga werdyktu „Brak informacji”.');
     }
   } else if (intent === 'note' && current.human_status === 'edited') {
     nextVerdict = current.human_verdict;
@@ -146,7 +158,7 @@ export async function reviewEvidenceRow(
     next_verdict: nextVerdict, next_missing_info: nextMissingInfo,
     next_question: nextQuestion, next_evidence: nextEvidence,
   });
-  if (result.error) return { error: refusal(result.error) ? 'Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.' : unknownRow };
+  if (result.error) return refusal(result.error) ? refused('Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.', retryRefused) : { error: unknownRow, unknown: true };
   revalidatePath(screeningPath(route));
   return { saved: true, message: 'Zapisano decyzję człowieka.' };
 }
