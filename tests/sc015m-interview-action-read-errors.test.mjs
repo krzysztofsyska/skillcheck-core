@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
 import * as interviewDecision from '../lib/interview-decision.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -72,6 +73,7 @@ async function run(action, reads = {}) {
     [lib + 'action-access']: { ...realAccess, accessForSave: load => load },
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'interview-decision']: interviewDecision,
+    [lib + 'write-result']: writeResult,
     [lib + 'step4-database']: { step4Client: value => value },
   }));
   return { result, writes, revalidated };

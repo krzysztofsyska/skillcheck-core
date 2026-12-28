@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
 import * as interviewDecision from '../lib/interview-decision.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const ids = { company: id('a'), recruitment: id('b'), application: id('c'), stage: id('d'), user: id('5'), owner: id('6') };
@@ -72,6 +73,7 @@ async function perform(call, { reads = {}, user = { id: ids.user } } = {}) {
     [lib + 'action-access']: load('lib/action-access.ts', next),
     [lib + 'company-access']: load('lib/company-access.ts', { ...next, './supabase/server': { createClient: async () => client } }),
     [lib + 'interview-decision']: interviewDecision,
+    [lib + 'write-result']: writeResult,
     [lib + 'step4-database']: { step4Client: value => value },
   });
   const log = console.error;
