@@ -10,6 +10,7 @@ import { Module, createRequire } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
 import ts from 'typescript';
 import * as interviewDecision from '../lib/interview-decision.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const ids = {
   company: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -63,6 +64,7 @@ async function autosave({ existing, reply }) {
     [lib + 'action-access']: { ...realAccess, accessForSave: load => load },
     [lib + 'company-access']: { companyAccess: async () => ({ client, canEdit: true }) },
     [lib + 'interview-decision']: interviewDecision,
+    [lib + 'write-result']: writeResult,
     [lib + 'step4-database']: { step4Client: value => value },
   }).autosaveInterviewNote(ids.company, ids.recruitment, ids.application, ids.stage, NOTE, existing ? STAMP : null);
   return { result, writes, revalidated };

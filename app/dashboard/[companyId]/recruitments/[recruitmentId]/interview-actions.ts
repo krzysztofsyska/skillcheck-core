@@ -6,6 +6,7 @@ import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access
 import { companyAccess } from '../../../../../lib/company-access';
 import { noteUnknownResult, parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
+import { writeRejected } from '../../../../../lib/write-result';
 import type { EditorState } from '../../../../../lib/position-fields';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
@@ -17,6 +18,23 @@ const errorMessage = (error: unknown) => {
 // SC-015m (#843): chwilowy błąd odczytu (także bez kodu) to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
 const temporary = (error: { code?: string } | null) => !!error && error.code !== '22P02';
 const readFailed = 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.';
+const usageFailed = 'Nie udało się sprawdzić historii etapu.';
+// SC-015w (#976): po zerwanym połączeniu, odpowiedzi 5xx albo błędzie bez kodu zapis mógł przejść. Odmowa to kod
+// z writeRejected albo PT4xx (PT409 ze strażników usuwania danych na etapach i zgłoszeniach): transakcja wycofana.
+const refused = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
+const unknownRename = 'Nie wiemy, czy nazwa etapu została zmieniona. Odśwież stronę i sprawdź nazwę na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
+// Ponowienie przesuwa etap drugi raz, jeśli pierwsza próba przeszła.
+const unknownReorder = 'Nie wiemy, czy kolejność etapu została zmieniona. Odśwież stronę i sprawdź kolejność na liście „Plan etapów oceny”, zanim spróbujesz ponownie. Ponowne kliknięcie może przesunąć etap o dwie pozycje.';
+const unknownRemove = 'Nie wiemy, czy etap został usunięty. Odśwież stronę i sprawdź, czy jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
+const unknownMove = 'Nie wiemy, czy kandydat został przesunięty. Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.';
+// Baza dopisuje każdą decyzję do historii, także taką samą, więc ponowienie dałoby drugi wpis.
+const unknownDecision = 'Nie wiemy, czy decyzja została zapisana. Skopiuj uzasadnienie, bo odświeżenie strony je usunie. '
+  + 'Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.';
+// Ponowienie po wyniku nieznanym, przerwane przed zapisem chwilowym błędem odczytu, nie może mówić, że nic nie zapisano.
+const failure = (error: unknown, state: EditorState, unknown: string) => {
+  const text = errorMessage(error);
+  return { error: state.error === unknown && (text === readFailed || text === usageFailed) ? unknown : text };
+};
 const noteSessionExpired = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
   + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
 const noteNoAccess = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapisana, ale zostaje w formularzu. '
@@ -35,53 +53,56 @@ async function editor(companyId: string, recruitmentId: string) {
 }
 
 export async function renameRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
-  _state: EditorState, form: FormData): Promise<EditorState> {
+  state: EditorState, form: FormData): Promise<EditorState> {
   try {
     const name = form.get('name');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 200) throw new Error('Podaj nazwę etapu do 200 znaków.');
     const client = step4Client(await editor(companyId, recruitmentId));
     const { data, error } = await client.from('assessment_stages').update({ name: name.trim() })
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).select('id').maybeSingle();
+    if (error && !refused(error)) throw new Error(unknownRename);
     if (error || !data) throw new Error('Nie udało się zmienić nazwy etapu.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) { return failure(error, state, unknownRename); }
 }
 
 export async function reorderRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
-  direction: -1 | 1, _state: EditorState, _form: FormData): Promise<EditorState> {
+  direction: -1 | 1, state: EditorState, _form: FormData): Promise<EditorState> {
   try {
     const client = step4Client(await editor(companyId, recruitmentId));
     const { error } = await client.rpc('move_assessment_stage', {
       target_company: companyId, target_recruitment: recruitmentId, target_stage: stageId,
       move_direction: parseStageDirection(direction),
     });
+    if (error && !refused(error)) throw new Error(unknownReorder);
     if (error) throw new Error('Nie udało się zmienić kolejności etapu.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) { return failure(error, state, unknownReorder); }
 }
 
 export async function removeUnusedRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
-  _state: EditorState, _form: FormData): Promise<EditorState> {
+  state: EditorState, _form: FormData): Promise<EditorState> {
   try {
     const client = step4Client(await editor(companyId, recruitmentId));
     const { count, error: usageError } = await client.from('candidate_assessments')
       .select('id', { count: 'exact', head: true })
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('stage_id', stageId);
-    if (usageError) throw new Error('Nie udało się sprawdzić historii etapu.');
+    if (usageError) throw new Error(usageFailed);
     if (count) throw new Error('Nie można usunąć etapu używanego w ocenach.');
     // DB FKs also protect past stage events and current application-stage assignments.
     const { data, error } = await client.from('assessment_stages').delete()
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).select('id').maybeSingle();
+    if (error && !refused(error)) throw new Error(unknownRemove);
     if (error || !data) throw new Error('Etap jest używany lub nie istnieje. Nie został usunięty.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) { return failure(error, state, unknownRemove); }
 }
 
 export async function moveCandidateStage(companyId: string, recruitmentId: string, applicationId: string,
-  _state: EditorState, form: FormData): Promise<EditorState> {
+  state: EditorState, form: FormData): Promise<EditorState> {
   try {
     const stage = form.get('stageId');
     if (typeof stage !== 'string') throw new Error('Wybierz etap.');
@@ -90,14 +111,15 @@ export async function moveCandidateStage(companyId: string, recruitmentId: strin
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, target_stage: stage || null,
     });
+    if (error && !refused(error)) throw new Error(unknownMove);
     if (error) throw new Error('Przesunięcie kandydata nie powiodło się.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) { return failure(error, state, unknownMove); }
 }
 
 export async function saveHumanDecision(companyId: string, recruitmentId: string, applicationId: string,
-  _state: EditorState, form: FormData): Promise<EditorState> {
+  state: EditorState, form: FormData): Promise<EditorState> {
   try {
     // Never invoked by AI, automatic transitions, the page loader or a default.
     // Only the explicit, user-submitted decision form calls this server action.
@@ -107,10 +129,11 @@ export async function saveHumanDecision(companyId: string, recruitmentId: string
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, requested_decision: decision, justification: reason,
     });
+    if (error && !refused(error)) throw new Error(unknownDecision);
     if (error) throw new Error('Nie zapisano decyzji. Sprawdź dane i uprawnienia.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true };
-  } catch (error) { return { error: errorMessage(error) }; }
+  } catch (error) { return failure(error, state, unknownDecision); }
 }
 
 export type NoteSaveResult = { saved?: boolean; updatedAt?: string; error?: string };
