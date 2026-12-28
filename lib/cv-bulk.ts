@@ -1,4 +1,5 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
+import { hasKnownFirstName, headerNames, labelledNames, mayHoldName, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -108,7 +109,8 @@ export const errorLabel: Record<BulkErrorReason, string> = {
   over_limit: 'poza limitem pakietu — nie przetworzono',
   unreadable_scan: 'nieczytelny skan',
   protected_pdf: 'zabezpieczony lub uszkodzony PDF',
-  bad_format: 'zły format pliku',
+  // One stored reason covers both cases (a separate one needs a database change), so the text names both.
+  bad_format: 'nie udało się odczytać pliku albo upewnić się, że usunęliśmy imię i nazwisko — nic nie wysłaliśmy do analizy AI, a miejsce wróciło do pakietu. Jeśli plik otwiera się poprawnie, dodaj kandydata i jego CV ręcznie i sprawdź tekst przed analizą',
   too_large: 'plik, obraz lub tekst CV za duży (max 4 MB, 25 mln pikseli, 100 000 znaków)',
   ocr_timeout: 'odczyt skanu trwał za długo — wgraj CV jako tekstowy PDF lub DOCX',
   no_text: 'brak tekstu w pliku',
@@ -270,19 +272,36 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   // Same normalisation as the redactor: digits or names split by invisible characters, Unicode
   // hyphens or non-breaking spaces must be found and redacted.
   text = normalizeForRedaction(text);
-  const name = detectName(text);
   const email = detectEmail(text);
   const phone = detectPhone(text);
+  const isPlainWord = (word: string) => isJobWord(word) || HEADING.test(word);
+  const labelled = labelledNames(text, isPlainWord);
+  const known = headerNames(text, isPlainWord);
+  // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
+  const header = detectName(text);
+  const plain = header && !((labelled.names.length || known.length) && isHeadline([header.first, ...header.last.split(' ')])) ? header : null;
+  const inEmail = (n: PersonName) => !!email && n.last.toLowerCase().split(/[\s-]+/).some(part => {
+    const ascii = part.replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return ascii.length >= 3 && email.split('@')[0].includes(ascii);
+  });
+  const candidates = [...labelled.names, ...(plain ? [plain] : []), ...known];
+  // Identity: the labelled name, then the one confirmed by the e-mail address, then the header line as before.
+  const name = labelled.names[0] ?? candidates.find(inEmail) ?? candidates[0] ?? null;
+  // A job headline taken as a last resort is not a recognised name.
+  const found = !!name && !(name === header && isHeadline([name.first, ...name.last.split(' ')]));
+  const sure = found && (labelled.names.length > 0 || hasKnownFirstName(name) || inEmail(name));
   const first = name?.first ?? 'Kandydat';
   const last = name?.last ?? `nr ${position}`;
-  const names = name ? [name.first, ...name.last.split(' ')] : [];
+  // Every possible name is removed, not only the one used as the identity.
+  const names = Array.from(new Set([...candidates.flatMap(n => [n.first, ...n.last.split(' ')]), ...labelled.parts]));
   const redacted = redact(text, names);
   // Detection and redaction must never drift apart: the approved text goes to the AI provider without
-  // a human check, so a phone or e-mail still visible after redaction stops the file.
+  // a human check, so a phone, an e-mail or a possible name still visible after redaction stops the file.
   // Normalise provider-bound text again: invisible characters introduced by
   // a failed redactor must not hide a residual name, telephone or e-mail.
   const inspected = normalizeForRedaction(redacted);
-  if (detectPhone(inspected) || detectEmail(inspected) || (name && unredactedCandidateName(inspected, name))) {
+  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(inspected, n))
+    || mayHoldName(inspected, { found, sure, contact: !!(email || phone), isPlainWord })) {
     throw new BulkIntakeError('bad_format');
   }
   return {
