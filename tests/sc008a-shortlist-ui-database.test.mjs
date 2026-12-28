@@ -26,6 +26,7 @@ const mocks = {
   'next/link': { __esModule: true, default: ({ children, href, ...rest }) => React.createElement('a', { href, ...rest }, children) },
   'next/navigation': { notFound: () => { throw new NotFound(); }, redirect: to => { throw new Redirect(to); }, useRouter: () => ({ refresh() {} }),
     unstable_rethrow: error => { if (error instanceof Redirect || error instanceof NotFound) throw error; } },
+  'server-only': {},
   'next/cache': { revalidatePath: (...args) => { revalidated.push(args); } },
 };
 const cache = new Map();
@@ -59,7 +60,7 @@ const bind = value => (value !== null && typeof value === 'object' ? JSON.string
 function dataApiClient(db, userId) {
   const builder = (name, args) => {
     const filters = []; const conditions = []; const orders = [];
-    let fields = '*'; let limit = 1000; let single = false;
+    let fields = '*'; let limit = 1000; let offset = 0; let single = false;
     async function execute() {
       const values = []; const p = value => { values.push(bind(value)); return `$${values.length}`; };
       let source = `public.${ident(name)}`; let scalar = false;
@@ -71,7 +72,7 @@ function dataApiClient(db, userId) {
       const all = [...filters.map(([key, value]) => `${ident(key)} = ${p(value)}`), ...conditions.map(make => make(p))];
       const where = all.length ? ` where ${all.join(' and ')}` : '';
       const sql = scalar ? `select ${source} as row`
-        : `select row_to_json(r) as row from (select ${fields} from ${source}${where}${orders.length ? ` order by ${orders.join(',')}` : ''} limit ${limit}) r`;
+        : `select row_to_json(r) as row from (select ${fields} from ${source}${where}${orders.length ? ` order by ${orders.join(',')}` : ''} limit ${limit} offset ${offset}) r`;
       try {
         const data = (await db.query(sql, values)).rows.map(item => item.row);
         return { data: scalar || single ? data[0] ?? null : data, error: null };
@@ -85,6 +86,7 @@ function dataApiClient(db, userId) {
       in(key, values) { conditions.push(p => `${ident(key)}::text in (${values.map(p).join(',')})`); return this; },
       order(key, options) { orders.push(`${ident(key)}${options?.ascending === false ? ' desc' : ''}`); return this; },
       limit(value) { limit = value; return this; },
+      range(from, to) { offset = from; limit = to - from + 1; return this; },
       maybeSingle() { single = true; return this; },
       then(done, failed) { return execute().then(done, failed); },
     };
@@ -392,6 +394,34 @@ test('SC-008a: shortlista z ekranu analizy, role i warunki bazy na pełnym łań
     assert.ok((await add('recruiter', listed, fields)).saved);
     assert.ok((await env.exchange(unopened)).session, 'nieotwarty link po powrocie');
     await candidateCall('private.submit_candidate_competency_test', [session, answer, randomUUID()]);
+  });
+
+  // SC-008e (#1082): te same przyciski, a potem prawdziwa strona rekrutacji pod rolą i RLS każdej osoby.
+  await t.test('SC-008e: strona rekrutacji pokazuje, kto jest teraz na shortliście, też po usunięciu i powrocie', async () => {
+    const recruitment = async (role, who) => {
+      await as(role);
+      const html = renderToStaticMarkup(await appModule(resolve(root, 'app/dashboard/[companyId]/recruitments/[recruitmentId]/page.tsx'))
+        .default({ params: Promise.resolve({ companyId: who.companyId, recruitmentId: who.recruitment.id }) })).replace(/<!-- -->/g, '');
+      const part = html.match(/<h2 id="shortlista">Shortlista \((\d+)\)<\/h2>([\s\S]*?)<h2 id="preselekcja">/);
+      assert.ok(part, `${role}: sekcja shortlisty`);
+      return { count: Number(part[1]), shown: [...part[2].matchAll(/applications\/([0-9a-f-]+)\/exercises"/g)].map(m => m[1]) };
+    };
+    const who = await approved();
+    const expectShown = async on => {
+      const listed = (await admin('select application_id from public.recruitment_shortlist_entries where recruitment_id=$1 and removed_at is null order by 1', [seeded.recruitment.id])).map(e => e.application_id);
+      assert.equal(listed.includes(who.application.id), on);
+      for (const role of ['owner', 'recruiter', 'viewer'])
+        assert.deepEqual(await recruitment(role, seeded), { count: listed.length, shown: listed }, role);
+    };
+    const put = async () => assert.ok((await add('recruiter', who, shownForm(await section('recruiter', who)))).saved);
+    const drop = async () => assert.ok((await remove('recruiter', who, (await active(who))[0].id)).saved);
+    await expectShown(false);
+    await put(); await expectShown(true);
+    await drop(); await expectShown(false);
+    await put(); await expectShown(true);
+    assert.equal((await entries(who)).length, 2, 'historia zostaje w bazie');
+    assert.deepEqual(await recruitment('otherOwner', foreign), { count: 0, shown: [] });
+    for (const role of ['otherOwner', 'outsider']) await assert.rejects(recruitment(role, seeded), error => error instanceof NotFound, role);
   });
 
   // SC-016u (#710): te same przyciski shortlisty, a potem prawdziwa strona i akcje sesji Assessment Center.
