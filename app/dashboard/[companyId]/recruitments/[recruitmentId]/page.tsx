@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { companyAccess } from "../../../../../lib/company-access";
 import { StageForm, StageControls } from "./assessment-forms";
+import { RecruitmentNameForm, RecruitmentStatusForm } from "./recruitment-forms";
 import { PreselectionGroups, type GroupRow } from "./bulk/groups";
 import { loadCurrentRanking, withClosedNotice, withGroupCurrency } from "../../../../../lib/preselection-currency";
 import { assessmentCenterPreviewEnabled } from "../../../../../lib/assessment-center-preview";
@@ -87,7 +88,10 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
   const positionStatus = position?.error ? undefined : position?.data?.status;
   const uploadCv = canEdit && usable && !!positionStatus && positionStatus !== 'archived';
   const closedForCv = recruitment.status === 'paused' || recruitment.status === 'closed';
-  return <main className="workspace"><section><Link href={`/dashboard/${companyId}`}>← Panel firmy</Link><h1>{recruitment.name}</h1>{statusLabel && <p>Status rekrutacji: <strong>{statusLabel}</strong></p>}<p><Link href={`/dashboard/${companyId}/positions/${recruitment.position_id}`}>Profil stanowiska</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/interview-guide`}>Przewodnik rozmowy</Link></p><p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/exercises`}>Zadania kompetencyjne i Assessment Center</Link></p>{canEdit&&assessmentCenterPreviewEnabled()&&<p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/assessment-center`}>Sesja Assessment Center</Link></p>}
+  // SC-005az (#1088): formularze dostają tylko te pola, nie cały wiersz.
+  const {id,company_id,name,status,updated_at}=recruitment;
+  const editable={id,company_id,name,status,updated_at};
+  return <main className="workspace"><section><Link href={`/dashboard/${companyId}`}>← Panel firmy</Link><h1>{recruitment.name}</h1>{statusLabel && <p>Status rekrutacji: <strong>{statusLabel}</strong></p>}{canEdit && <><RecruitmentNameForm recruitment={editable}/><RecruitmentStatusForm recruitment={editable}/></>}<p><Link href={`/dashboard/${companyId}/positions/${recruitment.position_id}`}>Profil stanowiska</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/interview-guide`}>Przewodnik rozmowy</Link></p><p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/exercises`}>Zadania kompetencyjne i Assessment Center</Link></p>{canEdit&&assessmentCenterPreviewEnabled()&&<p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/assessment-center`}>Sesja Assessment Center</Link></p>}
     <p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/diagnostyka`}>Mało CV? Diagnostyka rekrutacji i wskaźniki czasu</Link></p>
     {process.env.SC19_PACKAGES_ENABLED === 'true' && <p className="lead"><Link href={`/dashboard/${companyId}/billing?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Pakiet i pozostałe analizy CV</Link> · <Link href={`/dashboard/${companyId}/billing/checkout?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Kup kolejną PRESELEKCJĘ</Link></p>}{closedForCv && <p role="status">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>}{positionStatus === 'archived' && <p role="status">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>}{canEdit && usable && !positionStatus && <p role="status">Nie udało się wczytać stanowiska, więc nie można teraz dodawać CV. Odśwież stronę.</p>}<p>{uploadCv && <><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}><strong>Wgraj wiele CV</strong></Link>{' — '}</>}<Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}>paczki CV i postęp przetwarzania</Link></p>
     <h2 id="shortlista">Shortlista{shortlist && ` (${shortlist.length})`}</h2>

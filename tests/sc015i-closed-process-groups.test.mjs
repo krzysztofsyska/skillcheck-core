@@ -121,6 +121,7 @@ function load(file, client) {
     'next/link': { __esModule: true, default: ({ children, href }) => createElement('a', { href }, children) },
     'next/navigation': { notFound() { throw new Error('notFound'); } },
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './actions': { movePreselectionGroup: async () => ({}) },
     '../actions': { bulkProgress: async () => null },
   };

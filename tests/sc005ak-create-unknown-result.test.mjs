@@ -23,10 +23,11 @@ import * as writeResult from '../lib/write-result.ts';
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const company = uuid(1), candidate = uuid(2), position = uuid(3), created = uuid(9);
 const RAW = 'synthetic raw database message';
+const VERSION = '2026-12-28T10:00:00.123456+00:00';
 const SIGNAL = new Error('NEXT_REDIRECT (test)');
 
 const json = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const saved = () => json(201, { id: created })();
+const saved = () => json(201, { id: created, updated_at: VERSION })();
 
 const formOf = values => {
   const data = new FormData();
@@ -82,10 +83,10 @@ const commands = {
   savePositionEdit: {
     file: 'app/dashboard/[companyId]/actions.ts', up: '../../../',
     reads: {}, write: 'PATCH /rest/v1/positions', singleRow: true,
-    act: (a, state, form) => a.savePosition(company, position, state, formOf({ ...positionForm, ...form })),
+    act: (a, state, form) => a.savePosition(company, { id: position, updatedAt: VERSION }, state, formOf({ ...positionForm, ...form })),
     invalid: { title: '' }, advice: 'Podaj nazwę stanowiska (do 200 znaków).',
     unknown: UNKNOWN_POSITION_EDIT, rejected: FAILED_POSITION,
-    success: { redirect: `/dashboard/${company}/positions/${created}?saved=1` },
+    success: { redirect: `/dashboard/${company}/positions/${created}?saved=1&v=${encodeURIComponent(VERSION)}` },
   },
   createRecruitment: {
     file: 'app/dashboard/[companyId]/actions.ts', up: '../../../',
