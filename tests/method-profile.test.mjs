@@ -323,6 +323,7 @@ const definitionPaths = {
       [`${lib}action-access`]: actionAccess,
       [`${lib}exercise-definition`]: { parseExerciseFormData: () => ({ kind: 'competency_test' }) },
       [`${lib}exercise-editor`]: { validExerciseEditorContext: () => true, exerciseSaveError: code => `save:${code}` },
+      [`${lib}write-result`]: writeResult,
       [`${lib}method-binding`]: binding,
     }).saveExerciseDefinition(companyId, { recruitmentId, exerciseId, expectedVersion: 0, positionId, positionUpdatedAt: stamp }, {}, new FormData()),
   },
