@@ -77,6 +77,7 @@ automatycznie. W obu trybach test dostaje tylko kandydat z shortlisty (reguła R
 
 Przegląd 26.11.2026: to SC-014. Gotowe, gdy test końcowy obu trybów (ręczny i automatyczny)
 przechodzi od wysłania testu do wyniku u rekrutera i w raporcie. Następne kroki po R0.
+SC-014ab: gdy przy profilu metody nie wiadomo, czy szkic się zapisał albo czy profil został zatwierdzony, każda kolejna nieudana próba nadal o tym przypomina i mówi, gdzie to sprawdzić, zamiast samego „nie zapisano” — ZROBIONE (issue #988, PR #PRNUM; `tests/sc014y-method-unknown-result.test.mjs`).
 SC-014x: gdy link do testu nie działa albo dostęp jest zablokowany, strona mówi kandydatowi, co zrobić dalej (otworzyć link jeszcze raz, odświeżyć stronę albo napisać do osoby, która go przysłała), zamiast prosić o zachowanie treści, której nie ma — ZROBIONE (issue #945, PR #946).
 SC-014l: zapisanego wycofania kandydata nie da się zastąpić innym statusem zgłoszenia, pilnuje tego baza — ZROBIONE (issue #787, PR #957; na produkcji dopiero po wgraniu migracji `20261227220000` za zgodą właściciela).
 SC-014y: zapis szkicu i zatwierdzenie profilu metody po zerwanym połączeniu albo błędzie bez kodu mówi, że nie wiadomo, czy zapis przeszedł (przy zatwierdzeniu: szkic zapisany, zatwierdzenie nieznane), a odmowa bazy zachowuje dotychczasowy tekst — ZROBIONE (issue #960, PR #961; `tests/sc014y-method-unknown-result.test.mjs`).
