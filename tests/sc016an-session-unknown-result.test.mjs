@@ -24,7 +24,25 @@ const PATH = `/dashboard/${companyId}/recruitments/${ids.recruitment}/assessment
 const FILE = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/assessment-center/actions.ts';
 const RAW = 'synthetic raw database message';
 const NOT_SAVED = 'Nie zapisano. Sprawdź uprawnienia oraz stan rekrutacji i sesji.';
-const UNKNOWN = 'Nie wiemy, czy zapis się udał. Skopiuj tekst, jeśli jest w formularzu, odśwież stronę i sprawdź, co zostało zapisane, zanim spróbujesz ponownie.';
+// SC-016ap (#998): tekst o nieznanym wyniku kończy się radą, gdzie na stronie sprawdzić ten właśnie zapis; stan niesie `unknown`.
+const unknownText = check => `Nie wiemy, czy zapis się udał. ${check}`;
+const EARLIER = 'Wcześniejsza próba mogła się jednak udać.';
+const RETRY_REFUSED = 'Ta ponowna próba została odrzucona i nic nie zapisała.';
+const pairCheck = legend => `Skopiuj wpisany tekst, odśwież stronę i sprawdź uzgodnienie w części „Dowody według kompetencji” oraz to, czy przy tym etapie nadal jest formularz „${legend}”, zanim spróbujesz ponownie.`;
+const CHECKS = {
+  createAcSession: 'Skopiuj wpisany tekst, odśwież stronę i sprawdź, czy sesja jest już utworzona, zanim spróbujesz ponownie.',
+  createAcSessionFromTemplate: 'Odśwież stronę i sprawdź, czy sesja jest już utworzona i które etapy są na liście „Etapy”, zanim spróbujesz ponownie.',
+  addAcSessionStage: 'Skopiuj wpisany tekst, odśwież stronę i sprawdź listę „Etapy”, zanim spróbujesz ponownie.',
+  removeLastAcSessionStage: 'Odśwież stronę i sprawdź listę „Etapy”, zanim spróbujesz ponownie. Ponowne kliknięcie może usunąć kolejny etap.',
+  addAcSessionFinalist: 'Odśwież stronę i sprawdź w części „Raport sesji”, kto jest już w sesji, zanim spróbujesz ponownie.',
+  removeAcSessionFinalist: 'Odśwież stronę i sprawdź w części „Raport sesji”, czy ta osoba nadal jest w sesji, zanim spróbujesz ponownie.',
+  'setAcSessionStatus open': 'Odśwież stronę i sprawdź, czy pod nazwą sesji jest „Sesja otwarta”, zanim spróbujesz ponownie.',
+  'setAcSessionStatus closed': 'Odśwież stronę i sprawdź, czy pod nazwą sesji jest „Sesja zamknięta”, zanim spróbujesz ponownie.',
+  assignAcSessionPair: 'Odśwież stronę i sprawdź, czy przy tym etapie nadal jest napis „nie przypisano”, zanim spróbujesz ponownie.',
+  recordAcSessionEntry: 'Skopiuj wpisany tekst, odśwież stronę i sprawdź przy tym etapie pozycję „Pierwsza próba”, zanim spróbujesz ponownie.',
+  recordAcReconciliation: pairCheck('Uzgodnienie ocen'),
+  confirmAcReconciliation: pairCheck('Odpowiedź na zapis uzgodnienia'),
+};
 const SESSION_BUSY = 'Stan sesji zmienił się albo zapis już istnieje. Odśwież stronę i sprawdź, co zostało zapisane.';
 const CHECK_FIELDS = 'Sprawdź wypełnione pola: brakuje wymaganej treści albo jest za krótka.';
 const ACCESS_FAILED = 'Nie zapisano z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.';
@@ -145,7 +163,7 @@ for (const [name, act, rpc] of writes) {
   for (const [replyName, reply] of Object.entries(unknownReplies)) {
     test(`${name}: ${replyName} to wynik nieznany, zapis wysłany raz`, async () => {
       const { result, sent, revalidated } = await run(act, (fn, n) => (fn === rpc && n === 1 ? reply : null));
-      assert.deepEqual(result, { error: UNKNOWN });
+      assert.deepEqual(result, { error: unknownText(CHECKS[name]), unknown: true });
       expectNoRaw(result);
       assert.deepEqual(sent, [rpc]);
       assert.deepEqual(revalidated, []);
@@ -189,7 +207,7 @@ test('recordAcReconciliation: odmowa 22023 zachowuje tekst o uzgodnionej ocenie'
 
 test('recordAcReconciliation: zerwane połączenie to wynik nieznany, zapis wysłany raz', async () => {
   const { result, sent } = await run(writes[9][1], (fn, n) => (fn === 'ac_record_reconciliation' && n === 1 ? throws : null));
-  assert.deepEqual(result, { error: UNKNOWN });
+  assert.deepEqual(result, { error: unknownText(CHECKS.recordAcReconciliation), unknown: true });
   assert.deepEqual(sent, ['ac_record_reconciliation']);
 });
 
@@ -228,7 +246,7 @@ test('szablon: odmowa tworzenia sesji zachowuje „Nie zapisano”, bez etapów'
 for (const [replyName, reply] of Object.entries(unknownReplies)) {
   test(`szablon: ${replyName} przy tworzeniu sesji to wynik nieznany, bez etapów`, async () => {
     const { result, sent, revalidated } = await run(templateAct, (fn, n) => (fn === 'ac_session_create' && n === 1 ? reply : null));
-    assert.deepEqual(result, { error: UNKNOWN });
+    assert.deepEqual(result, { error: unknownText(CHECKS.createAcSessionFromTemplate), unknown: true });
     expectNoRaw(result);
     assert.deepEqual(sent, ['ac_session_create']);
     assert.deepEqual(revalidated, []);
@@ -237,14 +255,14 @@ for (const [replyName, reply] of Object.entries(unknownReplies)) {
 
 test('szablon: sesja bez danych i bez błędu to wynik nieznany, bez etapów', async () => {
   const { result, sent } = await run(templateAct, (fn, n) => (fn === 'ac_session_create' && n === 1 ? json(200, null) : null));
-  assert.deepEqual(result, { error: UNKNOWN });
+  assert.deepEqual(result, { error: unknownText(CHECKS.createAcSessionFromTemplate), unknown: true });
   assert.deepEqual(sent, ['ac_session_create']);
 });
 
 for (const [replyName, reply] of Object.entries(unknownReplies)) {
   test(`szablon: ${replyName} przy pierwszej definicji to wynik nieznany, bez wiązania metody`, async () => {
     const { result, sent, binds, revalidated } = await run(templateAct, (fn, n) => (fn === 'save_exercise_definition' && n === 1 ? reply : null));
-    assert.deepEqual(result, { error: PARTIAL_UNKNOWN });
+    assert.deepEqual(result, { error: PARTIAL_UNKNOWN, unknown: true });
     expectNoRaw(result);
     assert.deepEqual(sent, ['ac_session_create', 'save_exercise_definition']);
     assert.equal(binds.length, 0);
@@ -254,7 +272,7 @@ for (const [replyName, reply] of Object.entries(unknownReplies)) {
 
 test('szablon: definicja bez danych i bez błędu to wynik nieznany', async () => {
   const { result, sent } = await run(templateAct, (fn, n) => (fn === 'save_exercise_definition' && n === 1 ? json(200, null) : null));
-  assert.deepEqual(result, { error: PARTIAL_UNKNOWN });
+  assert.deepEqual(result, { error: PARTIAL_UNKNOWN, unknown: true });
   assert.deepEqual(sent, ['ac_session_create', 'save_exercise_definition']);
 });
 
@@ -267,7 +285,7 @@ test('szablon: odmowa definicji (PT409) zachowuje dotychczasowy tekst częściow
 
 test('szablon: wynik nieznany przy dodawaniu drugiego etapu, każdy zapis raz, metoda związana po zapisanych definicjach', async () => {
   const { result, sent, binds } = await run(templateAct, (fn, n) => (fn === 'ac_session_add_stage' && n === 2 ? throws : null));
-  assert.deepEqual(result, { error: PARTIAL_UNKNOWN });
+  assert.deepEqual(result, { error: PARTIAL_UNKNOWN, unknown: true });
   expectNoRaw(result);
   assert.deepEqual(sent, ['ac_session_create', ...flow(2)]);
   assert.equal(binds.length, 1);
@@ -282,7 +300,7 @@ test('szablon: odmowa dodania pierwszego etapu zachowuje dotychczasowy tekst, me
 
 test('szablon: wynik nieznany przy zapisie drugiej definicji, zapis nie jest ponawiany', async () => {
   const { result, sent, binds } = await run(templateAct, (fn, n) => (fn === 'save_exercise_definition' && n === 2 ? html(503) : null));
-  assert.deepEqual(result, { error: PARTIAL_UNKNOWN });
+  assert.deepEqual(result, { error: PARTIAL_UNKNOWN, unknown: true });
   assert.deepEqual(sent, ['ac_session_create', 'save_exercise_definition', 'ac_session_add_stage', 'save_exercise_definition']);
   assert.equal(binds.length, 1);
 });
@@ -316,14 +334,15 @@ for (const [name, act] of retried) {
       ['ac_session_read: nieczytelne dane', { read: json(200, { broken: true }) }, 'Nie udało się zweryfikować danych sesji.'],
     ] : []),
   ];
+  const UNKNOWN = unknownText(CHECKS[name]), later = text => `${text} ${EARLIER} ${CHECKS[name]}`;
   const unknownTexts = name === 'createAcSessionFromTemplate' ? [UNKNOWN, PARTIAL_UNKNOWN] : [UNKNOWN];
   for (const [label, reads, today] of momentary) {
     test(`SC-016ao ${name}: po wyniku nieznanym „${label}” zostawia ten sam tekst, także drugi raz, bez zapisu`, async () => {
       for (const text of unknownTexts) {
-        const first = await run(a => act(a, { error: text }), undefined, reads);
+        const first = await run(a => act(a, { error: text, unknown: true }), undefined, reads);
         const second = await run(a => act(a, first.result), undefined, reads);
         for (const { result, sent, revalidated } of [first, second]) {
-          assert.deepEqual(result, { error: text });
+          assert.deepEqual(result, { error: text, unknown: true });
           assert.deepEqual(sent, []);
           assert.deepEqual(revalidated, []);
         }
@@ -338,38 +357,39 @@ for (const [name, act] of retried) {
     });
   }
 
-  // Odpowiedzi, które nie są chwilowym błędem: dotychczasowy tekst także po wyniku nieznanym.
+  // Odpowiedzi, które nie są chwilowym błędem, zachowują dotychczasowy tekst. SC-016ap: stan nadal pamięta wynik nieznany,
+  // a gdy strona sesji się otwiera, tekst mówi też o wcześniejszej próbie.
   const answers = [
     ['brak dostępu', { access: { canEdit: false } }, 'Brak dostępu do tej czynności.'],
     ['brak pakietu', { packageState: 'missing' }, acSession.AC_PACKAGE_MISSING_TEXT],
-    ...(creates ? [] : [['brak sesji', { find: json(200, null) }, 'Nie znaleziono sesji tej rekrutacji. Odśwież stronę.']]),
+    ...(creates ? [] : [['brak sesji', { find: json(200, null) }, later('Nie znaleziono sesji tej rekrutacji. Odśwież stronę.')]]),
     ...(pair ? [['arkusze niegotowe', { read: json(200, { ...sessionPayload(), finalists: [] }) },
-      'Uzgodnienie jest możliwe dopiero po oddaniu obu arkuszy przez asesorów tego etapu.']] : []),
+      later('Uzgodnienie jest możliwe dopiero po oddaniu obu arkuszy przez asesorów tego etapu.')]] : []),
   ];
-  for (const [label, reads, today] of answers) {
-    test(`SC-016ao ${name}: po wyniku nieznanym „${label}” ma dotychczasowy tekst, bez zapisu`, async () => {
-      const { result, sent } = await run(a => act(a, { error: UNKNOWN }), undefined, reads);
-      assert.deepEqual(result, { error: today });
+  for (const [label, reads, text] of answers) {
+    test(`SC-016ao ${name}: po wyniku nieznanym „${label}” nie udaje chwilowego błędu, bez zapisu`, async () => {
+      const { result, sent } = await run(a => act(a, { error: UNKNOWN, unknown: true }), undefined, reads);
+      assert.deepEqual(result, { error: text, unknown: true });
       assert.deepEqual(sent, []);
     });
   }
 
-  test(`SC-016ao ${name}: po wyniku nieznanym odmowa bazy przy ponowieniu ma dotychczasowy tekst`, async () => {
-    const { result, sent } = await run(a => act(a, { error: UNKNOWN }), () => rejected('42501', 403));
-    assert.deepEqual(result, { error: NOT_SAVED });
+  test(`SC-016ao ${name}: po wyniku nieznanym odmowa bazy przy ponowieniu mówi też o wcześniejszej próbie`, async () => {
+    const { result, sent } = await run(a => act(a, { error: UNKNOWN, unknown: true }), () => rejected('42501', 403));
+    assert.deepEqual(result, { error: later(RETRY_REFUSED), unknown: true });
     assert.equal(sent.length, 1);
   });
 }
 
-test('SC-016ao: błędnie wypełniony formularz po wyniku nieznanym ma dotychczasowy tekst, bez zapisu', async () => {
-  const previous = { error: UNKNOWN };
-  for (const [act, text] of [
-    [a => a.addAcSessionStage(route, previous, form({})), 'Wybierz rodzaj etapu i ćwiczenie Assessment Center.'],
-    [a => a.addAcSessionFinalist(route, previous, form({})), 'Wybierz osobę z shortlisty.'],
-    [a => a.confirmAcReconciliation(route, ids.pair(0), previous, form({})), 'Wybierz: potwierdzam albo nie zgadzam się.'],
+test('SC-016ao: błędnie wypełniony formularz po wyniku nieznanym mówi, co poprawić, i o wcześniejszej próbie, bez zapisu', async () => {
+  const previous = { error: 'Nie wiemy, czy zapis się udał.', unknown: true };
+  for (const [act, text, name] of [
+    [a => a.addAcSessionStage(route, previous, form({})), 'Wybierz rodzaj etapu i ćwiczenie Assessment Center.', 'addAcSessionStage'],
+    [a => a.addAcSessionFinalist(route, previous, form({})), 'Wybierz osobę z shortlisty.', 'addAcSessionFinalist'],
+    [a => a.confirmAcReconciliation(route, ids.pair(0), previous, form({})), 'Wybierz: potwierdzam albo nie zgadzam się.', 'confirmAcReconciliation'],
   ]) {
     const { result, sent } = await run(act);
-    assert.deepEqual(result, { error: text });
+    assert.deepEqual(result, { error: `${text} ${EARLIER} ${CHECKS[name]}`, unknown: true });
     assert.deepEqual(sent, []);
   }
 });
