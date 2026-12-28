@@ -4,6 +4,7 @@ import {
   decideTrialAuto, signTrialAuto, trialAutoClaimPayload, trialAutoEnabled,
   SC19_TRIAL_AUTO_TIMEOUT_MS, type TrialAutoDecision,
 } from './sc19-trial-auto.ts';
+import { writeRejected } from './write-result.ts';
 
 /** SC-FREE-AUTO-001 server side: ask the Ministry of Finance registry, then hand
  * the answer to the signed RPC. Runs only in a server action, never in the
@@ -49,7 +50,9 @@ export type TrialActivationStatus =
   | 'cooldown'    // asked the registry about this company minutes ago: wait and retry
   | 'taken'       // this NIP or company already used its FREE
   | 'invalid'     // malformed NIP
-  | 'failed';     // unexpected error
+  | 'retry'       // no answer before anything could be granted: try again
+  | 'unknown'     // no answer to a granting call: FREE may already be active
+  | 'failed';     // the database refused for an unexpected reason
 
 export type TrialActivationResult = Readonly<{
   status: TrialActivationStatus;
@@ -63,12 +66,18 @@ const CLAIM_ERRORS: Record<string, TrialActivationStatus> = {
   '23505': 'taken', '22023': 'invalid',
 };
 
+// SC-019r (#1063): only these codes prove the database rolled the call back. Anything else (lost connection, 5xx,
+// rejected promise) may have been committed, so it must not be reported as "not activated".
+const refused = (error: { code?: string }) => writeRejected(error)
+  || /^(XX000|40001|40P01|PT4\d\d|PGRST202|PGRST30\d)$/.test(error.code ?? '');
+const noAnswer = () => ({ data: null, error: {} as { code?: string; message?: string } });
+
 function claimStatus(error: { code?: string; message?: string }): TrialActivationStatus {
   const message = error.message ?? '';
   // The one error that automation can still resolve: no verified company yet.
   if (error.code === '42501' && message.includes('sc19_trial_requires_verified_company')) return 'manual';
   if (error.code === '42501') return 'failed';
-  return CLAIM_ERRORS[error.code ?? ''] ?? 'failed';
+  return CLAIM_ERRORS[error.code ?? ''] ?? (refused(error) ? 'failed' : 'unknown');
 }
 
 export async function activateFreeWithWhitelist(input: {
@@ -89,7 +98,7 @@ export async function activateFreeWithWhitelist(input: {
   if (!canonical) return Object.freeze({ status: 'invalid', decision: null });
 
   // 1. Already approved (automatically earlier, or by an operator)? Grant now.
-  const claimed = await store.claim(companyId, canonical);
+  const claimed = await store.claim(companyId, canonical).catch(noAnswer);
   if (!claimed.error) return Object.freeze({ status: 'activated', decision: null });
   const firstStatus = claimStatus(claimed.error);
   if (firstStatus !== 'manual') return Object.freeze({ status: firstStatus, decision: null });
@@ -98,7 +107,11 @@ export async function activateFreeWithWhitelist(input: {
   //    before spending a registry call: the operator switch, the configured
   //    secret and the one-NIP-per-account rule are all checked there, and the
   //    refusal writes its own audit row so the operator can see who is waiting.
-  const gate = await store.precheck(companyId, canonical);
+  const gate = await store.precheck(companyId, canonical).catch(noAnswer);
+  // SC-019r: the precheck grants nothing, so without its answer FREE is certainly not active and a retry is enough.
+  if (gate.error && !refused(gate.error)) {
+    return Object.freeze({ status: 'retry', decision: Object.freeze({ outcome: 'unavailable', errorCode: 'PRECHECK_NO_ANSWER' }) });
+  }
   const gateRow = (Array.isArray(gate.data) ? gate.data[0] : gate.data) as
     { allowed?: unknown; reason?: unknown } | null;
   if (gate.error || !gateRow || gateRow.allowed !== true) {
@@ -162,7 +175,7 @@ export async function activateFreeWithWhitelist(input: {
     mf_request_id: decision.mfRequestId, mf_status: decision.mfStatus, mf_name: decision.mfName,
     request_id: requestId, issued_at_ms: issuedAtMs,
     request_signature: signTrialAuto('auto_claim', requestId, issuedAtMs, trialAutoClaimPayload(signed), secret),
-  });
+  }).catch(noAnswer);
   if (granted.error) {
     const status = claimStatus(granted.error);
     // sc19_auto_disabled (the operator switch is off) and a rejected signature
@@ -171,7 +184,9 @@ export async function activateFreeWithWhitelist(input: {
   }
   const row = Array.isArray(granted.data) ? granted.data[0] : granted.data;
   const outcome = (row as { outcome?: unknown } | null)?.outcome;
-  return Object.freeze({ status: outcome === 'granted' ? 'activated' : 'manual', decision: record });
+  // SC-019r: the RPC always answers granted or refused; without either the grant may have been committed.
+  const status = outcome === 'granted' ? 'activated' : outcome === 'refused' ? 'manual' : 'unknown';
+  return Object.freeze({ status, decision: record });
 }
 
 /** Adapts a Supabase server client to TrialStore. The only place that names the
