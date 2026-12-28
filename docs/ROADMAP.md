@@ -143,7 +143,7 @@ z dwoma asesorami na fikcyjnych uczestnikach przechodzi od ćwiczeń do raportu,
 AC nie ma dostępu (konto z pakietem ma).
 
 SC-016an: gdy przy zapisie w sesji Assessment Center zerwie się połączenie z bazą albo odpowiedź nie ma kodu odmowy, ekran mówi, że nie wiadomo, czy zapis się udał, i co sprawdzić, zamiast „Nie zapisano”; odmowy zachowują dotychczasowe teksty — ZROBIONE (issue #959, PR #962).
-SC-016ao: gdy po zapisie w sesji Assessment Center z nieznanym wynikiem ponowienie trafi na chwilowy błąd odczytu dostępu, pakietu albo sesji, ekran nadal mówi, że nie wiadomo, czy zapis się udał, zamiast „Nie zapisano”; pozostałe teksty bez zmian — ZROBIONE (issue #972, PR #PRNUM).
+SC-016ao: gdy po zapisie w sesji Assessment Center z nieznanym wynikiem ponowienie trafi na chwilowy błąd odczytu dostępu, pakietu albo sesji, ekran nadal mówi, że nie wiadomo, czy zapis się udał, zamiast „Nie zapisano”; pozostałe teksty bez zmian — ZROBIONE (issue #972, PR #980).
 
 | Krok | Status | Dowód |
 |---|---|---|
