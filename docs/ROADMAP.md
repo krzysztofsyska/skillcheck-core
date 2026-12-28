@@ -96,7 +96,7 @@ SC-014ae: gdy przy ręcznym zapisie zadania zerwie się połączenie z bazą, ek
 SC-014ad: gdy przy otwieraniu, zapisie lub wysyłaniu testu minuta zmieni się między aplikacją a bazą, kandydat nie dostaje już odmowy „za dużo prób”; minutę wyznacza baza, zapytanie liczy się raz, a limity (300 łącznie, 15 na źródło) zostają bez zmian — ZROBIONE (issue #1008, PR #1021; `tests/sc014ad-rate-limit-minute-boundary.test.mjs`, `tests/sc014ad-rate-limit-minute-boundary-database.test.mjs`).
 SC-014ah: gdy kandydat chce zamknąć albo odświeżyć stronę testu z niezapisaną odpowiedzią lub w trakcie zapisu, przeglądarka najpierw pyta, a strona pokazuje, czy są niezapisane zmiany i że niezapisany tekst przepadnie — ZROBIONE (issue #1108, PR #1112; `tests/competency-candidate-document.test.mjs`, `tests/competency-broker-browser.test.mjs`).
 SC-014af: gdy rekruter poprawia zapisaną ocenę testu, formularz otwiera się z poprzednimi ocenami i cytatami, więc poprawka jednego kryterium nie kasuje pozostałych — ZROBIONE (issue #1079, PR #1084; `tests/competency-review-form-browser.test.mjs`, `tests/sc014n-submitted-test-read-errors.test.mjs`).
-SC-014ai: ekran zadań kandydata mówi rekruterowi, do kiedy kandydat musi rozpocząć wydany test, odróżnia test nierozpoczęty w terminie od rozpoczętego i niewysłanego, a termin stoi też obok jednorazowego linku — ZROBIONE (issue #1110, PR #NNN; `tests/sc014ai-start-by.test.mjs`).
+SC-014ai: ekran zadań kandydata mówi rekruterowi, do kiedy kandydat musi rozpocząć wydany test, odróżnia test nierozpoczęty w terminie od rozpoczętego i niewysłanego, a termin stoi też obok jednorazowego linku — ZROBIONE (issue #1110, PR #1117; `tests/sc014ai-start-by.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
