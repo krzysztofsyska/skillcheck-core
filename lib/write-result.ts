@@ -28,3 +28,6 @@ export const unknownCvReview = 'Nie wiemy, czy tekst został zatwierdzony. Zanim
 
 // SC-005ay (#1081): poprawka danych kandydata. Tutaj, bo ten sam tekst pokazują akcja i formularz.
 export const unknownCandidateEdit = 'Nie wiemy, czy zmiany danych kandydata zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego kandydata, czy dane są już zmienione.';
+
+// SC-005be (#1107): edycja stanowiska. Tutaj, bo ten sam tekst pokazują akcja i formularz.
+export const unknownPositionEdit = 'Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.';

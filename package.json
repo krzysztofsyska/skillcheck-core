@@ -83,7 +83,7 @@
     "test:method": "node --experimental-strip-types --test tests/method-profile.test.mjs tests/sc014y-method-unknown-result.test.mjs",
     "test:process": "node --experimental-strip-types --test tests/process-diagnostics.test.mjs",
     "test:process-db": "node --experimental-strip-types --test --test-concurrency=1 tests/process-diagnostics-database.test.mjs",
-    "test:method-db": "node --experimental-strip-types --test --test-concurrency=1 tests/method-profile-database.test.mjs",
+    "test:method-db": "node --experimental-strip-types --test --test-concurrency=1 tests/method-profile-database.test.mjs tests/sc005be-position-edit-conflict-database.test.mjs",
     "test:brand": "node --experimental-strip-types --test tests/brand-config.test.mjs tests/brand-ui.test.mjs tests/brand-messages.test.mjs tests/sc020b-brand-draft-reset.test.mjs tests/sc020e-brand-settings-read-errors.test.mjs tests/sc020d-brand-access-read-errors.test.mjs tests/sc020g-brand-unknown-result.test.mjs",
     "test:brand-db": "node --experimental-strip-types --test --test-concurrency=1 tests/brand-database.test.mjs",
     "test:fakturownia": "node --test tests/fakturownia-client.test.mjs tests/sc19-fakturownia-provider.test.mjs tests/mf-whitelist.test.mjs",
@@ -98,7 +98,7 @@
     "test:voice-resolution-migration-db": "node scripts/r6-voice-resolution-compose.mjs --check && node --experimental-strip-types --test --test-concurrency=1 tests/voice-resolution-migration-database.test.mjs",
     "test:voice-transcripts-migration-db": "node scripts/r6-voice-transcripts-compose.mjs --check && node --experimental-strip-types --test --test-concurrency=1 tests/voice-transcripts-migration-database.test.mjs tests/voice-transcript-reader-database.test.mjs",
     "test:voice-retention-migration-db": "node scripts/r6-voice-retention-compose.mjs --check && node --experimental-strip-types --test --test-concurrency=1 tests/voice-retention-migration-database.test.mjs tests/voice-cost-cap-database.test.mjs tests/retell-webhook-role-database.test.mjs",
-    "test:form-reset": "node --test tests/form-reset-on-error.test.mjs"
+    "test:form-reset": "node --test tests/form-reset-on-error.test.mjs tests/sc005be-position-edit-conflict.test.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.80",
