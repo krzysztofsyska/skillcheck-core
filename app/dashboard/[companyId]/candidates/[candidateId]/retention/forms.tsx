@@ -3,17 +3,17 @@ import {ErasureAuthorization} from '../../../retention/forms';
 import {useActionState,useState,useEffect,useRef} from 'react';
 import {unstable_rethrow} from 'next/navigation';
 import {saveRetentionPolicy,confirmSubject,previewErasure,searchSubjectCandidates} from './actions';
-import {stableRequestKey,retentionClasses,retentionTriggers,blockerLabel,previewCountLabels,type RetentionRule,type RetentionState} from '../../../../../../lib/erasure-preview';
+import {stableRequestKey,retentionClasses,retentionTriggers,blockerLabel,previewCountLabels,unknownPolicy,unknownSubject,type RetentionRule,type RetentionState} from '../../../../../../lib/erasure-preview';
 import {polishDateTime} from '../../../../../../lib/polish-date-time';
 function Status({state}:{state:RetentionState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}
 export function PolicyForm({companyId,candidateId,revision,rules,onSaved}:{companyId:string;candidateId:string;revision:number;rules:RetentionRule[];onSaved?:()=>void}){
- const [state,action,pending]=useKeyedAction(saveRetentionPolicy.bind(null,companyId,candidateId));
+ const [state,action,pending]=useKeyedAction(saveRetentionPolicy.bind(null,companyId,candidateId),unknownPolicy);
  useEffect(()=>{if(state.saved)onSaved?.()},[state,onSaved]);
  return <form action={action} onReset={event=>event.preventDefault()}><input type="hidden" name="request_key"/><h2>Zasady przechowywania</h2><p>Właściciel określa okresy dla swojej firmy. System nie proponuje domyślnych okresów prawnych. Niepełne zasady zostaną wskazane w podglądzie.</p><Status state={state}/><input type="hidden" name="revision" value={state.revision??revision}/>
  {Object.entries(retentionClasses).map(([key,label])=>{const rule=rules.find(r=>r.data_class===key);return <fieldset key={key}><legend>{label}</legend><label><input type="checkbox" name={`enabled_${key}`} defaultChecked={!!rule}/>Uwzględnij kategorię</label><label>Początek okresu<select name={`trigger_${key}`} defaultValue={rule?.trigger_event??''}><option value="">Wybierz zdarzenie</option>{Object.entries(retentionTriggers).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Okres przechowywania (dni)<input type="number" name={`duration_${key}`} min="1" max="999999" defaultValue={rule?.duration_days}/></label><label>Przegląd wstrzymania usunięcia co (dni)<input type="number" name={`hold_${key}`} min="1" max="999999" defaultValue={rule?.hold_review_days}/></label></fieldset>})}<button disabled={pending}>{pending?'Zapisywanie…':'Zapisz zasady'}</button></form>
 }
 type CandidateOption={id:string;first_name:string;last_name:string};
-function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promise<RetentionState>){
+function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promise<RetentionState>,unknown:string){
  const previous=useRef<{payload:string;key:string}|null>(null);
  return useActionState(async(state:RetentionState,form:FormData)=>{
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());
@@ -21,7 +21,7 @@ function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promi
   form.set('request_key',previous.current.key);
   try{const result=await serverAction(state,form);return result.error?{...result,revision:result.revision??state.revision}:result}
   // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
-  catch(error){unstable_rethrow(error);return {revision:state.revision,error:'Nie otrzymano potwierdzenia zapisu. Ponów bez zmiany formularza.'}};
+  catch(error){unstable_rethrow(error);return {revision:state.revision,error:`Nie otrzymano potwierdzenia zapisu. ${unknown}`,unknown:true as const}};
  },{} as RetentionState);
 }
 export function SubjectForm({companyId,candidateId,revision,candidates=[],selectedIds=[],onSaved}:{companyId:string;candidateId:string;revision:number;candidates?:CandidateOption[];selectedIds?:string[];onSaved?:()=>void}){
@@ -29,7 +29,7 @@ export function SubjectForm({companyId,candidateId,revision,candidates=[],select
  const [selected,setSelected]=useState(()=>selectedIds.filter(id=>id!==candidateId));
  const [names,setNames]=useState<Record<string,string>>(()=>Object.fromEntries(candidates.map(c=>[c.id,`${c.first_name} ${c.last_name}`])));
  const [loading,setLoading]=useState(false),[listError,setListError]=useState('');
- const [state,action,pending]=useKeyedAction(confirmSubject.bind(null,companyId,candidateId));
+ const [state,action,pending]=useKeyedAction(confirmSubject.bind(null,companyId,candidateId),unknownSubject);
  useEffect(()=>{if(state.saved)onSaved?.()},[state,onSaved]);
  async function search(after:string|null){setLoading(true);setListError('');try{const query=after?activeQuery:filter;const result=await searchSubjectCandidates(companyId,candidateId,query,after);if(result.error){setListError(result.error);return;}setRows(result.candidates);setNext(result.next);setActiveQuery(query);setNames(old=>({...old,...Object.fromEntries(result.candidates.map(c=>[c.id,`${c.first_name} ${c.last_name}`]))}));}catch{setListError('Nie udało się wczytać listy. Spróbuj ponownie.')}finally{setLoading(false)}}
  function details(id:string){return <a href={`/dashboard/${companyId}/candidates/${id}`} target="_blank" rel="noreferrer">Sprawdź rekord {id}</a>}
