@@ -4,7 +4,7 @@ import {loadBehaviorContext,type BehaviorRoute} from '../../../../../../../../li
 import {behaviorSchemaMissing} from '../../../../../../../../lib/behavior-assessment';
 import {exerciseUuid} from '../../../../../../../../lib/exercise-context';
 import {staffWorkSample} from '../../../../../../../../lib/competency-staff-response';
-import {competencyReport,parseCompetencyAccess,competencyStates} from '../../../../../../../../lib/competency-staff';
+import {competencyReport,parseCompetencyAccess,competencyAccessText} from '../../../../../../../../lib/competency-staff';
 import {competencyAccessRevocable} from '../../../../../../../../lib/competency-access';
 import {closedProcessReason} from '../../../../../../../../lib/screening-closed';
 import type {ExerciseDefinition} from '../../../../../../../../lib/exercise-definition';
@@ -12,7 +12,6 @@ import {CompetencyGrantForm,CompetencyReviewForm} from '../../../competency-form
 import {loadCandidateIndividualQuestions} from '../../../../../../../../lib/individual-questions';
 import {CandidateIndividualQuestions} from '../../../candidate-individual-questions';
 import {competencyScreenAccess,competencyScreensMode} from '../../../../../../../../lib/candidate-report-competency';
-import {polishDateTime} from '../../../../../../../../lib/polish-date-time';
 // SC-014q (#823): brak funkcji w bazie i odmowa (brak zgłoszenia, uprawnień albo pakietu) nie miną po ponowieniu.
 const lastingReadErrors=['PGRST202','42883','PT404','42501','PT402'];
 const temporaryReadError=(error?:{code?:string}|null)=>!!error&&!lastingReadErrors.includes(error.code??'');
@@ -111,8 +110,7 @@ export default async function ExerciseChoices({params,searchParams}:{params:Prom
     {result.error?<p>Definicje zadań nie są jeszcze dostępne w tym środowisku.</p>:rows.length===0?<p>Brak wersji zadań na tej stronie.</p>:rows.map(row=><article key={row.id}>
       <h2>{row.definition.title} — wersja {row.version}</h2><p>{row.definition.kind==='competency_test'?'Test kompetencji':'Assessment Center'}</p>
       {staffPreview&&access&&row.definition.kind==='competency_test'&&<>
-       {access.access.filter(g=>g.definitionId===row.id).map(g=><p key={g.grantId}>{competencyStates[g.state]} · rewizja dostępu {g.revision}
-        {g.deadlineAt&&` · termin odpowiedzi ${polishDateTime(g.deadlineAt)}`}</p>)}
+       {access.access.filter(g=>g.definitionId===row.id).map(g=><p key={g.grantId}>{competencyAccessText(g)} · rewizja dostępu {g.revision}</p>)}
        {!access.cancelled&&<CompetencyGrantForm route={route} definitionId={row.id} grant={access.access.find(g=>g.definitionId===row.id)} canIssue={access.shortlisted&&!closedReason}/>}
       </>}
       <Link href={`${base}/exercises/${row.id}`}>Obserwacje i historia dla tej wersji</Link>
