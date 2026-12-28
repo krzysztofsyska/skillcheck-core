@@ -56,8 +56,19 @@ export const AI_COST_NOTICES = {
   company: 'Nie ma takiej firmy.',
   auth_retry: 'Nic nie zapisano: nie udało się sprawdzić logowania. Spróbuj ponownie.',
   failed: 'Zapis nie powiódł się. Odśwież stronę i spróbuj ponownie.',
+  unknown: 'Nie wiemy, czy wpis został zapisany.',
 } as const;
 export type AiCostNotice = keyof typeof AI_COST_NOTICES;
+
+/** SC-021c (#1053): the notice after a write whose result is unknown, and after every later attempt until one succeeds.
+ * `pending` names the form ('fx', 'cost' or the corrected line); `sameKey` says the form still holds the same request key. */
+export function pendingNotice(status: AiCostNotice, pending: string, sameKey: boolean): string {
+  const check = pending === 'fx' ? 'sprawdź na liście „Kursy walut”, czy ten kurs już tam jest.'
+    : pending === 'cost' ? 'sprawdź na liście „Inne koszty zmienne”, w okresie z tym miesiącem, czy ten koszt już tam jest.'
+      : 'sprawdź na liście „Inne koszty zmienne”, w okresie z tym miesiącem, czy poprawka już tam jest.';
+  return [AI_COST_NOTICES[status], status === 'unknown' ? '' : 'Wcześniejsza próba mogła się jednak udać.', `Zanim spróbujesz ponownie, ${check}`,
+    sameKey ? 'Jeśli nie, wpisz te same dane w formularzu na tej stronie: ten sam wpis nie policzy się drugi raz.' : ''].filter(Boolean).join(' ');
+}
 
 export function aiCostError(error: { code?: string } | null): AiCostNotice {
   if (error?.code === '22023') return 'invalid';
@@ -67,6 +78,7 @@ export function aiCostError(error: { code?: string } | null): AiCostNotice {
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value);
 const text = (form: FormData, name: string) => {
   const value = form.get(name);
   return typeof value === 'string' ? value.trim() : '';

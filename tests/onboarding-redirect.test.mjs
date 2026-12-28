@@ -59,7 +59,9 @@ test('after creating a company the user lands on that company, not the list', as
 });
 test('an unexpected RPC value falls back to the company list; errors stay on onboarding', async () => {
   for (const data of [null, '', '../operator', `${id}/x`, 42]) assert.equal(await target({ data, error: null }), '/dashboard');
-  assert.equal(await target({ data: null, error: { message: 'x' } }), '/onboarding?message=failed');
+  assert.equal(await target({ data: null, error: { code: '22023', message: 'x' } }), '/onboarding?message=failed');
+  // SC-005aw (#1066): an error without a code proves no refusal, so the company may exist.
+  assert.equal(await target({ data: null, error: { message: 'x' } }), '/onboarding?message=unknown');
   assert.equal(await target({ data: id, error: null }, '   '), '/onboarding?message=invalid');
 });
 
