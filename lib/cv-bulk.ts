@@ -331,8 +331,9 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   // the labelled name leaves the word order to the label. Never a name from the references.
   const repeated = labelled.own[0] && known.names[0] && sameName(known.names[0], labelled.own[0]) ? labelled.own[0] : null;
   const inHeader = [...known.names, ...(plain && !headline ? [plain] : [])].filter(n => !labelled.own.some(other => sameName(n, other)));
-  const confirmed = labelled.own.find(inEmail) ?? inHeader.find(inEmail)
-    ?? laterNames.find(n => inEmail(n) && !hasKnownFirstName({ first: '', last: n.last })) ?? null;
+  // "Opiekun kandydata: Anna Nowak" above "Jan Nowak" may share the surname in the e-mail, so such a person comes last.
+  const confirmed = labelled.own.find(inEmail) ?? inHeader.find(n => !known.role.includes(n) && inEmail(n))
+    ?? laterNames.find(n => inEmail(n) && !hasKnownFirstName({ first: '', last: n.last })) ?? inHeader.find(inEmail) ?? null;
   // "Opiekun: Anna Testowa" gives way to the candidate's own line or label.
   const ownLine = known.names.find(n => !known.inline.includes(n)) ?? null;
   const inlineOnly = (plain && !headline) || hasUnexplainedLine(head, isPlainWord) ? null : known.names[0];

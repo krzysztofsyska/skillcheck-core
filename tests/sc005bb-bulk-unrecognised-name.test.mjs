@@ -173,6 +173,20 @@ for (const [text, kept] of [
   });
 }
 
+// Opiekun o tym samym nazwisku pasuje do adresu e-mail kandydata (uwaga Codex w PR #1100).
+for (const [text, candidate] of [
+  ['Opiekun kandydata: Anna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie\nSQL', 'Jan Nowak'],
+  ['Opiekun kandydata: Anna Nowak\njan nowak\njan.nowak@example.com\nDoświadczenie\nSQL', 'Jan Nowak'],
+  ['Opiekun kandydata: Anna Nowak\nXymena Nowak\nx.nowak@example.com\nDoświadczenie\nSQL', 'Xymena Nowak'],
+  ['Opiekun klienta: Anna Nowak\nanna.nowak@example.com\nDoświadczenie\nSQL', 'Anna Nowak'],
+]) {
+  test(`opiekun nie zastępuje kandydata: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text);
+    assert.equal(identity(saved), candidate);
+    assert.doesNotMatch(saved.redacted_text, /Anna|Jan|Xymena|Nowak/i);
+  });
+}
+
 test('CV w dwóch kolumnach: nazwisko pod sekcjami z boku jest rozpoznane', () => {
   const saved = extract('KONTAKT\n600 700 800\nUMIEJĘTNOŚCI\nMicrosoft Excel\nJAN PRZYKŁADOWY\nHandlowiec');
   assert.equal(identity(saved), 'Jan Przykładowy');
