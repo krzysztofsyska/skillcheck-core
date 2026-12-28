@@ -11,6 +11,9 @@ import { batchUnknown, createBatchCloser } from '../../../../../../lib/cv-bulk-c
 import { closeBulkUpload, createBulkBatch } from './actions';
 
 type Picked = { name: string; size: number; blob: Blob };
+type Item = { id: string; position: number };
+/** SC-005ax (#1080): a batch with files whose arrival was not confirmed. `late` counts files the closed batch no longer takes. */
+type Batch = { base: string; batchId: string; total: number; missing: Item[]; late: number };
 type Props = { companyId: string; recruitmentId: string; recruitmentName: string; available: number; maxFiles: number; maxFileBytes: number; billingHref: string };
 
 /** Files whose content is sent and may need OCR on the server. */
@@ -33,9 +36,11 @@ export function BulkUploader(props: Props) {
   // SC-005at (#1044): an attempt with this key may have created the batch, so later messages must not deny it.
   const createUnknown = useRef(false);
   const startLock = useRef(false);
+  const sendLock = useRef(false);
   // Set when the upload finished but closing the batch was not confirmed. Retrying only repeats the close
   // of this same batch: never a new batch, a re-upload or a new request key.
-  const [unclosed, setUnclosed] = useState<{ base: string; batchId: string } | null>(null);
+  const [unclosed, setUnclosed] = useState<Batch | null>(null);
+  const [incomplete, setIncomplete] = useState<Batch | null>(null);
   const [closing, setClosing] = useState(false);
 
   async function pick(list: FileList | null) {
@@ -107,10 +112,19 @@ export function BulkUploader(props: Props) {
     setOverLimit(created.overLimit ?? 0);
     const base = `/dashboard/${props.companyId}/recruitments/${props.recruitmentId}/bulk/${created.batchId}`;
     const queue = created.items.filter(i => i.position <= (created.reserved ?? 0));
-    const total = queue.length;
-    setProgress({ sent: 0, total });
-    let sent = 0;
-    const upload = async (item: { id: string; position: number }) => {
+    await send({ base, batchId: created.batchId, total: queue.length, missing: queue, late: 0 });
+  }
+
+  // Sends the missing files of an existing batch: all of them at first, later only those not confirmed.
+  async function send({ base, batchId, total, missing: queue, late }: Batch) {
+    if (sendLock.current) return;
+    sendLock.current = true;
+    const missing: Item[] = [];
+    let sent = total - late - queue.length;
+    setIncomplete(null);
+    setProgress({ sent, total });
+    const upload = async (item: Item) => {
+      let result: 'sent' | 'late' | 'missing' = 'missing';
       const picked = files[item.position - 1];
       for (let attempt = 0; attempt < 3; attempt++) {
         const body = new FormData();
@@ -119,12 +133,20 @@ export function BulkUploader(props: Props) {
         else body.set('file', picked.blob, picked.name);
         try {
           const response = await fetch(`${base}/items/${item.id}`, { method: 'POST', body });
+          if (response.ok) {
+            // A batch closed in the meantime answers 200 too, but this file is not in it.
+            const saved = await response.json().catch(() => null) as { error_reason?: string | null } | null;
+            result = saved?.error_reason === 'not_uploaded' ? 'late' : 'sent';
+            break;
+          }
           // 404 (gone) and 401/403 (no write access) will not change on retry.
-          if (response.ok || [401, 403, 404].includes(response.status)) break;
+          if ([401, 403, 404].includes(response.status)) break;
         } catch { /* network error: retry */ }
         await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
       }
-      setProgress({ sent: ++sent, total });
+      if (result === 'sent') setProgress({ sent: ++sent, total });
+      else if (result === 'late') late++;
+      else missing.push(item);
     };
     // PDFs and images may need OCR, which the server runs one image at a time: sending several at once
     // would only make them wait and time out. Text files (DOCX/TXT) and rejected files go in parallel.
@@ -141,21 +163,37 @@ export function BulkUploader(props: Props) {
       router.push(base);
       return;
     }
-    await closeBatch(base, created.batchId);
+    sendLock.current = false;
+    const batch = { base, batchId, total, missing, late };
+    // Closing gives up the missing files for good, so with any of them the recruiter decides.
+    if (missing.length) { setIncomplete(batch); return; }
+    await closeBatch(batch);
   }
 
-  async function closeBatch(base: string, batchId: string) {
+  async function closeBatch(batch: Batch) {
+    const { base, batchId } = batch;
     setClosing(true);
     const outcome = await createBatchCloser(() => closeBulkUpload(props.companyId, props.recruitmentId, batchId))();
     if (outcome === 'closed') { router.push(base); return; }
-    setUnclosed({ base, batchId });
+    setIncomplete(null);
+    setUnclosed(batch);
     setClosing(false);
   }
 
+  if (incomplete) return <section aria-live="polite">
+    <h2>Nie wszystkie pliki zostały wysłane</h2>
+    <p role="alert">Potwierdzone pliki: {incomplete.total - incomplete.late - incomplete.missing.length} z {incomplete.total}. Bez potwierdzenia: {incomplete.missing.length}. Nie zamykaj karty: wyślij brakujące pliki ponownie w ciągu 2 godzin od utworzenia paczki. Trafią do tej samej paczki i nie zajmą dodatkowych miejsc w pakiecie.</p>
+    <ul>{incomplete.missing.map(item => <li key={item.id}>{files[item.position - 1].name}</li>)}</ul>
+    <button type="button" disabled={closing} onClick={() => { if (!closing) void send(incomplete); }}>Wyślij brakujące pliki ponownie</button>
+    {' '}<button type="button" disabled={closing} onClick={() => { if (!closing) void closeBatch(incomplete); }}>{closing ? 'Zamykam…' : 'Zamknij paczkę bez nich'}</button>
+    <p>Po zamknięciu paczki brakujących plików nie da się już do niej dodać. Ich miejsca wrócą do pakietu, a pliki wgrasz w nowej paczce.</p>
+  </section>;
+
   if (unclosed) return <section aria-live="polite">
     <h2>Paczka utworzona, zamknięcie niepotwierdzone</h2>
-    <p role="alert">Pliki zostały wysłane, ale nie udało się potwierdzić zamknięcia wysyłania. Analiza w tle zamknie paczkę sama; możesz też ponowić zamknięcie.</p>
-    <button type="button" disabled={closing} onClick={() => { if (!closing) void closeBatch(unclosed.base, unclosed.batchId); }}>{closing ? 'Zamykam…' : 'Ponów zamknięcie paczki'}</button>
+    <p role="alert">{unclosed.missing.length + unclosed.late > 0
+      ? `Potwierdzone pliki: ${unclosed.total - unclosed.late - unclosed.missing.length} z ${unclosed.total}. Nie` : 'Pliki zostały wysłane, ale nie'} udało się potwierdzić zamknięcia wysyłania. Analiza w tle zamknie paczkę sama; możesz też ponowić zamknięcie.</p>
+    <button type="button" disabled={closing} onClick={() => { if (!closing) void closeBatch(unclosed); }}>{closing ? 'Zamykam…' : 'Ponów zamknięcie paczki'}</button>
     {' '}<Link href={unclosed.base}>Przejdź do utworzonej paczki</Link>
   </section>;
 

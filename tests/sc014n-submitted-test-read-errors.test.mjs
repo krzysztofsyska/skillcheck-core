@@ -64,7 +64,7 @@ const navigation = { notFound() { throw new Error('notFound'); }, redirect() { t
 
 /** list, response, version: odpowiedź zastępująca udany odczyt. paid=false: firma bez pakietu (tryb produkcyjny). */
 async function render({ role = 'owner', company = companyId, recruitment = recruitmentId, application = applicationId,
-  attempt = attemptId, list, response, version, paid = true, packageRefusal = 'Brak pakietu.' } = {}) {
+  attempt = attemptId, list, response, version, form, paid = true, packageRefusal = 'Brak pakietu.' } = {}) {
   const applications = [[applicationId, companyId, recruitmentId], [otherApplicationId, companyId, recruitmentId],
     [foreignApplicationId, otherCompanyId, foreignRecruitmentId]]
     .map(([appId, company_id, recruitment_id]) => ({ id: appId, company_id, recruitment_id, candidate_id: candidateId, status: 'in_progress' }));
@@ -126,7 +126,7 @@ async function render({ role = 'owner', company = companyId, recruitment = recru
     [LIB + 'competency-access']: staffAccess,
     [LIB + 'screening-closed']: screeningClosed,
     [LIB + 'polish-date-time']: polishDateTime,
-    '../../../competency-forms': { CompetencyGrantForm: () => null, CompetencyReviewForm: () => createElement('form', { 'data-review': true }) },
+    '../../../competency-forms': { CompetencyGrantForm: () => null, CompetencyReviewForm: form ?? (() => createElement('form', { 'data-review': true })) },
     [LIB + 'individual-questions']: { loadCandidateIndividualQuestions: async () => null },
     '../../../candidate-individual-questions': { CandidateIndividualQuestions: () => null },
     [LIB + 'candidate-report-competency']: {
@@ -154,6 +154,19 @@ test('udany odczyt: raport, odpowiedź i formularz oceny jak dotąd, bez alertu'
     assert.ok(!html.includes('role="alert"'), role);
     assert.deepEqual(calls, ['list_competency_test_attempts', 'list_competency_test_access', 'read_competency_test_response', 'version'], role);
   }
+});
+
+// SC-014af (#1079): poprawka oceny zaczyna się od najnowszej zapisanej oceny, a pierwsza ocena od pustego formularza.
+test('formularz oceny: pierwsza ocena jest pusta, kolejna ma oceny i cytaty z najnowszej wersji', async () => {
+  const { CompetencyReviewForm: form } = load('app/dashboard/[companyId]/recruitments/[recruitmentId]/competency-forms.tsx', {
+    './competency-actions': { saveCompetencyReview: async () => ({}) }, '../../../../../lib/competency-access': staffAccess });
+  const review = (number, rating, evidence, score) => ({ company_id: companyId, application_id: applicationId, recruitment_id: recruitmentId,
+    attempt_id: attemptId, definition_entry_id: definitionId, version: number, policy_version: 'competency-test-rubric-v1',
+    coverage: 1, status: 'review_required', score, observations: [{ criterionIndex: 0, rating, evidence }] });
+  const reviews = [review(1, 'below', 'Plan', 0), review(2, 'above', 'cel i ryzyka', 100)];
+  const fields = html => [/<option value="(\w+)" selected="">/.exec(html)?.[1], /<textarea[^>]*>([^<]*)<\/textarea>/.exec(html)?.[1].trim(), html.includes('Pola zawierają poprzednią ocenę.')];
+  assert.deepEqual(fields((await render({ form })).html), ['insufficient_data', '', false]);
+  assert.deepEqual(fields((await render({ form, response: { data: { ...answer, reviews }, error: null } })).html), ['above', 'cel i ryzyka', true]);
 });
 
 test('nieudany odczyt listy, odpowiedzi albo wersji zadania: zdanie z ponowieniem, bez formularza i surowego błędu', async () => {
