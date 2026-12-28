@@ -57,7 +57,7 @@ const OWN_WORD = /kandydat|aplik|uczestni|pracownik|wnioskodawc|zglaszaj|ubiega|
 const OWN_SUFFIX = new RegExp(String.raw`^ (?:kandydat|aplik|uczestni|pracownik|wnioskodawc|zgłaszaj)\p{L}*(?:/\p{L}+)?`, 'iu');
 const OTHER_WORD = /ojc|matk|rodzic|opiekun|przelozon|referent|referencj|osoby|polecaj|kierownik|promotor|malzon|panienski|rodow/;
 /** "Name and address of employer", "Name and type of organisation": a field of a company, with or without a colon. */
-const COMPANY_FIELD = /^ (?:(?:and|&) \p{L}+ )?of (?:the |your |current |previous )?(?:employer|company|firm|business|organi[sz]ation|institution|school|university)(?!\p{L})/iu;
+const COMPANY_FIELD = new RegExp(String.raw`^ (?:(?:and|&) \p{L}+ )?of (?:the |your |current |previous )?(?:employer|company|firm|business|organi[sz]ation|institution|school|university)(?!\p{L})`, 'iu');
 /** Labels of other fields: in a table they are headers, not values. */
 const FIELD_LABEL = new RegExp(String.raw`^(?:tel|telefon|e-?mail|adres|data|miejsce|miejscowosc|wiek|obywatelstwo|stanowisko|phone|address|date|nationality|position|plec|pesel|miasto|kraj|wojewodztwo|narodowosc|zawod|numer|nr|kod|city|country)(?![\p{L}\p{N}])`, 'u');
 
@@ -391,6 +391,7 @@ geodeta sekretarka kasjer kasjerka piekarz cukiernik barman barmanka fryzjer kos
 tlumaczka dziennikarz redaktor listonosz kurier ochroniarz pomocnik driver waiter waitress cook welder electrician cleaner nauczycielka ekonomista`.split(/\s+/));
 const DATA = new RegExp(String.raw`\S*@\S*|(?:https?:|www\.)\S*`, 'gi');
 const PIECES = new RegExp(String.raw`[^\p{L}\p{M} .’'-]+|\.(?= |$)| [-–—]+ ?`, 'u');
+const NEXT_SENTENCE = new RegExp(String.raw`^\s+\p{Lu}\p{Ll}*\s+[\p{Ll}\d]`, 'u');
 const NEXT_WORD = new RegExp(`^[ ,/(]*(${WORD})\\.?`, 'u');
 const ANY_WORD = new RegExp(WORD, 'gu');
 const SENTENCE_WORD = /(?:[aoę]ne|rte|ęte|nie|ych|ego|ują|uje|ada)$/i;
@@ -488,7 +489,7 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
     // Only given names so far, or an initial instead of the surname: the surname may still come.
     const open = (kind === 'first' && !hasSurname) || (!field && (run.every(isFirstName) || run.some(word => word.length === 1)));
     // "Nazywam się Jan Przykładowy. Posiadam doświadczenie": a whole name, a full stop and the next sentence.
-    if (stopped && !open && /^\s+\p{Lu}\p{Ll}*\s+[\p{Ll}\d]/u.test(rest)) return false;
+    if (stopped && !open && NEXT_SENTENCE.test(rest)) return false;
     if (clean(rest)) {
       // Other words stand directly after the name: "Anna Testowa vel Qwerty", "Anna Testowa / Qwerty".
       const words = (rest.split(/[,;|:\d]/)[0].match(ANY_WORD) ?? []) as string[];
