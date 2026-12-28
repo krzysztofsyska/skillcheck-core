@@ -8,9 +8,14 @@ import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } fro
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
 import { evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { shortlistError } from '../../../../../../../../lib/screening-shortlist';
+import { writeRejected } from '../../../../../../../../lib/write-result';
 
 // SC-005y (#842): brak zgłoszenia oznacza tylko ScreeningNotFoundError; inny błąd to nieudany odczyt.
 const contextError = (error: unknown, temporary: string) => ({ error: error instanceof ScreeningNotFoundError ? 'Nie znaleziono zgłoszenia.' : temporary });
+// SC-005am (#977): „nie zapisano” tylko przy kodzie odmowy (także PT4xx z funkcji w bazie); inaczej zapis mógł przejść.
+const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
+const unknownReview = 'Nie wiemy, czy przegląd został zapisany. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.';
+const unknownRow = 'Nie wiemy, czy zmiana w wierszu została zapisana. Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.';
 
 export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const access = await accessForSave(companyAccess(route.companyId));
@@ -34,25 +39,27 @@ export async function retryAnalysis(route: ScreeningRoute, analysisId: string, _
   } catch (error) { return { error: error instanceof Error ? error.message : 'Nie udało się ponowić analizy.' }; }
 }
 
-export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+  // Po wyniku nieznanym błąd przed zapisem przy ponowieniu nie może mówić, że nic nie zapisano.
+  const notSaved = (text: string) => state.error === unknownReview ? unknownReview : text;
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return { error: notSaved(accessReadFailed) };
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   if (!isUuid(analysisId)) return { error: 'Nie znaleziono analizy.' };
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.'); }
+  catch (error) { return contextError(error, notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.')); }
   const analysis = await client.from('screening_analysis_versions').select('id,execution_status,input_cv_text_snapshot,stale_at').eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
   // SC-005u (#834): błąd odczytu to nie brak ani zastąpienie wiersza.
-  if (analysis.error) return { error: 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (analysis.error) return { error: notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.') };
   if (!analysis.data || analysis.data.execution_status !== 'completed') return { error: 'Przegląd jest dostępny tylko dla ukończonej analizy.' };
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  if (latest.error) return { error: 'Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (latest.error) return { error: notSaved('Nie zapisano przeglądu z powodu chwilowego błędu. Spróbuj ponownie.') };
   if (latest.data?.id !== analysisId) return { error: 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.' };
   const criteria = await client.from('screening_criterion_results').select('*').eq('company_id', route.companyId).eq('analysis_id', analysisId).order('criterion_order');
-  if (criteria.error) return { error: 'Nie udało się wczytać kryteriów.' };
+  if (criteria.error) return { error: notSaved('Nie udało się wczytać kryteriów.') };
   const versionText = String(form.get('reviewVersion') ?? '');
   if (!/^\d+$/.test(versionText) || !Number.isSafeInteger(Number(versionText))) return { error: 'Odśwież formularz przeglądu.' };
   let review;
@@ -63,7 +70,7 @@ export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, 
   if (analysis.data.stale_at && review.disposition !== 'needs_reanalysis') return { error: 'Nieaktualny wynik wymaga ponownej analizy.' };
   // The RPC independently checks current input freshness, tenant write access and review version under lock.
   const result = await client.rpc('review_screening_result', { target_analysis: analysisId, expected_review_version: Number(versionText), new_disposition: review.disposition, new_review_note: review.note, new_overrides: review.overrides });
-  if (result.error) return { error: 'Nie zapisano przeglądu. Wynik, dane lub przegląd mogły się zmienić. Odśwież stronę i porównaj wersje.' };
+  if (result.error) return { error: refusal(result.error) ? 'Nie zapisano przeglądu. Wynik, dane lub przegląd mogły się zmienić. Odśwież stronę i porównaj wersje.' : unknownReview };
   revalidatePath(screeningPath(route));
   return { saved: true, message: 'Zapisano przegląd. Oryginalny wynik AI pozostał bez zmian.' };
 }
@@ -71,28 +78,29 @@ export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, 
 /** Per-row human verification: the original AI finding is never overwritten. */
 export async function reviewEvidenceRow(
   route: ScreeningRoute, analysisId: string, criterionId: string,
-  _previous: ScreeningFormState, form: FormData,
+  state: ScreeningFormState, form: FormData,
 ): Promise<ScreeningFormState> {
+  const notSaved = (text: string) => state.error === unknownRow ? unknownRow : text;
   if (![route.companyId, route.recruitmentId, route.applicationId, analysisId, criterionId].every(isUuid)) {
     return { error: 'Nieprawidłowe odwołanie do wyniku.' };
   }
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return { error: notSaved(accessReadFailed) };
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Nie masz uprawnień do edycji.' };
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.'); }
+  catch (error) { return contextError(error, notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.')); }
   const analysis = await client.from('screening_analysis_versions')
     .select('id,company_id,candidate_document_id,input_cv_text_snapshot,execution_status')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId)
     .eq('application_id', route.applicationId).eq('id', analysisId).maybeSingle();
-  if (analysis.error) return { error: 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (analysis.error) return { error: notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.') };
   if (!analysis.data || analysis.data.execution_status !== 'completed') {
     return { error: 'Wynik nie jest gotowy.' };
   }
   const row = await client.from('screening_criterion_results').select('*')
     .eq('company_id', route.companyId).eq('analysis_id', analysisId).eq('id', criterionId).maybeSingle();
-  if (row.error) return { error: 'Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (row.error) return { error: notSaved('Nie zapisano zmiany z powodu chwilowego błędu. Spróbuj ponownie.') };
   if (!row.data || row.data.verdict === null) return { error: 'Nie znaleziono wiersza macierzy.' };
   const current = row.data;
   const suppliedTimestamp = String(form.get('updatedAt') ?? '');
@@ -138,7 +146,7 @@ export async function reviewEvidenceRow(
     next_verdict: nextVerdict, next_missing_info: nextMissingInfo,
     next_question: nextQuestion, next_evidence: nextEvidence,
   });
-  if (result.error) return { error: 'Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.' };
+  if (result.error) return { error: refusal(result.error) ? 'Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.' : unknownRow };
   revalidatePath(screeningPath(route));
   return { saved: true, message: 'Zapisano decyzję człowieka.' };
 }
