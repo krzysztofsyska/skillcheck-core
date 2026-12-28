@@ -13,6 +13,11 @@ const notices: Record<string,string> = {
   // SC-019g: the company could not be read for a moment, so nothing was tried.
   // The redirect clears the field, so the copy asks for the NIP again.
   retry: 'Pakiet FREE nie został aktywowany z powodu chwilowego błędu. Podaj NIP i spróbuj ponownie.',
+  // SC-019r (#1063): FREE may or may not be active, and the page below may show either. The wait covers the
+  // cooldown the precheck reserved; repeating the same NIP never grants twice.
+  unknown: 'Nie wiemy, czy pakiet FREE został aktywowany. Sprawdź to na tej stronie: jeśli widzisz nazwę pakietu i liczbę '
+    + '„analiz CV do wykorzystania”, pakiet działa i nie musisz nic robić. Jeśli ich nie ma, odczekaj około 5 minut i odśwież stronę. '
+    + 'Jeśli nadal ich nie będzie, podaj ten sam NIP i wybierz „Aktywuj FREE” jeszcze raz.',
   // SC-FREE-AUTO-001: the registry did not confirm the company, did not answer,
   // or automatic activation is switched off. All of them mean the same thing for
   // the company, and none of them grants anything.
