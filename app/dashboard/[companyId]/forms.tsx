@@ -25,8 +25,12 @@ export function PositionForm({companyId, position: current}: {companyId:string;p
   const field = useFields();
   const [position] = useState(current);
   const [state, action] = useActionState(!position ? savePosition.bind(null, companyId, null) : async (previous: EditorState, form: FormData): Promise<EditorState> => {
-    try { return await savePosition(companyId, {id: position.id, updatedAt: position.updated_at}, previous, form); }
-    catch (error) { unstable_rethrow(error); return {error: unknownPositionEdit, unknown: true}; }
+    // SC-005bd (#1109): ostrzeżenie i zaznaczone potwierdzenie zostają po odmowie, żeby ponowienie nie pytało drugi raz.
+    const warned = previous.confirm && {confirm: previous.confirm};
+    try {
+      const result = await savePosition(companyId, {id: position.id, updatedAt: position.updated_at}, previous, form);
+      return result.notice ? result : {...warned, ...result};
+    } catch (error) { unstable_rethrow(error); return {...warned, error: unknownPositionEdit, unknown: true}; }
   }, {});
   // SC-005z (#848): React resetuje formularz po każdej akcji, także odmownej; lista wyboru wracała wtedy
   // do pierwszej pozycji i ponowny zapis wysłałby inną wartość niż wybrana.
@@ -44,6 +48,8 @@ export function PositionForm({companyId, position: current}: {companyId:string;p
     <fieldset><legend>Sposób działania — wymagania stanowiska</legend><p>Oceń wymagany poziom zachowań zawodowych dla tego stanowiska.</p>
       <div className="field-grid">{behaviorAreas.map(([key,label]) => <label key={key}>{label}<select {...field(key,position?.required_behaviors.find(s=>s.startsWith(label+": "))?.slice(label.length+2) ?? "Standardowy")} required>{requirementLevels.map(level=><option key={level}>{level}</option>)}</select></label>)}</div>
     </fieldset>
+    {state.confirm && <div role="alert" className="notice"><p>{state.confirm}</p><label><input type="checkbox" name="confirm" value="yes" required/> Rozumiem, zapisz zmiany mimo to</label></div>}
+    {state.notice && <p role="status" className="notice">{state.notice}</p>}
     <SubmitButton>{position ? "Zapisz zmiany" : "Zapisz profil stanowiska"}</SubmitButton>
   </form>;
 }

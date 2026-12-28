@@ -9,7 +9,8 @@ export function writeRejected(error: { code?: string | null } | null | undefined
 
 // unknown (SC-005an, #986): wynik wcześniejszej próby zapisu z tego formularza nie jest znany; znika dopiero po udanym
 // zapisie. Typ jest tutaj, bo lib/position-fields.ts należy też do screening-workera (#461).
-export type EditorState = FormState & { unknown?: true };
+// notice i confirm (SC-005bd, #1109): informacja bez zapisu oraz ostrzeżenie, które trzeba potwierdzić przed zapisem.
+export type EditorState = FormState & { unknown?: true; notice?: string; confirm?: string };
 
 // SC-005an (#986): po nieznanym wyniku każdy kolejny komunikat formularza mówi też, że wcześniejsza próba mogła się
 // udać i gdzie to sprawdzić (tekst unknown). Pierwsza próba dostaje sam komunikat.
