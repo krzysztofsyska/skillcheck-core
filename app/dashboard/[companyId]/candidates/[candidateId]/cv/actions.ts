@@ -3,12 +3,17 @@ import { revalidatePath } from "next/cache";
 import { accessForSave, accessReadFailed } from "../../../../../../lib/action-access";
 import { companyAccess } from "../../../../../../lib/company-access";
 import { readCvInput, suggestRedaction, validateCvText } from "../../../../../../lib/cv-text";
-import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, unknownCvEdit, unknownCvReview, writeRejected, type EditorState } from "../../../../../../lib/write-result";
 
 const candidateReadFailed = "Nie zapisano CV z powodu chwilowego błędu. Spróbuj ponownie.";
 const path = (companyId: string, candidateId: string) => `/dashboard/${companyId}/candidates/${candidateId}/cv`;
 const failed = "Nie udało się zapisać CV. Sprawdź, czy moduł CV jest już uruchomiony. Dane pozostały w formularzu.";
 const unknownCv = "Nie wiemy, czy CV zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy nowe CV jest na liście dokumentów.";
+// SC-005ar (#1038): nowsza wersja dokumentu po nieznanym wyniku to być może skutek tej wcześniejszej próby.
+const editConflict = "Ta próba nic nie zapisała: dokument ma już nowszą wersję, być może z Twojej wcześniejszej próby. Skopiuj swoje poprawki, odśwież stronę i porównaj je z zapisanym tekstem.";
+const reviewConflict = "Ta próba nic nie zatwierdziła: dokument ma już nowszą wersję, być może po Twojej wcześniejszej próbie. Odśwież stronę i sprawdź, czy dokument ma oznaczenie „Sprawdzone przez rekrutera”. Jeśli nie, przeczytaj najnowszy tekst przed zatwierdzeniem.";
+// Odmowa to też PT4xx ze strażników usuwania danych, wycofana transakcja (40001, 40P01) i brak funkcji w API (PGRST202).
+const refused = (error: { code?: string }) => writeRejected(error) || /^(PT4\d\d|40001|40P01|PGRST202)$/.test(error.code ?? '');
 
 export async function addCv(companyId: string, candidateId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
@@ -31,33 +36,37 @@ export async function addCv(companyId: string, candidateId: string, state: Edito
   return {saved:true};
 }
 
-export async function editCv(companyId: string, candidateId: string, documentId: string, version: number, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function editCv(companyId: string, candidateId: string, documentId: string, version: number, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return state.unknown ? { error: unknownCvEdit, unknown: true } : { error: accessReadFailed };
   const {client,canEdit} = access;
-  if (!canEdit) return {error:"Masz dostęp tylko do odczytu."};
+  if (!canEdit) return readOnly(state);
   let redacted_text;
   try { redacted_text = validateCvText(String(form.get('redacted_text') ?? '')); }
-  catch(error) {return {error:error instanceof Error ? error.message : "Sprawdź tekst."};}
+  catch(error) {return afterUnknown(state,error instanceof Error ? error.message : "Sprawdź tekst.",unknownCvEdit);}
   const result = await client.from('candidate_documents').update({redacted_text}).eq('company_id',companyId).eq('candidate_id',candidateId).eq('id',documentId).eq('version',version).select('id').maybeSingle();
-  if(result.error) return {error:failed};
-  if(!result.data) return {error:"Dokument zmienił się w innym oknie. Skopiuj swoje poprawki, odśwież stronę i porównaj wersje."};
+  if(result.error && refused(result.error)) return afterUnknown(state,state.unknown ? retryRefused : failed,unknownCvEdit);
+  if(result.error) return {error:unknownCvEdit,unknown:true};
+  // Udana wcześniejsza próba podniosła wersję, więc brak wiersza nie znaczy wtedy zmiany w innym oknie.
+  if(!result.data) return state.unknown ? {error:editConflict,unknown:true} : {error:"Dokument zmienił się w innym oknie. Skopiuj swoje poprawki, odśwież stronę i porównaj wersje."};
   revalidatePath(path(companyId,candidateId));
   return {saved:true};
 }
 
-export async function reviewCv(companyId: string, candidateId: string, documentId: string, version: number, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function reviewCv(companyId: string, candidateId: string, documentId: string, version: number, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return state.unknown ? { error: unknownCvReview, unknown: true } : { error: accessReadFailed };
   const {client,canEdit} = access;
-  if (!canEdit) return {error:"Masz dostęp tylko do odczytu."};
-  if(form.get('confirmed') !== 'on') return {error:"Najpierw sprawdź tekst i potwierdź usunięcie danych identyfikujących."};
+  if (!canEdit) return readOnly(state);
+  if(form.get('confirmed') !== 'on') return afterUnknown(state,"Najpierw sprawdź tekst i potwierdź usunięcie danych identyfikujących.",unknownCvReview);
   const {data,error} = await client.from('candidate_documents').select('id').eq('company_id',companyId).eq('candidate_id',candidateId).eq('id',documentId).maybeSingle();
-  if(error && error.code !== '22P02') return {error:"Nie zatwierdzono dokumentu z powodu chwilowego błędu. Spróbuj ponownie."};
-  if(error || !data) return {error:"Nie znaleziono dokumentu."};
+  if(error && error.code !== '22P02') return state.unknown ? {error:unknownCvReview,unknown:true} : {error:"Nie zatwierdzono dokumentu z powodu chwilowego błędu. Spróbuj ponownie."};
+  if(error || !data) return afterUnknown(state,"Nie znaleziono dokumentu.",unknownCvReview);
   const result = await client.rpc('review_candidate_document',{document_id:documentId,expected_version:version});
-  if(result.error) return {error:failed};
-  if(!result.data) return {error:"Dokument zmienił się. Odśwież stronę i sprawdź najnowszą wersję przed zatwierdzeniem."};
+  if(result.error && refused(result.error)) return afterUnknown(state,state.unknown ? retryRefused : failed,unknownCvReview);
+  // Funkcja zwraca true albo false, więc pusta odpowiedź też nie mówi, co się stało.
+  if(result.error || result.data === null) return {error:unknownCvReview,unknown:true};
+  if(!result.data) return state.unknown ? {error:reviewConflict,unknown:true} : {error:"Dokument zmienił się. Odśwież stronę i sprawdź najnowszą wersję przed zatwierdzeniem."};
   revalidatePath(path(companyId,candidateId));
   return {saved:true};
 }
