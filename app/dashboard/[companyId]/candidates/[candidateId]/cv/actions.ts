@@ -3,8 +3,7 @@ import { revalidatePath } from "next/cache";
 import { accessForSave, accessReadFailed } from "../../../../../../lib/action-access";
 import { companyAccess } from "../../../../../../lib/company-access";
 import { readCvInput, suggestRedaction, validateCvText } from "../../../../../../lib/cv-text";
-import type { EditorState } from "../../../../../../lib/position-fields";
-import { afterUnknown, readOnly, retryRefused, writeRejected } from "../../../../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../../../../lib/write-result";
 
 const candidateReadFailed = "Nie zapisano CV z powodu chwilowego błędu. Spróbuj ponownie.";
 const path = (companyId: string, candidateId: string) => `/dashboard/${companyId}/candidates/${candidateId}/cv`;
