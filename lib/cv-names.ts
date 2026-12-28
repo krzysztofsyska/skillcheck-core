@@ -330,7 +330,8 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
       result.parts.push(...found);
     }
   }
-  if (first.length && last.length) result.own.push(person([...first, ...last])!);
+  // Separate fields already say which part is which: no guessing of the order ("Imię: Jean", "Nazwisko: Martin").
+  if (first.length && last.length) result.own.push({ first: first.map(titleCase).join(' '), last: last.map(titleCase).join(' ') });
   for (const match of Array.from(text.matchAll(INTRO))) {
     const value = nameValue(match[1]);
     if (WITHHELD.test(value)) continue;

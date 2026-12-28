@@ -25,6 +25,13 @@ const recognised = [
   ['Imię i nazwisko: xymena qwerty', 'Xymena', 'Qwerty'],
   ['Nazwisko i imię: Testowa Anna', 'Anna', 'Testowa'],
   ['Imię: Anna\nNazwisko: Testowa', 'Anna', 'Testowa'],
+  // Osobne pola decydują o kolejności, także gdy na liście imion jest tylko nazwisko (uwaga Codex w PR #1100).
+  ['Imię: Jean\nNazwisko: Martin', 'Jean', 'Martin'],
+  ['Imię: Martin\nNazwisko: Jean', 'Martin', 'Jean'],
+  ['Nazwisko: Martin\nImię: Jean', 'Jean', 'Martin'],
+  ['Imię: Jean Nazwisko: Martin', 'Jean', 'Martin'],
+  ['Jean Martin\nImię: Jean\nNazwisko: Martin', 'Jean', 'Martin'],
+  ['Imiona: Maria Anna\nNazwisko: Testowa', 'Maria Anna', 'Testowa'],
   ['Name: Anna Testowa', 'Anna', 'Testowa'],
   ['Dane osobowe: Jan Przykładowy, ur. 1990', 'Jan', 'Przykładowy'],
   ['Kandydat: Xymena Qwerty', 'Xymena', 'Qwerty'],
