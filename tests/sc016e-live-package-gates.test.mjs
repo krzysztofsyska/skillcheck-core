@@ -134,7 +134,7 @@ test('SC-016f: on production the Assessment Center screens follow the live flag;
   assert.match(sheets, /if \(!assessmentCenterPreviewEnabled\(\) \|\| definition\.kind !== 'assessment_center'\) return null;/);
   assert.ok(sheets.indexOf('if (!canEdit) return null;') < sheets.indexOf('resolvePaidPackageScreen('));
   const pair = src(R + 'paired-assessor-actions.ts');
-  assert.equal((pair.match(/if \(!assessmentCenterPreviewEnabled\(\)\) return \{ error: 'Arkusze są niedostępne\.' \};/g) ?? []).length, 2);
+  assert.equal((pair.match(/if \(!assessmentCenterPreviewEnabled\(\)\) return say\.bare\('Arkusze są niedostępne\.'\);/g) ?? []).length, 2);
   assert.equal((pair.match(/const refusal = await packageRefusal\(client, /g) ?? []).length, 2);
   assert.ok(pair.indexOf("'Brak dostępu do przypisania asesorów.'") < pair.indexOf('const refusal = await packageRefusal(client, company.id)'));
   assert.ok(pair.indexOf("'Brak dostępu do oceny.'") < pair.indexOf('const refusal = await packageRefusal(client, route.companyId)'));
