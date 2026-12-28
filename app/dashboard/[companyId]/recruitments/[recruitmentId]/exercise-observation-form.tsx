@@ -1,7 +1,10 @@
 'use client';
 import {useActionState,useState} from 'react';
+import {unstable_rethrow} from 'next/navigation';
 import {saveExerciseObservations} from './exercise-observation-actions';
 import {behaviorRatings} from '../../../../../lib/behavior-assessment';
+import {observationUnknown} from '../../../../../lib/exercise-observation';
+import type {EditorState} from '../../../../../lib/write-result';
 import type {BehaviorRoute} from '../../../../../lib/behavior-context';
 import type {ExerciseDefinitionEntry,ExerciseObservationEntry} from '../../../../../lib/supabase/database.types';
 export function ExerciseObservationForm({route,rubric,entry}:{route:BehaviorRoute;rubric:ExerciseDefinitionEntry;entry?:ExerciseObservationEntry}) {
@@ -9,8 +12,11 @@ export function ExerciseObservationForm({route,rubric,entry}:{route:BehaviorRout
   const [version,setVersion]=useState(entry?.version??0);
   const [sample,setSample]=useState(entry?.work_sample??'');
   const [rows,setRows]=useState(rubric.definition.criteria.map((_,index)=>({rating:entry?.observations[index]?.rating??'insufficient_data',evidence:entry?.observations[index]?.evidence??''})));
-  const [state,action,pending]=useActionState(async(previous:{error?:string;entryId?:string},form:FormData)=>{
-    const result=await saveExerciseObservations(opened.route,opened.definitionId,version,previous,form);
+  const [state,action,pending]=useActionState(async(previous:EditorState&{entryId?:string},form:FormData):Promise<EditorState&{entryId?:string}>=>{
+    let result;
+    try {result=await saveExerciseObservations(opened.route,opened.definitionId,version,previous,form);}
+    // Bez odpowiedzi serwera wynik też jest nieznany, a wyjątek zastąpiłby wypełniony formularz ekranem błędu.
+    catch(error){unstable_rethrow(error);return observationUnknown;}
     if(result.entryId)setVersion(v=>v+1);return result;
   },{});
   return <form action={action} onReset={event=>event.preventDefault()}>
