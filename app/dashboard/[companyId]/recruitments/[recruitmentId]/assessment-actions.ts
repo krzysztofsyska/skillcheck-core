@@ -16,16 +16,20 @@ const temporary = (error: { code?: string } | null) => !!error && error.code !==
 const rejected = (error: { code?: string }) => /^(22|23|42|55|P0)\w{3}$/.test(error.code ?? '') || error.code === '57014';
 const unknownProgress = 'Nie wiemy, czy status i notatka zostały zapisane. Skopiuj notatkę, odśwież stronę i sprawdź.';
 const unknownStage = 'Nie wiemy, czy etap został dodany. Odśwież stronę i sprawdź listę etapów, zanim spróbujesz ponownie.';
+// SC-015v (#967): po wyniku nieznanym błąd przed zapisem przy ponowieniu nie może mówić, że nic nie zapisano.
+const sessionExpiredUnknown = 'Sesja wygasła. Nie wiemy, czy wcześniejsza próba zapisała status i notatkę. Oba zostają w formularzu. '
+  + 'Zaloguj się w innej karcie przeglądarki, potem skopiuj notatkę, odśwież stronę i sprawdź.';
 // The new row version lets the open form keep saving without a page refresh.
 export type AssessmentProgressState = EditorState & { updatedAt?: string };
 
-export async function addAssessmentStage(companyId: string, recruitmentId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function addAssessmentStage(companyId: string, recruitmentId: string, state: EditorState, form: FormData): Promise<EditorState> {
+  const notSaved = (text: string) => ({ error: state.error === unknownStage ? unknownStage : text });
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  if (!access) return notSaved(accessReadFailed);
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   const recruitment = await client.from('recruitments').select('id').eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
-  if (temporary(recruitment.error)) return { error: 'Nie dodano etapu z powodu chwilowego błędu. Dane pozostały w formularzu. Spróbuj ponownie.' };
+  if (temporary(recruitment.error)) return notSaved('Nie dodano etapu z powodu chwilowego błędu. Dane pozostały w formularzu. Spróbuj ponownie.');
   if (recruitment.error || !recruitment.data) return { error: 'Nie znaleziono rekrutacji w tej firmie.' };
   let values;
   try { values = parseAssessmentStage(form); }
@@ -40,15 +44,17 @@ export async function addAssessmentStage(companyId: string, recruitmentId: strin
 }
 
 export async function saveAssessmentProgress(companyId: string, recruitmentId: string, applicationId: string, stageId: string,
-  _state: AssessmentProgressState, form: FormData): Promise<AssessmentProgressState> {
+  state: AssessmentProgressState, form: FormData): Promise<AssessmentProgressState> {
+  const unsure = state.error === unknownProgress || state.error === sessionExpiredUnknown;
+  const notSaved = (text: string) => ({ error: unsure ? unknownProgress : text });
   const expectedUpdatedAt = String(form.get('expectedUpdatedAt') ?? '') || null;
   // SC-015q (#899): bez sesji nie wolno przekierować, bo ekran logowania zastąpi wpisaną notatkę.
   const access = await accessForSave(companyAccess(companyId)).catch(error => {
     if (isLoginRedirect(error)) return 'login' as const;
     throw error;
   });
-  if (access === 'login') return { error: sessionExpired };
-  if (!access) return { error: accessReadFailed };
+  if (access === 'login') return { error: unsure ? sessionExpiredUnknown : sessionExpired };
+  if (!access) return notSaved(accessReadFailed);
   const { client, canEdit } = access;
   if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
   let values;
@@ -58,11 +64,11 @@ export async function saveAssessmentProgress(companyId: string, recruitmentId: s
     client.from('applications').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
     client.from('assessment_stages').select('id').eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).maybeSingle(),
   ]);
-  if (temporary(application.error) || temporary(stage.error)) return { error: 'Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (temporary(application.error) || temporary(stage.error)) return notSaved('Nie zapisano zmian z powodu chwilowego błędu. Spróbuj ponownie.');
   if (application.error || stage.error || !application.data || !stage.data) return { error: 'Nie znaleziono zgłoszenia lub etapu w tej rekrutacji.' };
   const existing = await client.from('candidate_assessments').select('id,updated_at,status,completed_at')
     .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId).eq('stage_id', stageId).maybeSingle();
-  if (existing.error) return { error: 'Nie udało się wczytać postępu etapu.' };
+  if (existing.error) return notSaved('Nie udało się wczytać postępu etapu.');
   if ((existing.data?.updated_at ?? null) !== expectedUpdatedAt) return { error: conflict };
   // Completion belongs to a human-entered stage record, never a hiring decision.
   const completed_at = values.status === 'completed' ? (existing.data?.completed_at ?? new Date().toISOString()) : null;
