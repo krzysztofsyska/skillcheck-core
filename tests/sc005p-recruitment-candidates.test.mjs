@@ -120,6 +120,7 @@ async function render({ role = 'owner', pairs = [], applications, candidates, ..
       withClosedNotice: async (_client, _company, _recruitment, rows) => rows,
     },
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
   }).default;
   const html = renderToStaticMarkup(await page({
