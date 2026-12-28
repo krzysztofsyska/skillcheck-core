@@ -84,6 +84,7 @@ async function submit(options, action) {
   const module = load('app/operator/billing/actions.ts', {
     'next/cache': { revalidatePath() {} }, [`${lib}supabase/server`]: server,
     [`${lib}sc19-operator`]: load('lib/sc19-operator.ts'), [`${lib}auth-read-error`]: load('lib/auth-read-error.ts'),
+    [`${lib}write-result`]: load('lib/write-result.ts'),
   });
   const form = new FormData();
   const { fields, keepsSearch } = actions[action];

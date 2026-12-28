@@ -25,7 +25,7 @@ export async function activateSc19Free(form: FormData) {
   const { status, decision } = await activateFreeWithWhitelist({ store: trialStore(client), companyId, nip });
   // Outcome only: never the NIP, the company name or the registry payload.
   if (decision) console.info('sc19_trial_auto', decision.outcome, decision.errorCode ?? '-');
-  if (status !== 'activated') redirect(`/dashboard/${companyId}/billing?status=${status}`);
-  revalidatePath(`/dashboard/${companyId}/billing`);
-  redirect(`/dashboard/${companyId}/billing?status=activated`);
+  // SC-019r (#1063): after an unknown result FREE may be active, so the page must show the current balance.
+  if (status === 'activated' || status === 'unknown') revalidatePath(`/dashboard/${companyId}/billing`);
+  redirect(`/dashboard/${companyId}/billing?status=${status}`);
 }

@@ -34,6 +34,18 @@ export const sc19OperatorNotices = {
 } as const;
 export type Sc19OperatorNotice = keyof typeof sc19OperatorNotices;
 
+/** SC-019q (#1061): the write was sent but its result is unknown, so the text says where this panel shows it.
+ * A grant has no list in the panel, but the database never grants twice for one company and settlement number. */
+export const sc19OperatorUnknown = {
+  policy: 'Nie wiemy, czy liczba analiz w pakiecie została zapisana. Odśwież stronę i sprawdź w sekcji „Liczba analiz w pakietach”, czy przy tym pakiecie jest nowa liczba. Jeśli jej nie ma, zapisz ją ponownie.',
+  trial: 'Nie wiemy, czy weryfikacja firmy została zapisana. Odśwież stronę i znajdź tę firmę na liście „Firmy”: po zapisie jest przy niej słowo „Zweryfikowana” i numer NIP. Jeśli ich nie ma, zatwierdź weryfikację ponownie.',
+  auto_free: 'Nie wiemy, czy ustawienie automatycznego FREE zostało zapisane. Odśwież stronę i sprawdź w sekcji „Automatyczne FREE z wykazu VAT”, czy automat jest włączony, czy wyłączony. Jeśli stan jest inny, niż chcesz, zapisz go ponownie.',
+  nip_release: 'Nie wiemy, czy NIP został zwolniony. Odśwież stronę i sprawdź listę „Zwolnione NIP-y”: po zapisie jest na niej ten NIP z podanym przez Ciebie powodem. Jeśli go nie ma, zwolnij NIP ponownie.',
+  offer: 'Nie wiemy, czy oferta została opublikowana. Odśwież stronę i sprawdź w sekcji „Oferta na stronie zakupu”, czy opublikowana oferta ma tę cenę, liczbę analiz i wersję regulaminu, które podaje zdanie „Publikacja wystawi”. Jeśli nie, opublikuj ją ponownie.',
+  grant: 'Nie wiemy, czy pakiet PRESELEKCJA został przydzielony. Odśwież stronę i porównaj liczbę analiz przy nazwie firmy z liczbą sprzed tej próby; listy przydziałów tu nie ma. Jeśli nie masz pewności, przydziel pakiet tej samej firmie jeszcze raz, ale tylko z TYM SAMYM numerem rozliczenia: wtedy pakiet nie zostanie dodany drugi raz. Inny numer może dodać drugi pakiet.',
+} as const;
+export type Sc19OperatorWrite = keyof typeof sc19OperatorUnknown;
+
 export function parsePolicyForm(form: FormData) {
   const plan = text(form, 'plan');
   const credits = Number(text(form, 'credits'));
