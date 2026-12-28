@@ -58,6 +58,7 @@ async function render({ role = 'owner', groups = { data: groupRows, error: null 
     positions: [{ id: ids.position, company_id: ids.company, status: 'active' }],
     applications: PEOPLE.map(p => ({ id: p.application, company_id: ids.company, recruitment_id: ids.recruitment, candidate_id: p.candidate, status: 'new' })),
     candidates: PEOPLE.map(p => ({ id: p.candidate, company_id: ids.company, first_name: p.first, last_name: p.last })),
+    recruitment_shortlist_entries: [],
     assessment_stages: [{ id: uuid('7', 1), company_id: ids.company, recruitment_id: ids.recruitment, sequence: 1, name: 'Rozmowa próbna', description: null }],
   };
   const rpcs = [];
@@ -68,6 +69,7 @@ async function render({ role = 'owner', groups = { data: groupRows, error: null 
       select: () => chain, order: () => chain,
       eq(column, value) { filters.push(row => row[column] === value); return chain; },
       gt(column, value) { filters.push(row => row[column] > value); return chain; },
+      is(column, value) { filters.push(row => (row[column] ?? null) === value); return chain; },
       in(column, values) { filters.push(row => values.includes(row[column])); return chain; },
       limit(n) { to = n - 1; return chain; },
       range(a, b) { from = a; to = b; return chain; },
