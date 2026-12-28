@@ -27,6 +27,11 @@ const field = (form: FormData, name: string) => { const value = form.get(name); 
 // nie może brzmieć jak odmowa. Kody PT4xx z funkcji ac_* to odmowy (transakcja wycofana), a writeRejected ich nie zna.
 const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
 const unknownResult = 'Nie wiemy, czy zapis się udał. Skopiuj tekst, jeśli jest w formularzu, odśwież stronę i sprawdź, co zostało zapisane, zanim spróbujesz ponownie.';
+const unknownStages = 'Utworzono sesję, ale nie wiemy, czy wszystkie etapy szablonu zostały dodane. Odśwież stronę i sprawdź, które etapy są w sesji, zanim dodasz brakujące ręcznie.';
+// SC-016ao (#972): po wyniku nieznanym chwilowy błąd przed zapisem przy ponowieniu nie może mówić „nie zapisano”,
+// bo pierwsza próba mogła się udać. Wtedy zostaje poprzedni tekst.
+const afterUnknown = (previous: AcSessionActionState, text: string) =>
+  previous.error === unknownResult || previous.error === unknownStages ? previous.error : text;
 
 function failure(error: { code?: string; message?: string }): AcSessionActionState {
   const message = error.message ?? '';
@@ -51,29 +56,33 @@ type Failure = { error: string };
 type Base = Awaited<ReturnType<typeof exerciseContext>>;
 const saveFailed = 'Nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.';
 /** SC-016al (#851): `readFailed` = zdanie przy chwilowym błędzie odczytu; formularze z polem tekstowym podają accessReadFailed. */
-async function context(route: AcSessionRoute, ownerOnly: boolean, readFailed = saveFailed): Promise<Failure | { base: Base }> {
+async function context(route: AcSessionRoute, ownerOnly: boolean, previous: AcSessionActionState, readFailed = saveFailed): Promise<Failure | { base: Base }> {
   if (!assessmentCenterPreviewEnabled()) return { error: 'Sesje Assessment Center są niedostępne.' };
   const base = await accessForSave(exerciseContext(route.companyId, route.recruitmentId));
-  if (!base) return { error: readFailed };
+  if (!base) return { error: afterUnknown(previous, readFailed) };
   if (!base.canEdit || (ownerOnly && base.company.owner_id !== base.user.id)) return { error: 'Brak dostępu do tej czynności.' };
   // SC-016f: production (live sales on) needs the paid package, checked after the access check.
   const screen = await resolvePaidPackageScreen(assessmentCenterScreensMode(), () => loadAcPackageState(base.client, route.companyId));
-  if (!screen.allowed) return { error: paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT) };
+  if (!screen.allowed) {
+    const text = paidPackageRefusal(screen.state, AC_PACKAGE_MISSING_TEXT);
+    // Nieudany odczyt pakietu jest chwilowy; brak pakietu to odmowa z własnym tekstem.
+    return { error: screen.state === 'unknown' ? afterUnknown(previous, text) : text };
+  }
   return { base };
 }
-async function sessionOf(route: AcSessionRoute, ownerOnly: boolean, readFailed = saveFailed): Promise<Failure | { base: Base; sessionId: string }> {
-  const loaded = await context(route, ownerOnly, readFailed);
+async function sessionOf(route: AcSessionRoute, ownerOnly: boolean, previous: AcSessionActionState, readFailed = saveFailed): Promise<Failure | { base: Base; sessionId: string }> {
+  const loaded = await context(route, ownerOnly, previous, readFailed);
   if ('error' in loaded) return loaded;
   const found = await loaded.base.client.rpc('ac_session_find', { recruitment: route.recruitmentId });
   // SC-016ak (#830): błąd odczytu to nie brak sesji.
-  if (found.error) return { error: saveFailed };
+  if (found.error) return { error: afterUnknown(previous, saveFailed) };
   if (!found.data) return { error: 'Nie znaleziono sesji tej rekrutacji. Odśwież stronę.' };
   return { base: loaded.base, sessionId: found.data };
 }
 function done(route: AcSessionRoute): AcSessionActionState { revalidatePath(path(route)); return { saved: true }; }
 
-export async function createAcSession(route: AcSessionRoute, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await context(route, true, accessReadFailed);
+export async function createAcSession(route: AcSessionRoute, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const loaded = await context(route, true, previous, accessReadFailed);
   if ('error' in loaded) return loaded;
   const competencies = field(form, 'competencies').split('\n').map(line => line.trim()).filter(Boolean);
   const result = await loaded.base.client.rpc('ac_session_create', { recruitment: route.recruitmentId, session_title: field(form, 'title'), competencies });
@@ -86,8 +95,8 @@ export async function createAcSession(route: AcSessionRoute, _previous: AcSessio
  * template stops part-way: the binding runs once, after the last saved definition, and never changes
  * the result shown to the recruiter.
  */
-export async function createAcSessionFromTemplate(route: AcSessionRoute, _previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
-  const loaded = await context(route, true);
+export async function createAcSessionFromTemplate(route: AcSessionRoute, previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
+  const loaded = await context(route, true, previous);
   if ('error' in loaded) return loaded;
   const { client, position } = loaded.base;
   const created = await client.rpc('ac_session_create', { recruitment: route.recruitmentId,
@@ -100,7 +109,7 @@ export async function createAcSessionFromTemplate(route: AcSessionRoute, _previo
     if (savedDefinitions > 0) await bindMethodToDefinitions(client, route.companyId, route.recruitmentId);
     revalidatePath(path(route));
     if (error && refusal(error)) return { error: 'Utworzono sesję, ale nie wszystkie etapy szablonu. Dodaj brakujące etapy ręcznie.' };
-    return { error: 'Utworzono sesję, ale nie wiemy, czy wszystkie etapy szablonu zostały dodane. Odśwież stronę i sprawdź, które etapy są w sesji, zanim dodasz brakujące ręcznie.' };
+    return { error: unknownStages };
   };
   for (const stage of hrbpCaseTemplate.stages) {
     const revision = await client.rpc('save_exercise_definition', { target_recruitment: route.recruitmentId, target_exercise: randomUUID(),
@@ -115,8 +124,8 @@ export async function createAcSessionFromTemplate(route: AcSessionRoute, _previo
   return done(route);
 }
 
-export async function addAcSessionStage(route: AcSessionRoute, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true, accessReadFailed);
+export async function addAcSessionStage(route: AcSessionRoute, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous, accessReadFailed);
   if ('error' in loaded) return loaded;
   const kind = field(form, 'kind'), revision = field(form, 'revision');
   if (!acStageTypes.some(([key]) => key === kind) || !uuid.test(revision)) return { error: 'Wybierz rodzaj etapu i ćwiczenie Assessment Center.' };
@@ -125,15 +134,15 @@ export async function addAcSessionStage(route: AcSessionRoute, _previous: AcSess
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function removeLastAcSessionStage(route: AcSessionRoute, _previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+export async function removeLastAcSessionStage(route: AcSessionRoute, previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous);
   if ('error' in loaded) return loaded;
   const result = await loaded.base.client.rpc('ac_session_remove_last_stage', { session: loaded.sessionId });
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function addAcSessionFinalist(route: AcSessionRoute, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+export async function addAcSessionFinalist(route: AcSessionRoute, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous);
   if ('error' in loaded) return loaded;
   const application = field(form, 'application');
   if (!uuid.test(application)) return { error: 'Wybierz osobę z shortlisty.' };
@@ -141,23 +150,23 @@ export async function addAcSessionFinalist(route: AcSessionRoute, _previous: AcS
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function removeAcSessionFinalist(route: AcSessionRoute, applicationId: string, _previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+export async function removeAcSessionFinalist(route: AcSessionRoute, applicationId: string, previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous);
   if ('error' in loaded) return loaded;
   if (!uuid.test(applicationId)) return { error: 'Nieprawidłowy finalista.' };
   const result = await loaded.base.client.rpc('ac_session_remove_finalist', { session: loaded.sessionId, application: applicationId });
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function setAcSessionStatus(route: AcSessionRoute, status: 'open' | 'closed', _previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+export async function setAcSessionStatus(route: AcSessionRoute, status: 'open' | 'closed', previous: AcSessionActionState, _form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous);
   if ('error' in loaded) return loaded;
   const result = await loaded.base.client.rpc('ac_session_set_status', { session: loaded.sessionId, next_status: status });
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function assignAcSessionPair(route: AcSessionRoute, stageId: string, applicationId: string, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, true);
+export async function assignAcSessionPair(route: AcSessionRoute, stageId: string, applicationId: string, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, true, previous);
   if ('error' in loaded) return loaded;
   const first = field(form, 'first'), second = field(form, 'second');
   if (![stageId, applicationId, first, second].every(id => uuid.test(id)) || first === second) return { error: 'Wybierz dwie różne osoby z zespołu.' };
@@ -166,8 +175,8 @@ export async function assignAcSessionPair(route: AcSessionRoute, stageId: string
 }
 
 export async function recordAcSessionEntry(route: AcSessionRoute, applicationId: string, stageId: string | null, kind: EntryKind,
-  _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const loaded = await sessionOf(route, false, accessReadFailed);
+  previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const loaded = await sessionOf(route, false, previous, accessReadFailed);
   if ('error' in loaded) return loaded;
   if (!uuid.test(applicationId) || (stageId !== null && !uuid.test(stageId))) return { error: 'Nieprawidłowy zapis.' };
   let entry: Record<string, string>;
@@ -185,14 +194,14 @@ export async function recordAcSessionEntry(route: AcSessionRoute, applicationId:
 }
 
 /** The pair must be a submitted pair of THIS session; the criteria count comes from the session, not the form. */
-async function readyPair(route: AcSessionRoute, pairId: string): Promise<Failure | { client: Base['client']; criteria: number }> {
-  const loaded = await sessionOf(route, false, accessReadFailed);
+async function readyPair(route: AcSessionRoute, pairId: string, previous: AcSessionActionState): Promise<Failure | { client: Base['client']; criteria: number }> {
+  const loaded = await sessionOf(route, false, previous, accessReadFailed);
   if ('error' in loaded) return loaded;
   if (!uuid.test(pairId)) return { error: 'Nieprawidłowy arkusz.' };
   const read = await loaded.base.client.rpc('ac_session_read', { session: loaded.sessionId });
-  if (read.error) return { error: 'Nie udało się wczytać sesji.' };
+  if (read.error) return { error: afterUnknown(previous, 'Nie udało się wczytać sesji.') };
   let session;
-  try { session = parseAssessmentCenterSession(read.data); } catch { return { error: 'Nie udało się zweryfikować danych sesji.' }; }
+  try { session = parseAssessmentCenterSession(read.data); } catch { return { error: afterUnknown(previous, 'Nie udało się zweryfikować danych sesji.') }; }
   for (const finalist of session.finalists) {
     const index = finalist.stages.findIndex(stage => stage.pair.state === 'ready' && stage.pair.pairId === pairId);
     if (index >= 0) return { client: loaded.base.client, criteria: session.stages[index].definition.criteria.length };
@@ -200,8 +209,8 @@ async function readyPair(route: AcSessionRoute, pairId: string): Promise<Failure
   return { error: 'Uzgodnienie jest możliwe dopiero po oddaniu obu arkuszy przez asesorów tego etapu.' };
 }
 
-export async function recordAcReconciliation(route: AcSessionRoute, pairId: string, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const found = await readyPair(route, pairId);
+export async function recordAcReconciliation(route: AcSessionRoute, pairId: string, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const found = await readyPair(route, pairId, previous);
   if ('error' in found) return found;
   let decisions;
   try { decisions = parseReconciliationForm(found.criteria, form); }
@@ -211,8 +220,8 @@ export async function recordAcReconciliation(route: AcSessionRoute, pairId: stri
   return result.error ? failure(result.error) : done(route);
 }
 
-export async function confirmAcReconciliation(route: AcSessionRoute, pairId: string, _previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
-  const found = await readyPair(route, pairId);
+export async function confirmAcReconciliation(route: AcSessionRoute, pairId: string, previous: AcSessionActionState, form: FormData): Promise<AcSessionActionState> {
+  const found = await readyPair(route, pairId, previous);
   if ('error' in found) return found;
   const verdict = field(form, 'verdict');
   if (verdict !== 'confirmed' && verdict !== 'disputed') return { error: 'Wybierz: potwierdzam albo nie zgadzam się.' };
