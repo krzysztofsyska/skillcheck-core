@@ -1,7 +1,8 @@
 // ROADMAP R2 SC-015w (issue #976): po zerwanym połączeniu, odpowiedzi 5xx albo błędzie bez kodu zmiana etapu, przesunięcie
 // kandydata i decyzja człowieka mogły przejść w bazie, więc nie wolno pisać, że się nie udały. Odmowy (writeRejected i PT4xx
 // ze strażników bazy) zachowują dotychczasowe teksty, a ponowienie po wyniku nieznanym, przerwane chwilowym błędem odczytu,
-// nadal mówi, że wyniku nie znamy. Akcje wykonywane naprawdę; prawdziwy klient Supabase z atrapą fetch. Dane syntetyczne.
+// nadal mówi, że wyniku nie znamy. SC-015y (issue #995): stan niesie `unknown` przez każdy nieudany wynik aż do udanego
+// zapisu, a odmowy i walidacja mówią wtedy też, że wcześniejsza próba mogła się udać i gdzie to sprawdzić. Akcje wykonywane naprawdę; prawdziwy klient Supabase z atrapą fetch. Dane syntetyczne.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,6 +21,8 @@ const USAGE = 'Nie udało się sprawdzić historii etapu.';
 const LIST = `/dashboard/${company}/recruitments/${recruitment}`;
 const CANDIDATE = `${LIST}/applications/${application}/assessments`;
 const FILE = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/interview-actions.ts', lib = '../../../../../lib/';
+const EARLIER = 'Wcześniejsza próba mogła się jednak udać.';
+const RETRY_REFUSED = 'Ta ponowna próba została odrzucona i nic nie zapisała.';
 const navigation = createRequire(import.meta.url)('next/navigation');
 
 const json = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -48,27 +51,33 @@ const form = (values = {}) => {
 const reorder = direction => (a, state) => a.reorderRecruitmentStage(company, recruitment, stage, direction, state, form());
 const REORDER = {
   write: 'POST rpc/move_assessment_stage', path: LIST, refusal: 'Nie udało się zmienić kolejności etapu.',
+  check: 'Odśwież stronę i sprawdź kolejność na liście „Plan etapów oceny”, zanim spróbujesz ponownie. Ponowne kliknięcie może przesunąć etap o dwie pozycje.',
   unknown: 'Nie wiemy, czy kolejność etapu została zmieniona. Odśwież stronę i sprawdź kolejność na liście „Plan etapów oceny”, zanim spróbujesz ponownie. Ponowne kliknięcie może przesunąć etap o dwie pozycje.',
 };
 const actions = [
   { name: 'zmiana nazwy etapu', write: 'PATCH assessment_stages', path: LIST, rows: true,
     call: (a, state) => a.renameRecruitmentStage(company, recruitment, stage, state, form({ name: 'Rozmowa' })),
     refusal: 'Nie udało się zmienić nazwy etapu.',
+    check: 'Odśwież stronę i sprawdź nazwę na liście „Plan etapów oceny”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy nazwa etapu została zmieniona. Odśwież stronę i sprawdź nazwę na liście „Plan etapów oceny”, zanim spróbujesz ponownie.' },
   { name: 'przesunięcie etapu wyżej', call: reorder(-1), ...REORDER },
   { name: 'przesunięcie etapu niżej', call: reorder(1), ...REORDER },
   { name: 'usunięcie etapu', write: 'DELETE assessment_stages', path: LIST, rows: true, usage: true,
     call: (a, state) => a.removeUnusedRecruitmentStage(company, recruitment, stage, state, form()),
     refusal: 'Etap jest używany lub nie istnieje. Nie został usunięty.',
+    retry: 'Ta ponowna próba nie usunęła etapu.',
+    check: 'Odśwież stronę i sprawdź, czy etap jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy etap został usunięty. Odśwież stronę i sprawdź, czy jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.' },
   { name: 'przesunięcie kandydata', write: 'POST rpc/move_application_stage', path: CANDIDATE,
     call: (a, state) => a.moveCandidateStage(company, recruitment, application, state, form({ stageId: stage })),
     refusal: 'Przesunięcie kandydata nie powiodło się.',
+    check: 'Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy kandydat został przesunięty. Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.' },
   { name: 'decyzja człowieka', write: 'POST rpc/set_application_human_decision', path: CANDIDATE,
     call: (a, state) => a.saveHumanDecision(company, recruitment, application, state,
       form({ decision: 'on_hold', reason: 'Syntetyczne uzasadnienie.' })),
     refusal: 'Nie zapisano decyzji. Sprawdź dane i uprawnienia.',
+    check: 'Skopiuj uzasadnienie, bo odświeżenie strony je usunie. Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy decyzja została zapisana. Skopiuj uzasadnienie, bo odświeżenie strony je usunie. Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.' },
 ];
 
@@ -112,8 +121,8 @@ async function run(call, { state = {}, write, recruitments, usage, access, canEd
   return { result: await call(loaded, state), writes, revalidated };
 }
 
-function expectError({ result, writes, revalidated }, error, sent) {
-  assert.deepEqual(result, { error }); // dokładny tekst, więc bez surowego komunikatu bazy
+function expectError({ result, writes, revalidated }, error, sent, unknown = false) {
+  assert.deepEqual(result, unknown ? { error, unknown: true } : { error }); // dokładny tekst, więc bez surowego komunikatu bazy
   assert.deepEqual(writes, sent);
   assert.deepEqual(revalidated, []);
 }
@@ -122,24 +131,26 @@ const accessFails = async () => { throw new Error(RAW); };
 const readFailure = rejected('57014', 500);
 const usageFailure = async () => new Response(null, { status: 500 });
 
-for (const { name, call, write, path, rows, usage, refusal, unknown } of actions) {
+for (const { name, call, write, path, rows, usage, refusal, unknown, check, retry = RETRY_REFUSED } of actions) {
+  const state = { error: unknown, unknown: true }, later = text => `${text} ${EARLIER} ${check}`;
   for (const [reply, response] of Object.entries(unknownReplies)) {
     test(`${name}: ${reply} to wynik nieznany, zapis wysłany raz`, async () => {
-      expectError(await run(call, { write: response }), unknown, [write]);
+      for (const before of [{}, state]) expectError(await run(call, { write: response, state: before }), unknown, [write], true);
     });
   }
   for (const [code, status] of Object.entries(refusals)) {
-    test(`${name}: odmowa ${code} zachowuje dotychczasowy tekst, także po wyniku nieznanym`, async () => {
+    test(`${name}: odmowa ${code} zachowuje dotychczasowy tekst, a po wyniku nieznanym mówi o wcześniejszej próbie`, async () => {
       expectError(await run(call, { write: rejected(code, status) }), refusal, [write]);
-      expectError(await run(call, { write: rejected(code, status), state: { error: unknown } }), refusal, [write]);
+      expectError(await run(call, { write: rejected(code, status), state }), later(retry), [write], true);
     });
   }
   if (rows) test(`${name}: zero wierszy bez błędu to nie wynik nieznany`, async () => {
     expectError(await run(call, { write: json(200, []) }), refusal, [write]);
+    expectError(await run(call, { write: json(200, []), state }), later(retry), [write], true);
   });
   test(`${name}: sukces, także po wyniku nieznanym, zapisuje raz`, async () => {
-    for (const state of [{}, { error: unknown }]) {
-      assert.deepEqual(await run(call, { state }), { result: { saved: true }, writes: [write], revalidated: [path] });
+    for (const before of [{}, state]) {
+      assert.deepEqual(await run(call, { state: before }), { result: { saved: true }, writes: [write], revalidated: [path] });
     }
   });
 
@@ -150,35 +161,49 @@ for (const { name, call, write, path, rows, usage, refusal, unknown } of actions
   ];
   for (const [cause, options, today] of interrupted) {
     test(`${name}: ${cause} po wyniku nieznanym nadal mówi, że wyniku nie znamy, bez zapisu`, async () => {
-      expectError(await run(call, { ...options, state: { error: unknown } }), unknown, []);
+      expectError(await run(call, { ...options, state }), unknown, [], true);
     });
     test(`${name}: ${cause} bez wcześniejszego wyniku nieznanego zachowuje dotychczasowy tekst`, async () => {
-      const other = actions.find(action => action.unknown !== unknown).unknown;
-      for (const state of [{}, { error: refusal }, { error: other }, { saved: true }])
-        expectError(await run(call, { ...options, state }), today, []);
+      for (const before of [{}, { error: refusal }, { saved: true }])
+        expectError(await run(call, { ...options, state: before }), today, []);
     });
   }
-  test(`${name}: brak uprawnień i brak rekrutacji po wyniku nieznanym bez zmian`, async () => {
-    const state = { error: unknown };
-    expectError(await run(call, { state, canEdit: false }), 'Masz dostęp tylko do odczytu.', []);
-    expectError(await run(call, { state, recruitments: json(200, []) }), 'Nie znaleziono rekrutacji w tej firmie.', []);
+  test(`${name}: brak uprawnień i brak rekrutacji nie kasują pamięci o wyniku nieznanym`, async () => {
+    const missing = 'Nie znaleziono rekrutacji w tej firmie.';
+    expectError(await run(call, { canEdit: false }), 'Masz dostęp tylko do odczytu.', []);
+    expectError(await run(call, { state, canEdit: false }), 'Masz dostęp tylko do odczytu.', [], true);
+    expectError(await run(call, { recruitments: json(200, []) }), missing, []);
+    expectError(await run(call, { state, recruitments: json(200, []) }), later(missing), [], true);
+  });
+  test(`${name}: pamięć o wyniku nieznanym trwa przez kolejne próby aż do udanego zapisu`, async () => {
+    const refuse = { write: rejected('42501', 403) };
+    let current = {};
+    for (const [options, text] of [[{ write: throws }, unknown], [{ canEdit: false }, 'Masz dostęp tylko do odczytu.'],
+      [{ recruitments: readFailure }, unknown], [refuse, later(retry)], [refuse, later(retry)]]) {
+      current = (await run(call, { ...options, state: current })).result;
+      assert.deepEqual(current, { error: text, unknown: true });
+    }
+    current = (await run(call, { state: current })).result;
+    assert.deepEqual(current, { saved: true });
+    expectError(await run(call, { ...refuse, state: current }), refusal, [write]);
   });
   test(`${name}: logowanie i „nie znaleziono” po wyniku nieznanym idą dalej`, async () => {
     for (const [go, digest] of [[() => navigation.redirect('/login'), /^NEXT_REDIRECT/], [() => navigation.notFound(), /;404$/]])
-      await assert.rejects(run(call, { state: { error: unknown }, access: async () => go() }), error => digest.test(error.digest));
+      await assert.rejects(run(call, { state, access: async () => go() }), error => digest.test(error.digest));
   });
 }
 
-test('walidacja po wyniku nieznanym bez zmian, bez zapisu', async () => {
+test('walidacja: pierwsza próba bez zmian, po wyniku nieznanym mówi też o wcześniejszej próbie, bez zapisu', async () => {
   const [rename, , , remove, move, decision] = actions;
-  const state = { error: rename.unknown };
-  expectError(await run((a, s) => a.renameRecruitmentStage(company, recruitment, stage, s, form({ name: ' ' })), { state }),
-    'Podaj nazwę etapu do 200 znaków.', []);
-  expectError(await run((a, s) => a.moveCandidateStage(company, recruitment, application, s, form()), { state: { error: move.unknown } }),
-    'Wybierz etap.', []);
-  expectError(await run((a, s) => a.saveHumanDecision(company, recruitment, application, s, form({ decision: 'on_hold', reason: 'krótko' })),
-    { state: { error: decision.unknown } }), 'Uzasadnienie musi mieć od 10 do 5000 znaków.', []);
-  expectError(await run(remove.call, { state: { error: remove.unknown },
-    usage: async () => new Response(null, { status: 200, headers: { 'content-range': '*/2' } }) }),
-    'Nie można usunąć etapu używanego w ocenach.', []);
+  const used = async () => new Response(null, { status: 200, headers: { 'content-range': '*/2' } });
+  for (const [action, call, text, options] of [
+    [rename, (a, s) => a.renameRecruitmentStage(company, recruitment, stage, s, form({ name: ' ' })), 'Podaj nazwę etapu do 200 znaków.'],
+    [move, (a, s) => a.moveCandidateStage(company, recruitment, application, s, form()), 'Wybierz etap.'],
+    [decision, (a, s) => a.saveHumanDecision(company, recruitment, application, s, form({ decision: 'on_hold', reason: 'krótko' })),
+      'Uzasadnienie musi mieć od 10 do 5000 znaków.'],
+    [remove, remove.call, 'Nie można usunąć etapu używanego w ocenach.', { usage: used }],
+  ]) {
+    expectError(await run(call, options), text, []);
+    expectError(await run(call, { ...options, state: { error: action.unknown, unknown: true } }), `${text} ${EARLIER} ${action.check}`, [], true);
+  }
 });

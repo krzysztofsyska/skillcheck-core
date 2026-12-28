@@ -6,8 +6,7 @@ import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access
 import { companyAccess } from '../../../../../lib/company-access';
 import { noteUnknownResult, parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
 import { step4Client } from '../../../../../lib/step4-database';
-import { writeRejected } from '../../../../../lib/write-result';
-import type { EditorState } from '../../../../../lib/position-fields';
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from '../../../../../lib/write-result';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
 // SC-015p (#881): przekierowanie do logowania i notFound() to wyjątki Next.js, więc idą dalej zamiast na formularz.
@@ -22,18 +21,28 @@ const usageFailed = 'Nie udało się sprawdzić historii etapu.';
 // SC-015w (#976): po zerwanym połączeniu, odpowiedzi 5xx albo błędzie bez kodu zapis mógł przejść. Odmowa to kod
 // z writeRejected albo PT4xx (PT409 ze strażników usuwania danych na etapach i zgłoszeniach): transakcja wycofana.
 const refused = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
-const unknownRename = 'Nie wiemy, czy nazwa etapu została zmieniona. Odśwież stronę i sprawdź nazwę na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
+// SC-015y (#995): `check` mówi, gdzie sprawdzić wynik. Kończy komunikat o nieznanym wyniku i każdy późniejszy nieudany wynik.
+const checkRename = 'Odśwież stronę i sprawdź nazwę na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
+const unknownRename = `Nie wiemy, czy nazwa etapu została zmieniona. ${checkRename}`;
 // Ponowienie przesuwa etap drugi raz, jeśli pierwsza próba przeszła.
-const unknownReorder = 'Nie wiemy, czy kolejność etapu została zmieniona. Odśwież stronę i sprawdź kolejność na liście „Plan etapów oceny”, zanim spróbujesz ponownie. Ponowne kliknięcie może przesunąć etap o dwie pozycje.';
+const checkReorder = 'Odśwież stronę i sprawdź kolejność na liście „Plan etapów oceny”, zanim spróbujesz ponownie. Ponowne kliknięcie może przesunąć etap o dwie pozycje.';
+const unknownReorder = `Nie wiemy, czy kolejność etapu została zmieniona. ${checkReorder}`;
+const checkRemove = 'Odśwież stronę i sprawdź, czy etap jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
 const unknownRemove = 'Nie wiemy, czy etap został usunięty. Odśwież stronę i sprawdź, czy jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
-const unknownMove = 'Nie wiemy, czy kandydat został przesunięty. Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.';
+// Brak wiersza przy ponowieniu może znaczyć, że etap usunęła pierwsza próba.
+const retryNotRemoved = 'Ta ponowna próba nie usunęła etapu.';
+const checkMove = 'Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.';
+const unknownMove = `Nie wiemy, czy kandydat został przesunięty. ${checkMove}`;
 // Baza dopisuje każdą decyzję do historii, także taką samą, więc ponowienie dałoby drugi wpis.
-const unknownDecision = 'Nie wiemy, czy decyzja została zapisana. Skopiuj uzasadnienie, bo odświeżenie strony je usunie. '
+const checkDecision = 'Skopiuj uzasadnienie, bo odświeżenie strony je usunie. '
   + 'Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.';
-// Ponowienie po wyniku nieznanym, przerwane przed zapisem chwilowym błędem odczytu, nie może mówić, że nic nie zapisano.
-const failure = (error: unknown, state: EditorState, unknown: string) => {
+const unknownDecision = `Nie wiemy, czy decyzja została zapisana. ${checkDecision}`;
+const viewerOnly = 'Masz dostęp tylko do odczytu.';
+// Po wyniku nieznanym stan niesie `unknown` aż do udanego zapisu, a błąd odczytu przed zapisem nie może mówić, że nic nie zapisano.
+const failure = (error: unknown, state: EditorState, unknown: string, check: string): EditorState => {
   const text = errorMessage(error);
-  return { error: state.error === unknown && (text === readFailed || text === usageFailed) ? unknown : text };
+  if (state.unknown && (text === readFailed || text === usageFailed)) return { error: unknown, unknown: true };
+  return text === viewerOnly ? readOnly(state) : afterUnknown(state, text, check);
 };
 const noteSessionExpired = 'Sesja wygasła. Notatka nie jest zapisana, ale zostaje w formularzu. '
   + 'Zaloguj się w innej karcie przeglądarki, wróć tutaj i kliknij „Zapisz status etapu”.';
@@ -44,7 +53,7 @@ const digest = (error: unknown) => String((error as { digest?: unknown } | null)
 async function editor(companyId: string, recruitmentId: string) {
   const access = await accessForSave(companyAccess(companyId));
   if (!access) throw new Error(readFailed);
-  if (!access.canEdit) throw new Error('Masz dostęp tylko do odczytu.');
+  if (!access.canEdit) throw new Error(viewerOnly);
   const { data, error } = await access.client.from('recruitments').select('id')
     .eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
   if (temporary(error)) throw new Error(readFailed);
@@ -60,11 +69,11 @@ export async function renameRecruitmentStage(companyId: string, recruitmentId: s
     const client = step4Client(await editor(companyId, recruitmentId));
     const { data, error } = await client.from('assessment_stages').update({ name: name.trim() })
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).select('id').maybeSingle();
-    if (error && !refused(error)) throw new Error(unknownRename);
-    if (error || !data) throw new Error('Nie udało się zmienić nazwy etapu.');
+    if (error && !refused(error)) return { error: unknownRename, unknown: true };
+    if (error || !data) throw new Error(state.unknown ? retryRefused : 'Nie udało się zmienić nazwy etapu.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return failure(error, state, unknownRename); }
+  } catch (error) { return failure(error, state, unknownRename, checkRename); }
 }
 
 export async function reorderRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
@@ -75,11 +84,11 @@ export async function reorderRecruitmentStage(companyId: string, recruitmentId: 
       target_company: companyId, target_recruitment: recruitmentId, target_stage: stageId,
       move_direction: parseStageDirection(direction),
     });
-    if (error && !refused(error)) throw new Error(unknownReorder);
-    if (error) throw new Error('Nie udało się zmienić kolejności etapu.');
+    if (error && !refused(error)) return { error: unknownReorder, unknown: true };
+    if (error) throw new Error(state.unknown ? retryRefused : 'Nie udało się zmienić kolejności etapu.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return failure(error, state, unknownReorder); }
+  } catch (error) { return failure(error, state, unknownReorder, checkReorder); }
 }
 
 export async function removeUnusedRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
@@ -94,11 +103,11 @@ export async function removeUnusedRecruitmentStage(companyId: string, recruitmen
     // DB FKs also protect past stage events and current application-stage assignments.
     const { data, error } = await client.from('assessment_stages').delete()
       .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', stageId).select('id').maybeSingle();
-    if (error && !refused(error)) throw new Error(unknownRemove);
-    if (error || !data) throw new Error('Etap jest używany lub nie istnieje. Nie został usunięty.');
+    if (error && !refused(error)) return { error: unknownRemove, unknown: true };
+    if (error || !data) throw new Error(state.unknown ? retryNotRemoved : 'Etap jest używany lub nie istnieje. Nie został usunięty.');
     revalidatePath(route(companyId, recruitmentId));
     return { saved: true };
-  } catch (error) { return failure(error, state, unknownRemove); }
+  } catch (error) { return failure(error, state, unknownRemove, checkRemove); }
 }
 
 export async function moveCandidateStage(companyId: string, recruitmentId: string, applicationId: string,
@@ -111,11 +120,11 @@ export async function moveCandidateStage(companyId: string, recruitmentId: strin
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, target_stage: stage || null,
     });
-    if (error && !refused(error)) throw new Error(unknownMove);
-    if (error) throw new Error('Przesunięcie kandydata nie powiodło się.');
+    if (error && !refused(error)) return { error: unknownMove, unknown: true };
+    if (error) throw new Error(state.unknown ? retryRefused : 'Przesunięcie kandydata nie powiodło się.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true };
-  } catch (error) { return failure(error, state, unknownMove); }
+  } catch (error) { return failure(error, state, unknownMove, checkMove); }
 }
 
 export async function saveHumanDecision(companyId: string, recruitmentId: string, applicationId: string,
@@ -129,11 +138,11 @@ export async function saveHumanDecision(companyId: string, recruitmentId: string
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, requested_decision: decision, justification: reason,
     });
-    if (error && !refused(error)) throw new Error(unknownDecision);
-    if (error) throw new Error('Nie zapisano decyzji. Sprawdź dane i uprawnienia.');
+    if (error && !refused(error)) return { error: unknownDecision, unknown: true };
+    if (error) throw new Error(state.unknown ? retryRefused : 'Nie zapisano decyzji. Sprawdź dane i uprawnienia.');
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
     return { saved: true };
-  } catch (error) { return failure(error, state, unknownDecision); }
+  } catch (error) { return failure(error, state, unknownDecision, checkDecision); }
 }
 
 export type NoteSaveResult = { saved?: boolean; updatedAt?: string; error?: string };

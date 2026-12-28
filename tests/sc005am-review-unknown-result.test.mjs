@@ -1,5 +1,6 @@
 // ROADMAP R0 SC-005am (issue #977): po zerwanym połączeniu albo odpowiedzi 5xx przegląd analizy i zmiana wiersza macierzy
 // mogą już być w bazie, więc bez kodu odmowy nie wolno pisać „nie zapisano”, także gdy ponowienie nie dojdzie do zapisu.
+// SC-005ao (issue #996): stan formularza niesie `unknown` przez każdy kolejny nieudany wynik, aż do udanego zapisu.
 // Akcje (screening/actions.ts), lib/company-access.ts, lib/action-access.ts i lib/screening-flow.ts wykonywane naprawdę;
 // prawdziwy klient Supabase z atrapą fetch. Atrapy: sesja, next/cache i dispatch. Dane syntetyczne.
 import test from 'node:test';
@@ -73,6 +74,7 @@ const commands = {
   reviewAnalysis: {
     rpc: 'review_screening_result',
     unknown: 'Nie wiemy, czy przegląd został zapisany. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.',
+    check: 'Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.',
     refused: 'Nie zapisano przeglądu. Wynik, dane lub przegląd mogły się zmienić. Odśwież stronę i porównaj wersje.',
     message: 'Zapisano przegląd. Oryginalny wynik AI pozostał bez zmian.',
     act: (actions, previous, form = {}) => actions.reviewAnalysis(route, ids.analysis, previous, formOf({ ...reviewForm, ...form })),
@@ -80,13 +82,15 @@ const commands = {
     reads: [['companies', ACCESS_TEMPORARY], ['company_members', ACCESS_TEMPORARY],
       ['applications', REVIEW_TEMPORARY], ['recruitments', REVIEW_TEMPORARY],
       ['analysis', REVIEW_TEMPORARY], ['latest', REVIEW_TEMPORARY], ['criteria', 'Nie udało się wczytać kryteriów.']],
-    // Prawdziwe odpowiedzi przed zapisem: [nazwa, odczyty, formularz, tekst]
+    // Prawdziwe odpowiedzi przed zapisem: [nazwa, odczyty, formularz, tekst, cały tekst po wyniku nieznanym, jeśli inny niż tekst + przypomnienie]
     answers: [
       ['tylko odczyt', { company_members: { role: 'viewer' } }, {}, 'Masz dostęp tylko do odczytu.'],
       ['brak zgłoszenia', { applications: null }, {}, 'Nie znaleziono zgłoszenia.'],
       ['analiza nieukończona', { analysis: { ...analysisRow, execution_status: 'processing' } }, {}, 'Przegląd jest dostępny tylko dla ukończonej analizy.'],
-      ['analiza zastąpiona', { latest: { id: ids.other } }, {}, 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.'],
-      ['zła wersja', {}, { reviewVersion: 'x' }, 'Odśwież formularz przeglądu.'],
+      ['analiza zastąpiona', { latest: { id: ids.other } }, {}, 'Analiza została zastąpiona. Otwórz najnowszy wynik i ponów przegląd.',
+        'Analiza została zastąpiona nowszą. Wcześniejsza próba mogła się jednak udać. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę, otwórz tę analizę z listy „Historia analiz” i sprawdź „Ostatni przegląd”.'],
+      ['zła wersja', {}, { reviewVersion: 'x' }, 'Odśwież formularz przeglądu.',
+        'Formularz przeglądu jest nieaktualny. Wcześniejsza próba mogła się jednak udać. Skopiuj notatkę i korekty, jeśli są w formularzu, odśwież stronę i sprawdź „Ostatni przegląd”, zanim spróbujesz ponownie.'],
       ['brak potwierdzenia', {}, { confirmed: '' }, 'Potwierdź sprawdzenie wyników i cytatów.'],
       ['wiersz niesprawdzony', { criteria: [{ ...criterionRow, human_status: 'unreviewed' }] }, {}, 'Przed zatwierdzeniem sprawdź każdy wiersz macierzy: zaakceptuj, odrzuć albo skoryguj.'],
       ['wynik nieaktualny', { analysis: { ...analysisRow, stale_at: STAMP } }, {}, 'Nieaktualny wynik wymaga ponownej analizy.'],
@@ -95,6 +99,7 @@ const commands = {
   reviewEvidenceRow: {
     rpc: 'review_screening_evidence_row',
     unknown: 'Nie wiemy, czy zmiana w wierszu została zapisana. Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.',
+    check: 'Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.',
     refused: 'Nie zapisano zmiany. Wynik może być nieaktualny; odśwież stronę.',
     message: 'Zapisano decyzję człowieka.',
     act: (actions, previous, form = {}) => actions.reviewEvidenceRow(route, ids.analysis, ids.criterion, previous, formOf({ ...rowForm, ...form })),
@@ -107,9 +112,14 @@ const commands = {
       ['analiza nieukończona', { analysis: { ...analysisRow, execution_status: 'processing' } }, {}, 'Wynik nie jest gotowy.'],
       ['brak wiersza', { row: null }, {}, 'Nie znaleziono wiersza macierzy.'],
       // Pierwsza próba jednak przeszła: wiersz ma nowszą godzinę niż formularz.
-      ['wiersz już zmieniony', { row: { ...criterionRow, updated_at: '2026-10-01T10:05:00Z' } }, {}, 'Wiersz zmieniono. Odśwież stronę.'],
+      ['wiersz już zmieniony', { row: { ...criterionRow, updated_at: '2026-10-01T10:05:00Z' } }, {}, 'Wiersz zmieniono. Odśwież stronę.',
+        'Wiersz zmieniono, być może Twoją wcześniejszą próbą zapisu. Skopiuj notatkę i poprawki, jeśli są w formularzu, odśwież stronę i sprawdź w tym wierszu kolumnę „Status człowieka”, zanim spróbujesz ponownie.'],
       ['nieznana operacja', {}, { intent: 'x' }, 'Nieznana operacja.'],
       ['zły werdykt', {}, { intent: 'edited', verdict: 'x' }, 'Nieprawidłowy werdykt.'],
+      ['za długa notatka', {}, { note: 'x'.repeat(10001) }, 'Notatka jest zbyt długa.'],
+      ['za długie pole', {}, { intent: 'edited', verdict: 'supported', question: 'x'.repeat(4001) }, 'Przekroczono limit pól wiersza.'],
+      ['cytat spoza CV', {}, { intent: 'edited', verdict: 'supported', quote: 'Nie ma tego w CV.' }, 'Każdy cytat musi być sprawdzalny w zatwierdzonym CV.'],
+      ['werdykt bez cytatu', {}, { intent: 'edited', verdict: 'supported' }, 'Brak cytatów wymaga werdyktu „Brak informacji”.'],
     ],
   },
 };
@@ -162,24 +172,37 @@ async function run(command, { previous = {}, reads = {}, reply = json(200, ids.c
   return { result, writes, revalidated };
 }
 
-for (const [name, command] of Object.entries(commands)) {
-  for (const [replyName, reply] of Object.entries(unknownReplies)) {
-    test(`${name}: ${replyName} to wynik nieznany, zapis wysłany raz`, async () => {
-      assert.deepEqual(await run(command, { reply }), { result: { error: command.unknown }, writes: [command.rpc], revalidated: [] });
-    });
-  }
+const later = 'Wcześniejsza próba mogła się jednak udać.';
+const retryRefused = 'Ta ponowna próba została odrzucona i nic nie zapisała.';
 
-  for (const [code, status] of Object.entries(refusals)) {
-    for (const [label, previous] of [['pierwsza próba', {}], ['po wyniku nieznanym', { error: command.unknown }]]) {
-      test(`${name}: odmowa ${code}, ${label} — dotychczasowy tekst, zapis wysłany raz`, async () => {
-        assert.deepEqual(await run(command, { previous, reply: coded(status, code) }),
-          { result: { error: command.refused }, writes: [command.rpc], revalidated: [] });
+for (const [name, command] of Object.entries(commands)) {
+  const unknownState = { error: command.unknown, unknown: true };
+  // Stan po wyniku nieznanym i po kolejnym nieudanym wyniku: liczy się pole `unknown`, nie treść komunikatu.
+  const afterUnknown = [['po wyniku nieznanym', unknownState], ['po kolejnej nieudanej próbie', { error: 'inny komunikat', unknown: true }]];
+
+  for (const [replyName, reply] of Object.entries(unknownReplies)) {
+    for (const [label, previous] of [['pierwsza próba', {}], ...afterUnknown]) {
+      test(`${name}: ${replyName}, ${label}, to wynik nieznany, zapis wysłany raz`, async () => {
+        assert.deepEqual(await run(command, { previous, reply }), { result: unknownState, writes: [command.rpc], revalidated: [] });
       });
     }
   }
 
-  for (const [label, previous] of [['pierwsza próba', {}], ['po wyniku nieznanym', { error: command.unknown }]]) {
-    test(`${name}: sukces, ${label} — dotychczasowy komunikat, zapis wysłany raz`, async () => {
+  for (const [code, status] of Object.entries(refusals)) {
+    test(`${name}: odmowa ${code}, pierwsza próba — dotychczasowy tekst, zapis wysłany raz`, async () => {
+      assert.deepEqual(await run(command, { reply: coded(status, code) }),
+        { result: { error: command.refused }, writes: [command.rpc], revalidated: [] });
+    });
+    for (const [label, previous] of afterUnknown) {
+      test(`${name}: odmowa ${code}, ${label} — wcześniejsza próba mogła się udać, zapis wysłany raz`, async () => {
+        assert.deepEqual(await run(command, { previous, reply: coded(status, code) }),
+          { result: { error: `${retryRefused} ${later} ${command.check}`, unknown: true }, writes: [command.rpc], revalidated: [] });
+      });
+    }
+  }
+
+  for (const [label, previous] of [['pierwsza próba', {}], ...afterUnknown]) {
+    test(`${name}: sukces, ${label} — dotychczasowy komunikat bez unknown, zapis wysłany raz`, async () => {
       const { result, writes, revalidated } = await run(command, { previous });
       assert.deepEqual(result, { saved: true, message: command.message });
       assert.deepEqual(writes, [command.rpc]);
@@ -189,29 +212,63 @@ for (const [name, command] of Object.entries(commands)) {
 
   for (const [read, today] of command.reads) for (const [code, failure] of Object.entries(readFailures)) {
     for (const [label, previous, expected] of [
-      ['po wyniku nieznanym zostaje wynik nieznany', { error: command.unknown }, command.unknown],
-      ['bez wcześniejszego błędu dotychczasowy tekst', {}, today],
-      ['po innym błędzie dotychczasowy tekst', { error: command.refused }, today],
+      ...afterUnknown.map(([when, previous]) => [`${when} zostaje wynik nieznany`, previous, unknownState]),
+      ['bez wcześniejszego błędu dotychczasowy tekst', {}, { error: today }],
+      ['po innym błędzie dotychczasowy tekst', { error: command.refused }, { error: today }],
     ]) {
       test(`${name}: błąd odczytu ${read} (${code}), ${label}, bez zapisu`, async t => {
         t.mock.method(console, 'error', () => {});
         assert.deepEqual(await run(command, { previous, reads: { [read]: failure } }),
-          { result: { error: expected }, writes: [], revalidated: [] });
+          { result: expected, writes: [], revalidated: [] });
       });
     }
   }
 
-  for (const [label, reads, form, sentence] of command.answers) {
-    test(`${name}: ${label} także po wyniku nieznanym bez zmian, bez zapisu`, async () => {
-      assert.deepEqual(await run(command, { previous: { error: command.unknown }, reads, form }),
-        { result: { error: sentence }, writes: [], revalidated: [] });
+  for (const [label, reads, form, sentence, whole = `${sentence} ${later} ${command.check}`] of command.answers) {
+    test(`${name}: ${label}, pierwsza próba — dotychczasowy tekst, bez zapisu`, async () => {
+      assert.deepEqual(await run(command, { reads, form }), { result: { error: sentence }, writes: [], revalidated: [] });
     });
+    for (const [when, previous] of afterUnknown) {
+      test(`${name}: ${label}, ${when} — wcześniejsza próba mogła się udać, bez zapisu`, async () => {
+        assert.deepEqual(await run(command, { previous, reads, form }),
+          { result: { error: whole, unknown: true }, writes: [], revalidated: [] });
+      });
+    }
   }
+
+  test(`${name}: nieznany wynik przetrwa błąd danych, błąd odczytu i odmowę, a znika po udanym zapisie`, async t => {
+    t.mock.method(console, 'error', () => {});
+    const [, reads, form] = command.answers.at(-1);
+    let previous = {};
+    for (const step of [{ reply: lost }, { reads, form }, { reads: { applications: readFailures['57014'] } }, { reply: coded(409, 'PT409') }]) {
+      previous = (await run(command, { ...step, previous })).result;
+      assert.equal(previous.unknown, true);
+      assert.doesNotMatch(previous.error, /^Nie zapisano/);
+    }
+    previous = (await run(command, { previous })).result;
+    assert.deepEqual(previous, { saved: true, message: command.message });
+    assert.deepEqual((await run(command, { previous, reply: coded(409, 'PT409') })).result, { error: command.refused });
+  });
 }
+
+test('zły identyfikator analizy: po wyniku nieznanym odmowa też przypomina o wcześniejszej próbie', async () => {
+  const bad = {
+    reviewAnalysis: ['Nie znaleziono analizy.', (actions, previous) => actions.reviewAnalysis(route, 'x', previous, formOf(reviewForm))],
+    reviewEvidenceRow: ['Nieprawidłowe odwołanie do wyniku.', (actions, previous) => actions.reviewEvidenceRow(route, 'x', ids.criterion, previous, formOf(rowForm))],
+  };
+  for (const [name, [sentence, act]] of Object.entries(bad)) {
+    const command = { ...commands[name], act };
+    assert.deepEqual((await run(command)).result, { error: sentence });
+    assert.deepEqual(await run(command, { previous: { error: command.unknown, unknown: true } }),
+      { result: { error: `${sentence} ${later} ${command.check}`, unknown: true }, writes: [], revalidated: [] });
+  }
+});
 
 test('formularze przeglądu przekazują akcji poprzedni stan', () => {
   const source = file => readFileSync(new URL(`../app/dashboard/[companyId]/recruitments/[recruitmentId]/applications/[applicationId]/screening/${file}`, import.meta.url), 'utf8');
   assert.match(source('controls.tsx'), /await review\(previous, form\)/);
   assert.match(source('controls.tsx'), /reviewAnalysis\(route, analysisId, previous, form\)/);
+  // Odmowa zbyt dużego formularza zapada w przeglądarce i też nie może zgubić `unknown`.
+  assert.match(source('controls.tsx'), /if \(bytes > 750000\) return afterUnknown\(previous, .*, checkReview\);/);
   assert.match(source('matrix.tsx'), /useActionState<ScreeningFormState, FormData>\(\s*reviewEvidenceRow\.bind\(null, route, analysisId, criterion\.id\), \{\},/);
 });

@@ -35,6 +35,7 @@ function bundle() {
   modules['next/link'] = 'exports.default = () => null;';
   modules['./screening.module.css'] = 'exports.default = {};';
   modules['../../../../../../../../lib/screening-ui'] = compile('../lib/screening-ui.ts');
+  modules['../../../../../../../../lib/write-result'] = compile('../lib/write-result.ts');
   modules.matrix = compile(screening + 'matrix.tsx');
   modules.controls = compile(screening + 'controls.tsx');
   return `(() => {

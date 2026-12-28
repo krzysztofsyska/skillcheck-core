@@ -1,6 +1,23 @@
+import type { EditorState as FormState } from './position-fields';
+
 // Zapis, po którym nie wiadomo, czy baza go przyjęła (zerwane połączenie, 5xx), może być już w bazie. Dlatego
 // „nie zapisano” wolno mówić tylko przy kodzie odmowy: klasy 22, 23, 42, 55, P0 i 57014 albo brak tabeli w schemacie API.
 export function writeRejected(error: { code?: string | null } | null | undefined): boolean {
   const code = error?.code ?? '';
   return /^(22|23|42|55|P0)\w{3}$/.test(code) || code === '57014' || code === 'PGRST205' || code === 'PGRST204';
+}
+
+// unknown (SC-005an, #986): wynik wcześniejszej próby zapisu z tego formularza nie jest znany; znika dopiero po udanym
+// zapisie. Typ jest tutaj, bo lib/position-fields.ts należy też do screening-workera (#461).
+export type EditorState = FormState & { unknown?: true };
+
+// SC-005an (#986): po nieznanym wyniku każdy kolejny komunikat formularza mówi też, że wcześniejsza próba mogła się
+// udać i gdzie to sprawdzić (tekst unknown). Pierwsza próba dostaje sam komunikat.
+export const retryRefused = 'Ta ponowna próba została odrzucona i nic nie zapisała.';
+export function afterUnknown(state: EditorState, message: string, unknown: string): EditorState {
+  return state.unknown ? { error: `${message} Wcześniejsza próba mogła się jednak udać. ${unknown}`, unknown: true } : { error: message };
+}
+// Odmowa z braku uprawnień zostaje samą odmową, ale formularz dalej pamięta nieznany wynik.
+export function readOnly(state: EditorState): EditorState {
+  return { error: 'Masz dostęp tylko do odczytu.', ...(state.unknown && { unknown: true }) };
 }

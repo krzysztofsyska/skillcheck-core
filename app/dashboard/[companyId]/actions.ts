@@ -3,9 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
-import { parsePosition, type EditorState } from "../../../lib/position-fields";
+import { parsePosition } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
-import { writeRejected } from "../../../lib/write-result";
+import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from "../../../lib/write-result";
 
 const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
 const unknownPositionEdit = "Nie wiemy, czy zmiany stanowiska zostały zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, czy zmiany są zapisane.";
@@ -40,18 +40,18 @@ export async function savePosition(companyId: string, positionId: string | null,
   const unknown = positionId ? unknownPositionEdit : unknownPosition;
   const access = await accessForSave(companyAccess(companyId));
   // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
-  if (!access) return { error: state.error === unknown ? unknown : accessReadFailed };
+  if (!access) return state.unknown ? { error: unknown, unknown: true } : { error: accessReadFailed };
   const { client, canEdit } = access;
-  if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
+  if (!canEdit) return readOnly(state);
   let input;
-  try { input = parsePosition(form); } catch (error) { return { error: error instanceof Error ? error.message : "Sprawdź formularz." }; }
+  try { input = parsePosition(form); } catch (error) { return afterUnknown(state, error instanceof Error ? error.message : "Sprawdź formularz.", unknown); }
   const query = positionId
     ? client.from("positions").update(input).eq("company_id", companyId).eq("id", positionId)
     : client.from("positions").insert({ ...input, company_id: companyId });
   const { data, error } = await query.select("id").single();
-  if (error && writeRejected(error)) return { error: "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu." };
+  if (error && writeRejected(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu.", unknown);
   // Edycja powtórzona nie tworzy drugiego rekordu, więc wystarczy sprawdzić stanowisko w nowej karcie.
-  if (error || !data) return { error: unknown };
+  if (error || !data) return { error: unknown, unknown: true };
   revalidatePath("/dashboard/" + companyId);
   redirect("/dashboard/" + companyId + "/positions/" + data.id + "?saved=1");
 }
@@ -72,18 +72,18 @@ export async function saveProfile(companyId: string, _state: EditorState, form: 
 export async function createRecruitment(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
   // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
-  if (!access) return { error: state.error === unknownRecruitment ? unknownRecruitment : accessReadFailed };
+  if (!access) return state.unknown ? { error: unknownRecruitment, unknown: true } : { error: accessReadFailed };
   const { client, canEdit } = access;
-  if (!canEdit) return { error: "Masz dostęp tylko do odczytu." };
+  if (!canEdit) return readOnly(state);
   const name = String(form.get("name") ?? "").trim();
   const positionId = String(form.get("position_id") ?? "");
-  if (!name || name.length > 200) return { error: "Podaj nazwę rekrutacji (do 200 znaków)." };
+  if (!name || name.length > 200) return afterUnknown(state, "Podaj nazwę rekrutacji (do 200 znaków).", unknownRecruitment);
   const { data: position, error: positionError } = await client.from("positions").select("id,status").eq("company_id", companyId).eq("id", positionId).maybeSingle();
-  if (positionError && positionError.code !== '22P02' && state.error === unknownRecruitment) return { error: unknownRecruitment };
-  if (positionError || !position || position.status === "archived") return { error: "Wybierz dostępne stanowisko swojej firmy." };
+  if (positionError && positionError.code !== '22P02' && state.unknown) return { error: unknownRecruitment, unknown: true };
+  if (positionError || !position || position.status === "archived") return afterUnknown(state, "Wybierz dostępne stanowisko swojej firmy.", unknownRecruitment);
   const { data, error } = await client.from("recruitments").insert({company_id:companyId,position_id:position.id,name}).select("id").single();
-  if (error && writeRejected(error)) return { error: "Nie udało się utworzyć rekrutacji." };
-  if (error || !data) return { error: unknownRecruitment };
+  if (error && writeRejected(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się utworzyć rekrutacji.", unknownRecruitment);
+  if (error || !data) return { error: unknownRecruitment, unknown: true };
   revalidatePath("/dashboard/" + companyId);
   redirect(`/dashboard/${companyId}/recruitments/${data.id}`);
 }

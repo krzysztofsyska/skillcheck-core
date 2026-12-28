@@ -4,7 +4,8 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { startAnalysis, retryAnalysis, reviewAnalysis, addToShortlist, removeFromShortlist } from './actions';
-import { ratingLabels, reviewLabels, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { checkReview, ratingLabels, reviewLabels, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { afterUnknown } from '../../../../../../../../lib/write-result';
 import type { ShortlistSource } from '../../../../../../../../lib/screening-shortlist';
 import type { ScreeningCriterionResult, ScreeningResultReview, ScreeningCriterionReviewOverride } from '../../../../../../../../lib/supabase/database.types';
 
@@ -65,7 +66,7 @@ export function ReviewControl({ route, analysisId, version, criteria, stale, rev
   const [state, submit, pending] = useActionState(async (previous: ScreeningFormState, form: FormData) => {
     let bytes = 0;
     form.forEach((value, key) => { bytes += new TextEncoder().encode(key + String(value)).length + 256; });
-    if (bytes > 750000) return { error: 'Korekty są zbyt obszerne. Skróć cytaty lub uzasadnienia i zapisz ponownie.' };
+    if (bytes > 750000) return afterUnknown(previous, previous.unknown ? 'Korekty są zbyt obszerne. Skróć cytaty lub uzasadnienia.' : 'Korekty są zbyt obszerne. Skróć cytaty lub uzasadnienia i zapisz ponownie.', checkReview);
     return reviewAnalysis(route, analysisId, previous, form);
   }, {});
   const [selected, setSelected] = useState(() => new Set(overrides.map(o => o.criterion_result_id)));
