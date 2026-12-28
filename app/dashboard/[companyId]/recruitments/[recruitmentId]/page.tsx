@@ -5,7 +5,7 @@ import { StageForm, StageControls } from "./assessment-forms";
 import { PreselectionGroups, type GroupRow } from "./bulk/groups";
 import { loadCurrentRanking, withClosedNotice, withGroupCurrency } from "../../../../../lib/preselection-currency";
 import { assessmentCenterPreviewEnabled } from "../../../../../lib/assessment-center-preview";
-import { applicationStatuses } from "../../../../../lib/application-withdrawal";
+import { applicationStatuses, withdrawalStage } from "../../../../../lib/application-withdrawal";
 import { recruitmentStatusLabel } from "../../../../../lib/recruitment-status";
 import { isUsableRecruitmentStatus } from "../../../../../lib/screening-closed";
 import type { Application, Candidate } from "../../../../../lib/supabase/database.types";
@@ -37,6 +37,21 @@ async function recruitmentCandidates(client:Client,companyId:string,recruitmentI
   }
   return applications.map(application=>({application,person:people.get(application.candidate_id)!}));
 }
+// SC-008e (#1082): zgłoszenia, które są teraz na shortliście. Usunięcie zostawia wpis z datą, a ponowne dodanie tworzy
+// nowy, więc liczy się tylko wpis bez removed_at (w bazie najwyżej jeden na zgłoszenie). Porcje jak wyżej: koniec to
+// dopiero pusta porcja. null = nie wszystko dało się odczytać; to nie jest pusta ani krótsza shortlista.
+async function shortlistedApplications(client:Client,companyId:string,recruitmentId:string) {
+  const listed=new Set<string>();
+  for(let after='';;) {
+    let query=client.from('recruitment_shortlist_entries').select('application_id').eq('company_id',companyId).eq('recruitment_id',recruitmentId).is('removed_at',null);
+    if(after) query=query.gt('application_id',after);
+    const {data,error}=await query.order('application_id').limit(500);
+    if(error||!Array.isArray(data)) return null;
+    if(!data.length) return listed;
+    for(const row of data) listed.add(row.application_id);
+    after=data[data.length-1].application_id;
+  }
+}
 export default async function Recruitment({params}: {params:Promise<{companyId:string;recruitmentId:string}>}) {
   const {companyId,recruitmentId}=await params;
   const {client,canEdit}=await companyAccess(companyId);
@@ -44,6 +59,11 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
   if(error) throw new Error('Nie udało się wczytać rekrutacji.');
   if(!recruitment) notFound();
   const candidates=await recruitmentCandidates(client,companyId,recruitmentId);
+  const listed=await shortlistedApplications(client,companyId,recruitmentId);
+  const onList=listed&&candidates.filter(({application})=>listed.has(application.id));
+  // Wpis bez zgłoszenia z listy kandydatów (np. dodany w trakcie wczytywania) też znaczy, że shortlista jest niepełna.
+  const shortlist=onList&&onList.length===listed.size?onList:null;
+  const finished=shortlist?.filter(({application})=>withdrawalStage(application.status)!=='open').length;
   const stages = await client.from('assessment_stages').select('*').eq('company_id',companyId).eq('recruitment_id',recruitmentId).order('sequence');
   if(stages.error) throw new Error('Nie udało się wczytać etapów.');
   const groups = await client.rpc('get_preselection_groups',{target_recruitment:recruitmentId});
@@ -70,6 +90,11 @@ export default async function Recruitment({params}: {params:Promise<{companyId:s
   return <main className="workspace"><section><Link href={`/dashboard/${companyId}`}>← Panel firmy</Link><h1>{recruitment.name}</h1>{statusLabel && <p>Status rekrutacji: <strong>{statusLabel}</strong></p>}<p><Link href={`/dashboard/${companyId}/positions/${recruitment.position_id}`}>Profil stanowiska</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/interview-guide`}>Przewodnik rozmowy</Link></p><p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/exercises`}>Zadania kompetencyjne i Assessment Center</Link></p>{canEdit&&assessmentCenterPreviewEnabled()&&<p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/assessment-center`}>Sesja Assessment Center</Link></p>}
     <p><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/diagnostyka`}>Mało CV? Diagnostyka rekrutacji i wskaźniki czasu</Link></p>
     {process.env.SC19_PACKAGES_ENABLED === 'true' && <p className="lead"><Link href={`/dashboard/${companyId}/billing?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Pakiet i pozostałe analizy CV</Link> · <Link href={`/dashboard/${companyId}/billing/checkout?recruitmentId=${encodeURIComponent(recruitmentId)}`}>Kup kolejną PRESELEKCJĘ</Link></p>}{closedForCv && <p role="status">Rekrutacja jest wstrzymana lub zamknięta — nie można dodawać CV.</p>}{positionStatus === 'archived' && <p role="status">Stanowisko jest zarchiwizowane — nie można dodawać CV.</p>}{canEdit && usable && !positionStatus && <p role="status">Nie udało się wczytać stanowiska, więc nie można teraz dodawać CV. Odśwież stronę.</p>}<p>{uploadCv && <><Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}><strong>Wgraj wiele CV</strong></Link>{' — '}</>}<Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/bulk`}>paczki CV i postęp przetwarzania</Link></p>
+    <h2 id="shortlista">Shortlista{shortlist && ` (${shortlist.length})`}</h2>
+    {!shortlist ? <p role="alert">Nie udało się wczytać shortlisty — odśwież stronę.</p> : !shortlist.length ? <p>Nikogo nie ma teraz na shortliście.{canEdit && ' Osobę dodasz na ekranie „Preselekcja AI” przy jej nazwisku, po zatwierdzeniu analizy CV.'}</p> : <>
+      <ul>{shortlist.map(({application:a,person:c})=><li key={a.id}><Link href={`/dashboard/${companyId}/candidates/${c.id}`}>{c.first_name} {c.last_name}</Link> — {applicationStatuses[a.status]} · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/screening`}>Analiza CV i shortlista</Link> · <Link href={`/dashboard/${companyId}/recruitments/${recruitmentId}/applications/${a.id}/exercises`}>Zadania</Link></li>)}</ul>
+      {!!finished && <p>Zgłoszenia zakończone lub wycofane na tej liście: {finished}. Tym osobom nie można już wydać dostępu do testu.</p>}
+    </>}
     <h2 id="preselekcja">Wyniki preselekcji (grupy)</h2>
     {groupsFailed ? <p role="alert">Nie udało się wczytać wyników preselekcji — odśwież stronę.</p> : <PreselectionGroups companyId={companyId} recruitmentId={recruitmentId} rows={groupRows} canEdit={canEdit}/>}
     <h2 id="candidates">Kandydaci w rekrutacji</h2>

@@ -48,7 +48,7 @@ function fakeClient(tables, { cap = 1000, fail = () => false, onRead = () => {} 
         assert.ok(log.length < 200, 'odczyt nie może się zapętlić');
         log.push(spec);
         if (fail(spec)) return { data: null, error: { code: 'XX000', message: 'awaria' } };
-        const tests = { eq: (a, b) => a === b, gt: (a, b) => a > b, in: (a, b) => b.includes(a) };
+        const tests = { eq: (a, b) => a === b, gt: (a, b) => a > b, in: (a, b) => b.includes(a), is: (a, b) => (a ?? null) === b };
         const all = (tables[name] ?? []).filter(row => spec.filters.every(([op, column, value]) => tests[op](row[column], value)));
         all.sort((a, b) => {
           for (const [column, ascending] of spec.orders)
@@ -68,7 +68,7 @@ function fakeClient(tables, { cap = 1000, fail = () => false, onRead = () => {} 
         async maybeSingle() { const r = run(); return { ...r, data: r.data?.[0] ?? null }; },
         then(resolve, reject) { return Promise.resolve().then(run).then(resolve, reject); },
       };
-      for (const op of ['eq', 'gt', 'in']) query[op] = (column, value) => { spec.filters.push([op, column, value]); return query; };
+      for (const op of ['eq', 'gt', 'in', 'is']) query[op] = (column, value) => { spec.filters.push([op, column, value]); return query; };
       return query;
     },
     async rpc(name) {
