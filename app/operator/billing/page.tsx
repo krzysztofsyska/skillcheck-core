@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { salesOperator } from '../sales/access';
-import { sc19OperatorNotices } from '../../../lib/sc19-operator';
+import { sc19OperatorNotices, sc19OperatorUnknown, type Sc19OperatorWrite } from '../../../lib/sc19-operator';
 import { approveTrial, grantPaid, publishOffer, releaseTrialNip, savePolicy, setAutoFree } from './actions';
 import { formatGross } from '../../../lib/pricing/cv-pool';
 import styles from '../sales/sales.module.css';
@@ -54,10 +54,10 @@ const autoReasons: Record<string, string> = {
  * PRESELEKCJA grants. Payment is confirmed outside the browser; this panel
  * only records the operator's decision through audited RPCs. */
 export default async function OperatorBillingPage({ searchParams }: {
-  searchParams: Promise<{ status?: string; q?: string; catalogStatus?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; unknown?: string; catalogStatus?: string }>;
 }) {
   const client = await salesOperator();
-  const { status, q, catalogStatus } = await searchParams;
+  const { status, q, unknown, catalogStatus } = await searchParams;
   const search = (q ?? '').trim().slice(0, 200);
   const [policy, companies, consents, autoChecks, autoSettings, takenNips, releases, offer] = await Promise.all([
     client.rpc('sc19_operator_package_policy'),
@@ -94,19 +94,24 @@ export default async function OperatorBillingPage({ searchParams }: {
   const offerState = offer.data?.[0] ?? null;
   const credits = Object.fromEntries(policy.data.map(row => [row.plan, row.credits]));
   const notice = status && Object.hasOwn(sc19OperatorNotices, status) ? sc19OperatorNotices[status as keyof typeof sc19OperatorNotices] : null;
+  // SC-019q (#1061): the operation whose last result is unknown. Its form sends this back, so a refused retry still says it.
+  const pending = unknown && Object.hasOwn(sc19OperatorUnknown, unknown) ? unknown as Sc19OperatorWrite : null;
+  const message = pending ? `${notice ? `${notice} Wcześniejsza próba mogła się jednak udać. ` : ''}${sc19OperatorUnknown[pending]}` : notice;
+  const carry = (write: Sc19OperatorWrite) => pending === write && <input type="hidden" name="unknown" value={write} />;
 
   return <main className={styles.page}>
     {process.env.SC19_CATALOG_ORDERS_ENABLED==='true'&&<OperatorCatalogOrders client={client} status={catalogStatus}/>}
     <nav><Link href="/operator/sales">Proces sprzedaży</Link><Link href="/operator/leads">Zgłoszenia</Link><Link href="/operator/ai-costs">Koszty AI i marża</Link><Link href="/">Strona główna</Link></nav>
     <header><p className={styles.eyebrow}>SKILLCHECK · PAKIETY</p><h1>Pakiety firm</h1>
       <p>Weryfikacja firm przed FREE i przydział PRESELEKCJI po potwierdzonej wpłacie. Każda operacja jest sprawdzana w bazie i zapisywana w dzienniku analiz.</p></header>
-    {notice && <p role="status" className={styles.empty}>{notice}</p>}
+    {message && <p role="status" className={styles.empty}>{message}</p>}
 
     <section className={styles.card} aria-labelledby="policy">
       <h2 id="policy">Liczba analiz w pakietach</h2>
       {!policy.data.length && <p>Pakiety nie są jeszcze skonfigurowane. Bez tego FREE ani PRESELEKCJA nie przydzielą analiz.</p>}
       <ul>{policy.data.map(row => <li key={row.plan}><strong>{row.plan}</strong>: {row.credits} analiz CV · zmieniono {dates.format(new Date(row.updated_at))}</li>)}</ul>
       <form action={savePolicy} className={styles.form}>
+        {carry('policy')}
         <label>Pakiet <select name="plan" defaultValue="FREE"><option value="FREE">FREE</option><option value="PRESELEKCJA">PRESELEKCJA</option></select></label>
         <label>Liczba analiz CV <input name="credits" type="number" min={1} max={100000} required /></label>
         <label className={styles.confirm}><input type="checkbox" name="confirm" value="yes" required /> Zmiana dotyczy kolejnych aktywacji i przydziałów, nie istniejących sald.</label>
@@ -167,6 +172,7 @@ export default async function OperatorBillingPage({ searchParams }: {
           a "toggle" whose meaning is the opposite of what it says. Choose the
           state you want and save; saving the state it already has changes nothing. */}
       <form action={setAutoFree} className={styles.form}>
+        {carry('auto_free')}
         <label>Automat ma być <select name="enabled" defaultValue={auto?.auto_free_enabled ? 'true' : 'false'}>
           <option value="true">włączony</option><option value="false">wyłączony</option></select></label>
         <label className={styles.confirm}><input type="checkbox" name="confirm" value="yes" required /> Rozumiem, że przy włączonym automacie FREE przyznaje się bez udziału operatora.</label>
@@ -210,6 +216,7 @@ export default async function OperatorBillingPage({ searchParams }: {
             {row.approved_at ? ` · zajęty ${dates.format(new Date(row.approved_at))}` : ''} · źródło: {row.source}</p>
           <details><summary>Zwolnij ten NIP</summary>
             <form action={releaseTrialNip} className={styles.form}>
+              {carry('nip_release')}
               <input type="hidden" name="nip" value={row.nip} />
               {/* The company this line is about. Sent with the form so the
                   database can refuse the release if the NIP has moved to
@@ -231,6 +238,7 @@ export default async function OperatorBillingPage({ searchParams }: {
     <section aria-labelledby="companies">
       <h2 id="companies">Firmy</h2>
       <form method="get" className={styles.filters}>
+        {pending && carry(pending)}
         <label>Nazwa firmy lub ID <input name="q" defaultValue={search} maxLength={200} /></label>
         <button type="submit">Szukaj</button>
       </form>
@@ -254,6 +262,7 @@ export default async function OperatorBillingPage({ searchParams }: {
             ? <p>Zweryfikowana: NIP {company.approved_nip}{company.approved_at ? ` · ${dates.format(new Date(company.approved_at))}` : ''}{company.free_claimed ? ' · FREE aktywowany' : ' · FREE czeka na aktywację przez właściciela'}</p>
             : <details><summary>Zweryfikuj firmę przed FREE</summary>
               <form action={approveTrial} className={styles.form}>
+                {carry('trial')}
                 <input type="hidden" name="companyId" value={company.company_id} />
                 <input type="hidden" name="q" value={search} />
                 <label>NIP firmy <input name="nip" inputMode="numeric" maxLength={13} required /></label>
@@ -263,6 +272,7 @@ export default async function OperatorBillingPage({ searchParams }: {
               </form></details>}
           <details><summary>Przydziel PRESELEKCJĘ po wpłacie{credits.PRESELEKCJA ? ` (${credits.PRESELEKCJA} analiz)` : ''}</summary>
             <form action={grantPaid} className={styles.form}>
+              {carry('grant')}
               <input type="hidden" name="companyId" value={company.company_id} />
               <input type="hidden" name="q" value={search} />
               <label>Numer rozliczenia (np. numer faktury lub transakcji) <input name="settlement" minLength={8} maxLength={160} required /></label>
