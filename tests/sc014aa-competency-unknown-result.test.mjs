@@ -156,7 +156,9 @@ for (const action of actions) {
   test(`${name}: sukces, także po wyniku nieznanym, zapisuje raz i kończy stan nieznany`, async () => {
     for (const state of [{}, prior]) {
       const { result, writes, revalidated } = await run(action, { state });
-      assert.deepEqual(result, done);
+      // SC-014ai: przy linku stoi termin; przy wydaniu dokładnie ten, który zapisała baza.
+      const startBy = writes[0].args.start_by ?? grant.startBy;
+      assert.deepEqual(result, done.link ? { ...done, linkNote: staff.competencyLinkNote({ startBy, deadlineAt: null }) } : done);
       assert.deepEqual(writes.map(item => item.name), [write]);
       assert.deepEqual(revalidated, [PATH]);
     }
