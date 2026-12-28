@@ -1,7 +1,8 @@
 'use server';
 import { unstable_rethrow } from 'next/navigation';
 import { companyAccess } from '../../../../../../lib/company-access';
-import { companyReadFailed,parseRules,parseSubject,parsePreview,revision,safeFailure,requestKey,type RetentionState } from '../../../../../../lib/erasure-preview';
+import { checkPolicy,checkSubject,companyReadFailed,parseRules,parseSubject,parsePreview,revision,safeFailure,requestKey,unknownPolicy,unknownSubject,type RetentionState } from '../../../../../../lib/erasure-preview';
+import { afterUnknown,retryRefused,writeRejected } from '../../../../../../lib/write-result.ts';
 async function access(companyId:string,candidateId:string){
  const a=await companyAccess(companyId);
  if(a.company.owner_id!==a.user.id)throw Error('OWNER_ONLY');
@@ -10,24 +11,46 @@ async function access(companyId:string,candidateId:string){
  if(candidate.error&&candidate.error.code!=='22P02')throw Error('READ_FAILED');
  if(!candidate.data)throw Error('UNAVAILABLE');return a.client;
 }
+const saveTemporary='Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.';
 // Przekierowanie do logowania i notFound() to wyjątki Next.js, nie odmowa: idą dalej bez zmian (SC-010f, #888).
 function refusal(error:unknown,companyId:string,temporary:string):RetentionState{
  unstable_rethrow(error);
  const failedRead=(error as Error).message==='READ_FAILED'||companyReadFailed(error,companyId);
  return {error:failedRead?temporary:'Ta czynność jest dostępna wyłącznie właścicielowi firmy.'};
 }
-export async function saveRetentionPolicy(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{
- let client;try{client=await access(companyId,candidateId)}catch(e){return refusal(e,companyId,'Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.')}
- let rules,expected,key;try{rules=parseRules(form);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return {error:(e as Error).message}}
+// SC-010i (#1000): po wyniku nieznanym stan niesie `unknown` przez każdy kolejny nieudany wynik, aż do udanego zapisu.
+function failures(state:RetentionState,unknown:string,check:string){
+ const lost:RetentionState={error:unknown,unknown:true};
+ const refused=(text:string)=>afterUnknown({unknown:state.unknown},text,check) as RetentionState;
+ return {
+  denied(error:unknown,companyId:string):RetentionState{
+   const result=refusal(error,companyId,saveTemporary);if(!state.unknown)return result;
+   // Osoba bez dostępu nie otworzy tego ekranu, więc dostaje samą odmowę bez rady, co sprawdzić.
+   return result.error===saveTemporary?lost:{...result,unknown:true};
+  },
+  invalid:(error:unknown)=>refused((error as Error).message),
+  // Odmowa to tylko znany kod, także PT4xx z funkcji w bazie i PGRST202 (brak funkcji); reszta mogła się zapisać.
+  unsaved(error:{code?:string}|null):RetentionState{
+   const missing=error?.code==='PGRST202';
+   if(!missing&&!writeRejected(error)&&!/^PT4\d\d$/.test(error?.code??''))return lost;
+   return refused(state.unknown&&!missing?retryRefused:safeFailure(error?.code));
+  },
+ };
+}
+export async function saveRetentionPolicy(companyId:string,candidateId:string,state:RetentionState,form:FormData):Promise<RetentionState>{
+ const {denied,invalid,unsaved}=failures(state,unknownPolicy,checkPolicy);
+ let client;try{client=await access(companyId,candidateId)}catch(e){return denied(e,companyId)}
+ let rules,expected,key;try{rules=parseRules(form);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return invalid(e)}
  const result=await client.rpc('configure_candidate_retention_policy',{target_company:companyId,expected_revision:expected,policy_rules:rules,request_key:key});
- if(result.error||!result.data)return {error:safeFailure(result.error?.code)};
+ if(result.error||!result.data)return unsaved(result.error);
  return {saved:'Zapisano zasady przechowywania. Nie usunięto żadnych danych.',revision:expected+1};
 }
-export async function confirmSubject(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{
- let client;try{client=await access(companyId,candidateId)}catch(e){return refusal(e,companyId,'Nic nie zapisano z powodu chwilowego błędu. Spróbuj ponownie.')}
- let ids,expected,key;try{ids=parseSubject(form,candidateId);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return {error:(e as Error).message}}
+export async function confirmSubject(companyId:string,candidateId:string,state:RetentionState,form:FormData):Promise<RetentionState>{
+ const {denied,invalid,unsaved}=failures(state,unknownSubject,checkSubject);
+ let client;try{client=await access(companyId,candidateId)}catch(e){return denied(e,companyId)}
+ let ids,expected,key;try{ids=parseSubject(form,candidateId);expected=revision(form.get('revision'));key=requestKey(form)}catch(e){return invalid(e)}
  const result=await client.rpc('confirm_erasure_subject',{target_candidate:candidateId,candidate_ids:ids,expected_revision:expected,request_key:key});
- if(result.error||!result.data)return {error:safeFailure(result.error?.code)};
+ if(result.error||!result.data)return unsaved(result.error);
  return {saved:'Zapisano potwierdzenie tożsamości rekordów. Nie połączono ani nie usunięto danych.',revision:expected+1};
 }
 export async function previewErasure(companyId:string,candidateId:string,_state:RetentionState,form:FormData):Promise<RetentionState>{

@@ -7,11 +7,9 @@ import { companyAccess } from '../../../../../../../../lib/company-access';
 import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
 import { checkReview, evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
-import { shortlistError } from '../../../../../../../../lib/screening-shortlist';
+import { shortlistCheck, shortlistFailure, shortlistUnknown } from '../../../../../../../../lib/screening-shortlist';
 import { afterUnknown, retryRefused, writeRejected } from '../../../../../../../../lib/write-result';
 
-// SC-005y (#842): brak zgłoszenia oznacza tylko ScreeningNotFoundError; inny błąd to nieudany odczyt.
-const contextError = (error: unknown, temporary: string) => ({ error: error instanceof ScreeningNotFoundError ? 'Nie znaleziono zgłoszenia.' : temporary });
 // SC-005am (#977): „nie zapisano” tylko przy kodzie odmowy (także PT4xx z funkcji w bazie); inaczej zapis mógł przejść.
 const refusal = (error: { code?: string | null }) => writeRejected(error) || /^PT4\d\d$/.test(error.code ?? '');
 const unknownReview = `Nie wiemy, czy przegląd został zapisany. ${checkReview}`;
@@ -167,45 +165,47 @@ export async function reviewEvidenceRow(
 const revalidateShortlist = (route: ScreeningRoute) => revalidatePath(`/dashboard/${route.companyId}/recruitments/${route.recruitmentId}`, 'layout');
 
 /** SC-008a: a human selection based on exactly the analysis and review shown in the form. */
-export async function addToShortlist(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+export async function addToShortlist(route: ScreeningRoute, state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+  const { refused, unread } = failures(state, shortlistUnknown.add, shortlistCheck);
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!access) return unread('Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.');
   const { client, canEdit } = access;
-  if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
+  if (!canEdit) return refused('Masz dostęp tylko do odczytu.');
   const analysisId = String(form.get('analysisId') ?? ''), reviewId = String(form.get('reviewId') ?? '');
   const policyVersion = String(form.get('policyVersion') ?? '');
-  if (!isUuid(analysisId) || !isUuid(reviewId) || !/^screening-ranking-v\d{1,6}$/.test(policyVersion)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
+  if (!isUuid(analysisId) || !isUuid(reviewId) || !/^screening-ranking-v\d{1,6}$/.test(policyVersion)) return refused('Odśwież stronę i spróbuj ponownie.', 'Formularz shortlisty jest nieaktualny.');
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.'); }
+  catch (error) { return error instanceof ScreeningNotFoundError ? refused('Nie znaleziono zgłoszenia.') : unread('Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.'); }
   // The RPC accepts the last completed result even while a newer analysis is pending or failed.
   const latest = await client.from('screening_analysis_versions').select('id')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId)
     .order('analysis_version', { ascending: false }).limit(1).maybeSingle();
-  if (latest.error) return { error: 'Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.' };
-  if (latest.data?.id !== analysisId) return { error: shortlistError('PT409', 'add') };
+  if (latest.error) return unread('Nic nie dodano z powodu chwilowego błędu. Spróbuj ponownie.');
+  if (latest.data?.id !== analysisId) return shortlistFailure(state, 'PT409', 'add');
   // Always 'manual': this screen shows no ranking or system suggestion the choice could come from.
   // The RPC rechecks write access, freshness, the approved review and all expected IDs under lock.
   const result = await client.rpc('add_recruitment_shortlist_entry', { target_application: route.applicationId, entry_source: 'manual', expected_analysis_id: analysisId, expected_review_id: reviewId, expected_policy_version: policyVersion });
-  if (result.error) return { error: shortlistError(result.error.code, 'add') };
+  if (result.error) return shortlistFailure(state, result.error.code, 'add');
   revalidateShortlist(route);
   return { saved: true, message: 'Dodano do shortlisty.' };
 }
 
-export async function removeFromShortlist(route: ScreeningRoute, entryId: string, _state: ScreeningFormState, _form: FormData): Promise<ScreeningFormState> {
+export async function removeFromShortlist(route: ScreeningRoute, entryId: string, state: ScreeningFormState, _form: FormData): Promise<ScreeningFormState> {
+  const { refused, unread } = failures(state, shortlistUnknown.remove, shortlistCheck);
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!access) return unread('Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.');
   const { client, canEdit } = access;
-  if (!canEdit) return { error: 'Masz dostęp tylko do odczytu.' };
-  if (!isUuid(entryId)) return { error: 'Odśwież stronę i spróbuj ponownie.' };
+  if (!canEdit) return refused('Masz dostęp tylko do odczytu.');
+  if (!isUuid(entryId)) return refused('Odśwież stronę i spróbuj ponownie.', 'Formularz shortlisty jest nieaktualny.');
   try { await loadScreeningContext(client, route); }
-  catch (error) { return contextError(error, 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.'); }
+  catch (error) { return error instanceof ScreeningNotFoundError ? refused('Nie znaleziono zgłoszenia.') : unread('Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.'); }
   // The RPC authorizes by the entry's company only; bind the entry to this application first.
   const entry = await client.from('recruitment_shortlist_entries').select('id,removed_at')
     .eq('company_id', route.companyId).eq('recruitment_id', route.recruitmentId).eq('application_id', route.applicationId).eq('id', entryId).maybeSingle();
-  if (entry.error) return { error: 'Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.' };
-  if (!entry.data || entry.data.removed_at !== null) return { error: shortlistError('PT409', 'remove') };
+  if (entry.error) return unread('Nic nie usunięto z powodu chwilowego błędu. Spróbuj ponownie.');
+  if (!entry.data || entry.data.removed_at !== null) return shortlistFailure(state, 'PT409', 'remove');
   const result = await client.rpc('remove_recruitment_shortlist_entry', { target_entry: entryId });
-  if (result.error) return { error: shortlistError(result.error.code, 'remove') };
+  if (result.error) return shortlistFailure(state, result.error.code, 'remove');
   revalidateShortlist(route);
   return { saved: true, message: 'Usunięto z shortlisty.' };
 }
