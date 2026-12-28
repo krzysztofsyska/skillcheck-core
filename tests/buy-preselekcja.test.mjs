@@ -264,6 +264,7 @@ async function renderRecruitmentPurchase(enabled) {
     'next/navigation':{notFound(){throw Error('not-found');}},
     '../../../../../lib/company-access':{companyAccess:async()=>({client,canEdit:true})},
     './assessment-forms':{StageForm:()=>null,StageControls:()=>null},
+    './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups':{PreselectionGroups:()=>null},
     '../../../../../lib/screening-report':{groupAnalysisCurrent:()=>false},
     '../../../../../lib/application-withdrawal':applicationWithdrawal,
