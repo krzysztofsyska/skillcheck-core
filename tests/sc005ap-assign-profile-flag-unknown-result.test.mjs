@@ -215,7 +215,7 @@ function capture(file, name, actionsPath, props) {
     react: { ...React, useActionState: (action, initial) => { reducer = action; assert.deepEqual(initial, {}); return [initial, () => {}, false]; } },
     [actionsPath]: { addCandidate: none, savePosition: none, createRecruitment: none, [name]: act },
     '../../../components/submit-button': { SubmitButton: () => null }, '../../components/submit-button': { SubmitButton: () => null },
-    '../../../lib/position-fields': positionFields, '../../../../../lib/requirement-flags': requirementFlags,
+    '../../../lib/position-fields': positionFields, '../../../../lib/write-result': writeResult, '../../../../../lib/requirement-flags': requirementFlags,
   });
   const component = { assignCandidate: 'AssignmentForm', saveProfile: 'ProfileForm', setRequirementFlag: 'RequirementMarks' }[name];
   const html = renderToStaticMarkup(React.createElement(module[component], props));
