@@ -189,7 +189,7 @@ test('a repeated check of the same company is throttled, not sent to the registr
   // Its own status, NOT 'manual': waiting fixes this, so the company is told to
   // wait instead of being sent to the contact form for a manual check.
   assert.equal(result.status, 'cooldown');
-  assert.match(billingPage, /cooldown: 'Sprawdzaliśmy ten NIP/, 'the panel has a plain-Polish notice for it');
+  assert.match(billingPage, /cooldown: 'W ciągu ostatnich kilku minut rozpoczęliśmy już automatyczne sprawdzanie Twojej firmy/, 'the panel has a plain-Polish notice for it');
   assert.match(billingPage, /spróbuj ponownie/, 'and it says the retry is possible');
 });
 
