@@ -3,6 +3,7 @@ import {useActionState,useEffect,useRef,useState} from 'react';
 import type {BehaviorRoute} from '../../../../../lib/behavior-context';
 import type {ExerciseDefinition} from '../../../../../lib/exercise-definition';
 import type {CompetencyAccess} from '../../../../../lib/competency-staff';
+import type {CompetencyObservation} from '../../../../../lib/competency-test';
 import {competencyAccessRevocable} from '../../../../../lib/competency-access';
 import {issueCompetencyGrant,rotateCompetencyGrant,revokeCompetencyGrant,saveCompetencyReview,type CompetencyActionState} from './competency-actions';
 
@@ -50,15 +51,21 @@ export function CompetencyGrantForm({route,definitionId,grant,canIssue}:GrantPro
  <button disabled={pending||revoking||!revokeKey}>Odwołaj dostęp</button></form>}
  <Status state={revoked}/></div>;
 }
-export function CompetencyReviewForm({route,attemptId,version,definition}:{route:BehaviorRoute;attemptId:string;version:number;definition:ExerciseDefinition}){
+// SC-014af (#1079): zapis tworzy pełną nową wersję, więc formularz zaczyna od poprzedniej oceny (previous). Pusty start
+// kasowałby oceny kryteriów, których rekruter nie poprawia.
+export function CompetencyReviewForm({route,attemptId,version,definition,previous}:{route:BehaviorRoute;attemptId:string;version:number;definition:ExerciseDefinition;previous?:CompetencyObservation[]}){
  const [state,action,pending]=useActionState(saveCompetencyReview.bind(null,route,attemptId,version),{});
- const [rows,setRows]=useState(()=>definition.criteria.map(()=>({rating:'insufficient_data',evidence:''})));
+ const [rows,setRows]=useState(()=>definition.criteria.map((_,i)=>{
+  const row=previous?.find(item=>item.criterionIndex===i);
+  return {rating:row?.rating??'insufficient_data' as string,evidence:row?.evidence??''};
+ }));
  function update(index:number,field:'rating'|'evidence',value:string){
   setRows(current=>current.map((row,i)=>i===index?{...row,[field]:value}:row));
  }
  // A resolved action can contain an error. Retain the draft through React's
  // native form reset; a successfully revalidated review remounts with a new key.
  return <form action={action} onReset={event=>event.preventDefault()}><h3>Ocena rekrutera — nowa wersja</h3><p>Oceń wyłącznie dowody w oddanej pracy. Cytat musi dokładnie odpowiadać tekstowi kandydata.</p>
+ {previous&&<p>Pola zawierają poprzednią ocenę. Zmień tylko to, co chcesz poprawić; pozostałe kryteria przejdą do nowej wersji bez zmian.</p>}
  {definition.criteria.map((criterion,i)=><fieldset key={i}><legend>{criterion.competency}</legend>
  <p>Poniżej: {criterion.below}</p><p>Zgodnie: {criterion.meets}</p><p>Powyżej: {criterion.above}</p>
  <label>Poziom<select name={'rating-'+i} value={rows[i].rating} onChange={event=>update(i,'rating',event.target.value)}>

@@ -92,6 +92,7 @@ SC-014aa: gdy przy wydaniu, wymianie lub odwołaniu dostępu do testu albo przy 
 SC-014ac: gdy przy zatwierdzaniu, poprawianiu lub odrzucaniu zadania od AI albo przy zmianie trybu zatwierdzania zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i gdzie to sprawdzić, zamiast „nie udało się”; pamięta o tym aż do udanego zapisu — ZROBIONE, issue #997, PR #1013: `tests/sc014ac-ai-proposal-unknown-result.test.mjs`.
 SC-014ae: gdy przy ręcznym zapisie zadania zerwie się połączenie z bazą, ekran mówi, że nie wiadomo, czy zapis przeszedł, i gdzie to sprawdzić (nowe zadanie na liście zadań, zmienione w historii), a każda kolejna nieudana próba nadal o tym przypomina, aż do udanego zapisu — ZROBIONE, issue #1018, PR #1033: `tests/sc014ae-manual-exercise-unknown-result.test.mjs`.
 SC-014ad: gdy przy otwieraniu, zapisie lub wysyłaniu testu minuta zmieni się między aplikacją a bazą, kandydat nie dostaje już odmowy „za dużo prób”; minutę wyznacza baza, zapytanie liczy się raz, a limity (300 łącznie, 15 na źródło) zostają bez zmian — ZROBIONE (issue #1008, PR #1021; `tests/sc014ad-rate-limit-minute-boundary.test.mjs`, `tests/sc014ad-rate-limit-minute-boundary-database.test.mjs`).
+SC-014af: gdy rekruter poprawia zapisaną ocenę testu, formularz otwiera się z poprzednimi ocenami i cytatami, więc poprawka jednego kryterium nie kasuje pozostałych — ZROBIONE (issue #1079, PR #1084; `tests/competency-review-form-browser.test.mjs`, `tests/sc014n-submitted-test-read-errors.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
@@ -243,6 +244,7 @@ i limity → wykorzystanie; bez zakupu dostępu nie ma.
 | SC-019p: gdy przy zapisie w procesie sprzedaży zerwie się połączenie, operator czyta, że nie wiadomo, czy zmiany się zapisały, i co sprawdzić, a po kolejnej nieudanej próbie nadal o tym przypomina, zamiast „nie udało się zapisać” albo „ktoś zmienił to zgłoszenie” | ZROBIONE | issue #1047, PR #1057: `tests/sc019p-sales-pipeline-unknown-result.test.mjs` |
 | SC-019q: gdy przy zapisie w panelu pakietów zerwie się połączenie, operator czyta, że nie wiadomo, czy zmiana się zapisała, i co sprawdzić, a przy przydziale PRESELEKCJI, że wolno go powtórzyć tylko z tym samym numerem rozliczenia, zamiast „operacja nie powiodła się” | ZROBIONE | issue #1061, PR #1067: `tests/sc019q-operator-billing-unknown-result.test.mjs` |
 | SC-019r: gdy przy aktywacji pakietu FREE zerwie się połączenie, właściciel czyta, że nie wiadomo, czy pakiet się włączył, i jak to sprawdzić, zamiast „skontaktuj się z obsługą” albo prośby o ręczną weryfikację | ZROBIONE | issue #1063, PR #1072: `tests/sc019r-free-activation-unknown-result.test.mjs` |
+| SC-019t: gdy przy udzielaniu lub wycofywaniu zgody na kontakt handlowy zerwie się połączenie, właściciel czyta, że nie wiadomo, czy zmiana się zapisała, i żeby sprawdził stan zgody na stronie, bo przycisk może już oznaczać odwrotną czynność, zamiast „nie udało się zapisać, spróbuj ponownie” | ZROBIONE | issue #1070, PR #1083: `tests/sc019t-consent-unknown-result.test.mjs` |
 
 ### R8. White-label — SkillCheck pod marką klienta (SC-020, issue #21; równolegle, niższy priorytet)
 
