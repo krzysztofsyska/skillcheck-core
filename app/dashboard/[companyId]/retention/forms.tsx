@@ -4,20 +4,24 @@ import {unstable_rethrow,useRouter} from 'next/navigation';
 import {authorizeErasure,cancelErasure,issueErasureTicket} from './actions';
 import {stableRequestKey,blockerLabel,previewCountLabels} from '../../../../lib/erasure-preview';
 import {polishDateTime} from '../../../../lib/polish-date-time';
-import {canAuthorizeTicket,type LifecycleState,type ErasureStatus} from '../../../../lib/erasure-lifecycle';
-export function useLifecycleAction(action:(state:LifecycleState,form:FormData)=>Promise<LifecycleState>){
+import {canAuthorizeTicket,unknownAuthorize,unknownCancel,type LifecycleState,type ErasureStatus} from '../../../../lib/erasure-lifecycle';
+export function useLifecycleAction(action:(state:LifecycleState,form:FormData)=>Promise<LifecycleState>,unknown?:string){
  const previous=useRef<{payload:string;key:string}|null>(null);
  return useActionState(async(state:LifecycleState,form:FormData)=>{
   previous.current=stableRequestKey(form,previous.current,()=>crypto.randomUUID());form.set('request_key',previous.current.key);
   try{return await action(state,form)}
   // Przekierowanie do logowania i „nie znaleziono” to nie utrata połączenia: obsługuje je Next.js (SC-010f, #888).
-  catch(error){unstable_rethrow(error);return {error:'Nie otrzymano potwierdzenia. Sprawdź status lub ponów bez zmiany formularza.'}}
+  catch(error){unstable_rethrow(error);return unknown?{error:`Nie otrzymano potwierdzenia. ${unknown}`,unknown:true as const}:{error:'Nie otrzymano potwierdzenia. Sprawdź status lub ponów bez zmiany formularza.'}}
  },{} as LifecycleState);
 }
 function Feedback({state}:{state:LifecycleState}){return <>{state.error&&<p role="alert">{state.error}</p>}{state.saved&&<p role="status">{state.saved}</p>}</>}
-export function ErasureAuthorization({companyId,candidateId}:{companyId:string;candidateId:string}){
- const [preview,prepare,preparing]=useLifecycleAction(issueErasureTicket.bind(null,companyId,candidateId));
- const [state,authorize,pending]=useLifecycleAction(authorizeErasure.bind(null,companyId));
+// version rośnie po zapisie zasad albo zakresu osoby i unieważnia podgląd. Nie jest kluczem komponentu, bo zerowałaby też
+// pamięć o nieznanym wyniku zatwierdzenia (SC-010j, #1017).
+export function ErasureAuthorization({companyId,candidateId,version}:{companyId:string;candidateId:string;version?:number}){
+ const [latest,prepare,preparing]=useLifecycleAction(async(previous,form)=>({...await issueErasureTicket(companyId,candidateId,previous,form),version}));
+ // Po utracie połączenia stan nie ma wersji ani podglądu, tylko komunikat, który ma być widoczny.
+ const preview:LifecycleState=latest.version===undefined||latest.version===version?latest:{};
+ const [state,authorize,pending]=useLifecycleAction(authorizeErasure.bind(null,companyId),unknownAuthorize);
  const router=useRouter();
  useEffect(()=>{if(state.saved&&state.requestId){router.replace(`/dashboard/${companyId}/retention`);router.refresh()}},[state.saved,state.requestId,companyId,router]);
  const [now,setNow]=useState(0);
@@ -31,7 +35,7 @@ export function ErasureAuthorization({companyId,candidateId}:{companyId:string;c
  </section>;
 }
 export function CancelErasureForm({companyId,request}:{companyId:string;request:ErasureStatus}){
- const [state,action,pending]=useLifecycleAction(cancelErasure.bind(null,companyId));
+ const [state,action,pending]=useLifecycleAction(cancelErasure.bind(null,companyId),unknownCancel);
  const router=useRouter();
  useEffect(()=>{if(state.saved)router.refresh()},[state.saved,router]);
  return <><Feedback state={state}/>{request.can_cancel&&!state.saved&&<form action={action} onReset={e=>e.preventDefault()}><input type="hidden" name="request_id" value={request.request_id}/><input type="hidden" name="generation" value={request.generation}/><label><input type="checkbox" name="confirmed" required disabled={pending}/>Wnoszę o anulowanie żądania. Dostęp wróci dopiero po potwierdzeniu anulowania.</label><button disabled={pending}>{pending?'Anulowanie…':'Anuluj żądanie'}</button></form>}</>;
