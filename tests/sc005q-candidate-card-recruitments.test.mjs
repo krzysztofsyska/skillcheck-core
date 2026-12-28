@@ -120,7 +120,7 @@ async function render({ role = 'owner', items = [], ...options }) {
     [LIB + 'application-withdrawal']: withdrawal,
     [LIB + 'recruitment-status']: recruitmentStatus,
     [LIB + 'screening-closed']: screeningClosed,
-    '../forms': { AssignmentForm: props => { forms.push(props); return null; } },
+    '../forms': { CandidateDetailsForm: () => null, AssignmentForm: props => { forms.push(props); return null; } },
   }).default;
   const html = renderToStaticMarkup(await page({
     params: Promise.resolve({ companyId: ids.company, candidateId: ids.candidate }),
