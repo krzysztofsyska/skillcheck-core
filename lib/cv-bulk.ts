@@ -1,5 +1,5 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, headerNames, labelledNames, mayHoldName, type PersonName } from './cv-names.ts';
+import { hasKnownFirstName, headerNames, LABEL_WORD, labelledNames, mayHoldName, sameName, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -266,6 +266,8 @@ function unredactedCandidateName(redacted: string, candidate: { first: string; l
   });
 }
 
+const MAX_NAME_PARTS = 60;
+
 /** Candidate identity for the database; no name -> neutral placeholder with the file position. */
 export function buildExtraction(text: string, position: number, ocrUsed: boolean,
   redact: (text: string, names: string[]) => string): BulkExtraction {
@@ -279,21 +281,28 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const known = headerNames(text, isPlainWord);
   // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
   const header = detectName(text);
-  const plain = header && !((labelled.names.length || known.length) && isHeadline([header.first, ...header.last.split(' ')])) ? header : null;
+  const plain = header && !(labelled.names.length && [header.first, ...header.last.split(' ')].some(word => LABEL_WORD.test(word)))
+    && !((labelled.names.length || known.length) && isHeadline([header.first, ...header.last.split(' ')])) ? header : null;
   const inEmail = (n: PersonName) => !!email && n.last.toLowerCase().split(/[\s-]+/).some(part => {
     const ascii = part.replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     return ascii.length >= 3 && email.split('@')[0].includes(ascii);
   });
   const candidates = [...labelled.names, ...(plain ? [plain] : []), ...known];
-  // Identity: the labelled name, then the one confirmed by the e-mail address, then the header line as before.
-  const name = labelled.names[0] ?? candidates.find(inEmail) ?? candidates[0] ?? null;
+  // Identity: the name confirmed by the e-mail address, then a header line with a known first name (a label further down
+  // may name a referee), then the labelled name. A header that repeats the labelled name leaves the word order to the label.
+  const inHeader = [...(plain ? [plain] : []), ...known].filter(n => !labelled.names.some(other => sameName(n, other)));
+  const name = labelled.names.find(inEmail) ?? inHeader.find(inEmail)
+    ?? (labelled.names[0] && known[0] && sameName(known[0], labelled.names[0]) ? labelled.names[0] : null)
+    ?? inHeader.find(hasKnownFirstName) ?? labelled.names[0] ?? candidates[0] ?? null;
   // A job headline taken as a last resort is not a recognised name.
   const found = !!name && !(name === header && isHeadline([name.first, ...name.last.split(' ')]));
-  const sure = found && (labelled.names.length > 0 || hasKnownFirstName(name) || inEmail(name));
+  const sure = found && (labelled.names.includes(name) || hasKnownFirstName(name) || inEmail(name));
   const first = name?.first ?? 'Kandydat';
   const last = name?.last ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
   const names = Array.from(new Set([...candidates.flatMap(n => [n.first, ...n.last.split(' ')]), ...labelled.parts]));
+  // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
+  if (names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
   const redacted = redact(text, names);
   // Detection and redaction must never drift apart: the approved text goes to the AI provider without
   // a human check, so a phone, an e-mail or a possible name still visible after redaction stops the file.

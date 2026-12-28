@@ -99,6 +99,31 @@ test('osoba z referencji nie zatrzymuje CV z rozpoznanym kandydatem', () => {
   assert.equal(saved.first_name, 'Jan');
 });
 
+for (const contact of ['', 'jan.przykladowy@example.com\n']) {
+  test(`podpisana osoba z referencji nie zastępuje kandydata${contact && ' (z e-mailem)'}`, () => {
+    const saved = extract(`Jan Przykładowy\n${contact}Referencje\nImię i nazwisko: Anna Testowa\nDoświadczenie: Excel, SQL`);
+    assert.deepEqual([saved.first_name, saved.last_name], ['Jan', 'Przykładowy']);
+    assert.doesNotMatch(saved.redacted_text, /Jan|Przykładowy|Anna|Testowa/);
+  });
+}
+
+test('stanowisko w jednej linii z nazwiskiem nie jest częścią nazwiska i zostaje w CV', () => {
+  for (const line of ['Imię i nazwisko: Jan Przykładowy programista Java', 'Imię i nazwisko: Jan Przykładowy Programista Java']) {
+    const saved = extract(`${line}\nDoświadczenie: programista Java`);
+    assert.deepEqual([saved.first_name, saved.last_name], ['Jan', 'Przykładowy'], line);
+    assert.match(saved.redacted_text, /Doświadczenie: programista Java/);
+  }
+  assert.doesNotMatch(extract('Imię i nazwisko: Jan Maria Kucharz\nExcel').redacted_text, /Kucharz/, 'nazwisko, które jest też zawodem');
+});
+
+test('tysiące różnych nazwisk w spreparowanym pliku nie blokują serwera', () => {
+  const letters = n => String.fromCharCode(97 + n % 26, 97 + (n / 26 | 0) % 26, 97 + (n / 676 | 0) % 26);
+  const text = Array.from({ length: 6000 }, (_, n) => `Name: Jan Q${letters(n)}`).join('\n').slice(0, 99_000);
+  const started = Date.now();
+  assert.throws(() => extract(text), held);
+  assert.ok(Date.now() - started < 1500);
+});
+
 test('długi, złośliwy tekst nie blokuje serwera', () => {
   const started = Date.now();
   for (const piece of ['A-', 'A ', 'Jan ', 'Imię: ', 'Nazywam się ', 'CV\n', "A'"]) {

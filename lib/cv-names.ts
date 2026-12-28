@@ -52,6 +52,8 @@ const CAPITAL = new RegExp('^\\p{Lu}', 'u');
 const LOWER = new RegExp('^\\p{Ll}', 'u');
 const SPACED_LETTERS = new RegExp('^\\p{L}(?: +\\p{L}){4,}$', 'u');
 const CAPITAL_PAIR = new RegExp('(?<![\\p{L}\\p{N}-])(\\p{Lu}[\\p{L}-]*) +(?=(\\p{Lu}[\\p{L}-]*))', 'gu');
+/** "CV Jan Przykładowy", "Imię Anna": the label is not a part of the name. */
+export const LABEL_WORD = /^(?:cv|imię|imie|imiona|nazwisko|name|surname)$/i;
 const capital = (word: string) => CAPITAL.test(word);
 const isFirstName = (word: string) => word.toLowerCase().split('-').some(part => FIRST_NAMES.has(part));
 const titleCase = (word: string) => PARTICLES.has(word) ? word
@@ -67,6 +69,20 @@ const person = (found: string[], reversed = false): PersonName | null => {
   if (found.length < 2) return null;
   const ordered = (reversed ? [...found.slice(1), found[0]] : found).map(titleCase);
   return { first: ordered[0], last: ordered.slice(1).join(' ') };
+};
+
+/** "Jan Przykładowy programista Java": the job title after the name is not a part of it. A capitalised job word that ends
+ * the value stays, because it may be the surname ("Jan Maria Kucharz"). */
+function withoutTitle(found: string[], isPlainWord: (word: string) => boolean) {
+  const end = found.findIndex((word, index) => index >= 2 && (isPlainWord(word)
+    ? !(capital(word) && index === found.length - 1)
+    : !capital(word) && !PARTICLES.has(word) && capital(found[0]) && capital(found[1])));
+  return end < 0 ? found : found.slice(0, end);
+}
+/** Same person written in any order. */
+export const sameName = (a: PersonName, b: PersonName) => {
+  const key = (name: PersonName) => `${name.first} ${name.last}`.toLowerCase().split(' ').sort().join(' ');
+  return key(a) === key(b);
 };
 
 type Labelled = { names: PersonName[]; parts: string[]; unread: boolean };
@@ -92,7 +108,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
         nextLine = true;
       }
       if (!value || WITHHELD.test(value)) continue;
-      const found = words(value);
+      const found = withoutTitle(words(value), isPlainWord);
       const known = found.some(isFirstName);
       const looksLikeName = found.length > 0 && !found.every(isPlainWord) && (known || found.every(word => capital(word) || PARTICLES.has(word)));
       if (kind === 'weak' || nextLine || !separated) {
@@ -102,7 +118,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
         if (!complete || (nextLine && !ONLY_WORDS.test(value))) continue;
         if (kind === 'weak' && !known) {
           // "Kandydat: Xymena Qwerty": unknown words count only as a whole short value without job or section words.
-          if (!ONLY_WORDS.test(value) || found.length > 4 || found.length < value.split(' ').length || found.some(isPlainWord)) continue;
+          if (!ONLY_WORDS.test(value) || found.length > 4 || found.length < words(value).length || words(value).length < value.split(' ').length || found.some(isPlainWord)) continue;
           if (!looksLikeName) { if (separated || nextLine) { result.parts.push(...found); result.unread = true; } continue; }
         } else if (!looksLikeName) continue;
       }
@@ -138,7 +154,7 @@ export function headerNames(text: string, isPlainWord: (word: string) => boolean
     for (const cell of line.slice(0, 2000).split(/[|•·,;:\t()]| [-–—] |\d+/)) {
       const part = clean(cell);
       if (!part || !ONLY_WORDS.test(part)) continue;
-      const list = part.split(' ');
+      const list = part.split(' ').filter(word => !LABEL_WORD.test(word));
       if (list.length < 2 || list.length > (list.some(word => PARTICLES.has(word)) ? 6 : 4) || !list.some(isFirstName)) continue;
       if (list.some(word => STOP.has(word.toLowerCase())) || list.filter(isPlainWord).length >= 2) continue;
       found.push(person(list)!);
