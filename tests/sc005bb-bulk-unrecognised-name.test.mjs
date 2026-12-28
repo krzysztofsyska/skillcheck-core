@@ -32,6 +32,18 @@ const recognised = [
   ['Imię: Jean Nazwisko: Martin', 'Jean', 'Martin'],
   ['Jean Martin\nImię: Jean\nNazwisko: Martin', 'Jean', 'Martin'],
   ['Imiona: Maria Anna\nNazwisko: Testowa', 'Maria Anna', 'Testowa'],
+  // Nazwisko przeniesione do następnej linii i nazwisko z kilku słów przed imieniem (uwagi Codex w PR #1100).
+  ['Imię: Anna\nNazwisko: Testowa-\nPrzykładowa', 'Anna', 'Testowa-Przykładowa'],
+  ['Nazwisko\nTestowa -\nPrzykładowa\nImię: Anna', 'Anna', 'Testowa-Przykładowa'],
+  ['Imię i nazwisko: Xymena Qwerty-\nTestowa', 'Xymena', 'Qwerty-Testowa'],
+  ['Imię i nazwisko: anna testowa-\nprzykładowa', 'Anna', 'Testowa-Przykładowa'],
+  ['Nazywam się Anna Testowa-\nPrzykładowa', 'Anna', 'Testowa-Przykładowa'],
+  ['Nazwisko i imię: Testowa-\nPrzykładowa Anna', 'Anna', 'Testowa-Przykładowa'],
+  ['Imię: Anna\nNazwisko: Testowa-\nTelefon: 600 700 800', 'Anna', 'Testowa'],
+  ['Nazywam się Anna Testowa', 'Anna', 'Testowa'],
+  ['Nazwisko i imię: Garcia Marquez Gabriel', 'Gabriel', 'Garcia Marquez'],
+  ['Nazwisko i imię: Testowa Anna Maria', 'Anna', 'Maria Testowa'],
+  ['Nazwisko i imię: van der Testowa Anna', 'Anna', 'van der Testowa'],
   ['Name: Anna Testowa', 'Anna', 'Testowa'],
   ['Dane osobowe: Jan Przykładowy, ur. 1990', 'Jan', 'Przykładowy'],
   ['Kandydat: Xymena Qwerty', 'Xymena', 'Qwerty'],
@@ -48,7 +60,7 @@ for (const [header, first, last] of recognised) {
     const saved = extract(`${header}\nDoświadczenie: Excel, SQL`);
     assert.equal(saved.name_detected, true);
     assert.deepEqual([saved.first_name, saved.last_name], [first, last]);
-    for (const part of [first, ...last.split(' ')].filter(word => word.length > 3)) {
+    for (const part of [first, ...last.split(/[ -]/)].filter(word => word.length > 3)) {
       assert.ok(!saved.redacted_text.toLowerCase().includes(part.toLowerCase()), `${part} zostało w tekście`);
     }
     assert.match(saved.redacted_text, /Doświadczenie: Excel, SQL/, 'treść potrzebna do oceny zostaje');
@@ -354,6 +366,10 @@ test('trasa: plik bez pewności co do nazwiska nie jest zapisywany ani kolejkowa
   assert.deepEqual(result.body, { phase: 'error', error_reason: 'bad_format' });
   assert.deepEqual(result.rpc, [{ name: 'cv_bulk_fail_item', args: { target_item: ids.itemId, reason: 'bad_format' } }]);
   assert.deepEqual(result.logs, []);
+});
+
+test('nazwisko i imię z trzech nieznanych słów: nie wiadomo, gdzie kończy się nazwisko, więc plik czeka na człowieka', () => {
+  assert.throws(() => extract('Nazwisko i imię: Qwerty Asdfgh Xymenna\nDoświadczenie: Excel, SQL'), held);
 });
 
 test('trasa: nazwisko z etykiety nie wychodzi w tekście dla AI', async () => {

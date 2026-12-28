@@ -60,6 +60,8 @@ const OTHER_WORD = /ojc|matk|rodzic|opiekun|przelozon|referent|referencj|osoby|p
 const FIELD_LABEL = new RegExp(String.raw`^(?:tel|telefon|e-?mail|adres|data|miejsce|miejscowosc|wiek|obywatelstwo|stanowisko|phone|address|date|nationality|position|plec|pesel)(?![\p{L}\p{N}])`, 'u');
 
 const INTRO = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:nazywam się|nazywam sie|mam na imię|mam na imie|my name is)(?![\p{L}\p{N}])[ \t:]*([^\n]{0,120})`, 'giu');
+// "Nazywam się Anna Testowa" alone in a line: the introduction is not a part of the name.
+const INTRO_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:nazywam się|nazywam sie|mam na imię|mam na imie|my name is)(?![\p{L}\p{N}])`, 'giu');
 const MAIDEN = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:z domu|z d\.|de domo|née)[ \t]{1,3}(\p{Lu}[\p{L}’'-]*)`, 'gu');
 // "Imię i nazwisko: nie podano" is an anonymous CV, not a name.
 const WITHHELD = new RegExp(String.raw`^(?:nie (?:podano|podaję|podaje|dotyczy)|brak|ukryt[eoay]|anonim\p{L}*|do wiadomości|usunięt[eoay]|zanonimizowan[eoay]|poufne|n/a|not provided|hidden|confidential|anonymous|dane osobowe)(?![\p{L}\p{N}])`, 'iu');
@@ -188,8 +190,10 @@ const person = (found: string[], reversed = false): PersonName | null => {
   if (found.length < 2) return null;
   // "Testowa Anna": the only known first name comes after the surname.
   const surnameFirst = reversed ? !(isFirstName(found[0]) && !isFirstName(found[found.length - 1])) : !isFirstName(found[0]) && isFirstName(found[found.length - 1]);
-  // "van der Testowa Anna": the particles belong to the surname.
-  const surname = surnameFirst ? found.findIndex(word => !isParticle(word)) + 1 : 0;
+  // "van der Testowa Anna", "Testowa Przykładowa Anna": everything before the first name is the surname.
+  const start = found.findIndex(word => !isParticle(word)) + 1;
+  const known = found.findIndex((word, index) => index >= start && isFirstName(word));
+  const surname = !surnameFirst ? 0 : known < 0 ? start : known;
   const ordered = [...found.slice(surname), ...found.slice(0, surname)].map(titleCase);
   return { first: ordered[0], last: ordered.slice(1).join(' ') };
 };
@@ -207,6 +211,21 @@ export const sameName = (a: PersonName, b: PersonName) => {
   const key = (name: PersonName) => `${name.first} ${name.last}`.toLowerCase().split(' ').sort().join(' ');
   return key(a) === key(b);
 };
+
+/** A word with a hyphen at the end of the line, the first word of the next line and the rest of that line. */
+const BROKEN_SURNAME = new RegExp(String.raw`(?<![\p{L}-])(\p{L}[\p{L}’']{1,60}) ?[-–—][ \t]*\n\s{0,20}(\p{L}[\p{L}’']{1,60})([^\n]{0,200})`, 'gu');
+
+/** The text with a surname broken at a hyphen put back in one line: "Testowa-" and "Przykładowa" below it. Only for finding
+ * names: the CV itself keeps its lines, so `halvesOf` gives the two halves of a found name to search for. */
+export function joinBrokenSurnames(source: string, isPlainWord: (word: string) => boolean) {
+  const halves = new Map<string, string[]>();
+  const text = source.replace(BROKEN_SURNAME, (all, before: string, after: string, rest: string) => {
+    if (isPlainWord(after) || isHeading(after + rest) || LABEL_WORD.test(after) || FIELD_LABEL.test(fold(after)) || /^\s*:/.test(rest)) return all;
+    halves.set(fold(`${before}-${after}`), [before, after]);
+    return `${before}-${after}${rest}`;
+  });
+  return { text, halvesOf: (parts: string[]) => parts.flatMap(part => halves.get(fold(part)) ?? []) };
+}
 
 /** The second part of a surname written with spaces around the hyphen: "Anna Testowa - Przykładowa". */
 const SPACED_SURNAME = new RegExp(String.raw`\p{L}(?: [-–—] ?|[-–—] )(\p{Lu}[\p{L}’']*)(?=\s*(?:$|[,|;(\t]))`, 'u');
@@ -318,6 +337,8 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
         if (own && section === 'candidate') { if (kind === 'first') first = found; else last = found; }
       } else {
         const name = person(found, kind === 'reversed');
+        // "Nazwisko i imię" with three unknown words: nobody can tell where the surname ends.
+        if (kind === 'reversed' && !found.some(isFirstName) && found.filter(word => !isParticle(word)).length > 2) result.partial = true;
         if (name) add(name, own, section);
         else if (kind !== 'weak') {
           result.parts.push(...found);
@@ -352,7 +373,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
  * `address`: "Stanisława Staszica 12" is more likely a street and "Maria Cosmetics" a company; removed, but never the candidate. */
 export function headerNames(text: string, isPlainWord: (word: string) => boolean) {
   const names: PersonName[] = [], inline: PersonName[] = [], role: PersonName[] = [], address: PersonName[] = [], parts: string[] = [];
-  const lines = text.split('\n').filter(value => value.trim()).slice(0, 15).map(line => withoutDegrees(withoutPatrons(line.slice(0, 2000))));
+  const lines = text.split('\n').filter(value => value.trim()).slice(0, 15).map(line => withoutDegrees(withoutPatrons(line.slice(0, 2000).replace(INTRO_WORDS, ''))));
   const single = (line = '') => { const word = clean(line).replace(/[\s,.-]+$/, ''); return ONLY_WORDS.test(word) && !word.includes(' ') ? word : ''; };
   const surname = (line?: string) => { const word = single(line); return word && capital(word) && !isPlainWord(word) && !isHeading(word) && !LABEL_WORD.test(word) && !isThing(word) ? word : ''; };
   for (let index = 0; index < lines.length; index++) {

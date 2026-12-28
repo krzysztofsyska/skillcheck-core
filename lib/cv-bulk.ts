@@ -1,5 +1,5 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, LABEL_WORD, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, joinBrokenSurnames, LABEL_WORD, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
   withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
@@ -286,8 +286,9 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   });
   // What the CV says above its first section describes the candidate. A later section may name a referee, an employer or a
   // skill: such a name is removed from the text, but it is not the candidate's when the header has one.
-  const { head, later, references } = splitHeader(text);
-  const labelled = labelledNames(text, isPlainWord);
+  const joined = joinBrokenSurnames(text, isPlainWord);
+  const { head, later, references } = splitHeader(joined.text);
+  const labelled = labelledNames(joined.text, isPlainWord);
   const known = headerNames(head, isPlainWord);
   // "Xymena Qwerty Specjalista ds. sprzedaży": the words before the job title.
   const startOf = (line: string) => {
@@ -350,7 +351,8 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const first = name?.first ?? 'Kandydat';
   const last = name?.last ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
-  const names = Array.from(new Set([...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])]));
+  const all = [...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])];
+  const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
   // A labelled value we read only in part would leave the rest of the name in the text.
   if (labelled.partial || names.length > MAX_NAME_PARTS) throw new BulkIntakeError('bad_format');
