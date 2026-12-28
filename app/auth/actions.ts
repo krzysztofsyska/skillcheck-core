@@ -18,7 +18,12 @@ export async function login(form: FormData) {
   const input = credentials(form);
   if (!input) redirect(withNext("/login?message=invalid", next));
   const client = await createClient();
-  const { error } = await client.auth.signInWithPassword(input);
+  let error: unknown;
+  // SC-005av (#1065): no answer, 5xx and 429 say nothing about the typed data. Every other refusal keeps the single
+  // "failed" text, so the page never reveals whether the account exists or only waits for confirmation.
+  try { ({ error } = await client.auth.signInWithPassword(input)); }
+  catch { redirect(withNext("/login?message=temporary", next)); }
+  if (isTemporaryAuthError(error)) redirect(withNext("/login?message=temporary", next));
   if (error) redirect(withNext("/login?message=failed", next));
   redirect(nextRedirectTarget(next, "/dashboard"));
 }

@@ -7,6 +7,7 @@ import { safeNextPath, withNext } from "../../lib/safe-next-path";
 const messages: Record<string, string> = {
   invalid: "Podaj poprawny e-mail i hasło.",
   failed: "Nie udało się zalogować. Sprawdź dane i potwierdzenie adresu e-mail lub spróbuj ponownie za chwilę.",
+  temporary: "Logowanie jest chwilowo niedostępne. Wpisane dane mogą być poprawne. Spróbuj ponownie za chwilę.",
   confirm: "Sprawdź skrzynkę i otwórz link potwierdzający w tej samej przeglądarce, w której tworzysz konto.",
   callback: "Nie udało się potwierdzić linku. Otwórz go w przeglądarce, w której rozpoczęto operację. Jeśli adres e-mail został już potwierdzony, zaloguj się hasłem. Dla wygasłego linku odzyskiwania hasła zamów nową wiadomość.",
   "link-temporary": "Usługa logowania chwilowo nie odpowiada. Adres e-mail mógł już zostać potwierdzony. Spróbuj za chwilę zalogować się hasłem. Jeśli link służył do zmiany hasła, zamów nową wiadomość.",
