@@ -7,7 +7,9 @@ export function candidateDocument(nonce:string) {
   let grant = location.hash.slice(1);
   const linked = grant !== '';
   history.replaceState(null,'',location.pathname);
-  let csrf = '', busy = false, version = 0, deadline = 0;
+  let csrf = '', busy = false, version = 0, deadline = 0, sending = false;
+  // Last text the server confirmed as the draft; null when a save or submission ended without confirmation.
+  let confirmed = '';
   const endpoint='/api/competency/attempt';
   const el=id=>document.getElementById(id);
   const failure=(status,operation)=>Object.assign(new Error(status),{operation});
@@ -20,10 +22,20 @@ export function candidateDocument(nonce:string) {
     if(!response.ok) throw failure(String(response.status),operation);
     return response.json();
   }
+  const unsaved=()=>sending||el('answer').value!==confirmed;
+  // Written only when the state changes, so a screen reader does not repeat it on every keystroke.
+  function mark() {
+    const text=sending?'Wysyłamy tekst. Nie zamykaj strony.':
+      confirmed===null?'Nie mamy potwierdzenia, że ten tekst jest zapisany. Skopiuj go, zanim odświeżysz lub zamkniesz stronę.':
+      unsaved()?'Masz niezapisane zmiany. Przepadną, jeśli zamkniesz lub odświeżysz stronę bez zapisania.':
+      'Brak niezapisanych zmian. Strona nie zapisuje sama: tekst, którego nie zapiszesz, przepadnie po jej zamknięciu.';
+    if(el('unsaved').textContent!==text) el('unsaved').textContent=text;
+  }
+  function send(operation,fields) {sending=true;mark();return call(operation,fields);}
   function show(view) {
     for(const id of ['start','work','receipt']) el(id).hidden=true;
     if(view.state==='submitted') {
-      el('answer').value='';el('receipt').hidden=false;el('message').textContent='Odpowiedź została przyjęta.';return;
+      el('answer').value=confirmed='';el('receipt').hidden=false;el('message').textContent='Odpowiedź została przyjęta.';return;
     }
     if(view.state==='not_started') {
       el('start').hidden=false;el('message').textContent='Czas na wykonanie: '+view.durationMinutes+' min. Licznik ruszy po rozpoczęciu.';return;
@@ -35,7 +47,8 @@ export function candidateDocument(nonce:string) {
     el('title').textContent=view.test.title;el('instructions').textContent=view.test.instructions;
     // Mirrors polishDateTime() in lib/polish-date-time.ts (SC-014f): Polish time, zone named, device zone ignored.
     el('output').textContent=view.test.expectedOutput;el('until').textContent=new Date(deadline).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'long',timeStyle:'short'})+' (czasu polskiego)';
-    el('answer').value=view.draft.text;version=view.draft.version;el('work').hidden=false;
+    // Read back: a textarea normalises line breaks.
+    el('answer').value=view.draft.text;confirmed=el('answer').value;version=view.draft.version;el('work').hidden=false;
     el('message').textContent='Wpisz odpowiedź. Możesz zapisać szkic przed wysłaniem.';
   }
   // Only refusals the candidate can act on get their own text. Server reasons (shortlist, revoked, expired) are never named.
@@ -56,20 +69,24 @@ export function candidateDocument(nonce:string) {
         'Nie udało się potwierdzić operacji. Zachowaj treść i odśwież stronę, aby sprawdzić stan.');
       // Unknown mutation outcome: never retry automatically; keep a selectable copy of unsent text.
       const answer = el('answer').value;
-      if (answer) { el('recovery-text').value = answer; el('recovery').hidden = false; }
+      if (answer) { confirmed = null; el('recovery-text').value = answer; el('recovery').hidden = false; }
       return;
-    }finally{busy=false;}
+    }finally{busy=sending=false;mark();}
     el('controls').disabled=false;
   }
   document.addEventListener('DOMContentLoaded',()=>{
+    el('answer').oninput=mark;
+    // The browser shows its own question; returnValue is for browsers that ignore preventDefault here.
+    globalThis.onbeforeunload=event=>{if(unsaved()){event.preventDefault();event.returnValue=true;}};
     el('begin').onclick=()=>run(async()=>show(await call('start',{requestKey:crypto.randomUUID()})));
     el('save').onclick=()=>run(async()=>{
-      const result=await call('save',{draft:el('answer').value,expectedVersion:version,requestKey:crypto.randomUUID()});
-      version=result.version;el('message').textContent='Szkic zapisany.';
+      const draft=el('answer').value;
+      const result=await send('save',{draft,expectedVersion:version,requestKey:crypto.randomUUID()});
+      version=result.version;confirmed=draft;el('message').textContent='Szkic zapisany.';
     });
     el('submit').onclick=()=>run(async()=>{
       if(!el('answer').value.trim()){el('message').textContent='Wpisz odpowiedź przed wysłaniem.';return;}
-      show(await call('submit',{answer:{workSample:el('answer').value},requestKey:crypto.randomUUID()}));
+      show(await send('submit',{answer:{workSample:el('answer').value},requestKey:crypto.randomUUID()}));
     });
     run(async()=>{
       try {
@@ -85,10 +102,11 @@ export function candidateDocument(nonce:string) {
 <fieldset id="controls" disabled><legend>Twoja próba</legend><section hidden id="start"><button id="begin">Rozpocznij zadanie</button></section>
 <section hidden id="work"><h2>Instrukcja</h2><p id="instructions"></p><h3>Oczekiwany rezultat</h3><p id="output"></p>
 <p>Termin: <time id="until"></time></p><label>Twoja odpowiedź <textarea maxlength="20000" id="answer" rows="12"></textarea></label>
+<p role="status" id="unsaved"></p>
 <button id="save">Zapisz szkic</button><button id="submit">Wyślij odpowiedź ostateczną</button></section>
 <p id="receipt" hidden>Możesz zamknąć tę stronę.</p></fieldset>
 <section id="recovery" hidden><h2>Kopia odpowiedzi do skopiowania</h2>
-<p>Skopiuj poniższy tekst przed odświeżeniem. Nie wysyłaj go ponownie bez sprawdzenia stanu zadania.</p>
+<p>Skopiuj poniższy tekst przed odświeżeniem. Przeglądarka może zapytać, czy opuścić stronę: potwierdź dopiero po skopiowaniu. Nie wysyłaj go ponownie bez sprawdzenia stanu zadania.</p>
 <label>Twoja zachowana odpowiedź<textarea id="recovery-text" readonly rows="12"></textarea></label></section>
 <noscript>Ta strona wymaga JavaScript.</noscript></main></body></html>`;
 }
