@@ -13,6 +13,7 @@ import * as bulkActions from '../lib/cv-bulk-actions.ts';
 import * as bulkExtract from '../lib/cv-bulk-extract.ts';
 import * as cvOcr from '../lib/cv-ocr.ts';
 import * as cvText from '../lib/cv-text.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = { companyId: uuid(1), recruitmentId: uuid(2), batchId: uuid(3), itemId: uuid(4) };
@@ -111,6 +112,7 @@ async function move(options, companyId = ids.companyId) {
     'lib/cv-bulk-actions': bulkActions,
     'lib/cv-bulk-server': { pumpWithSession: db.pumpWithSession },
     'lib/screening-dispatch': { screeningAiUserEnabled: () => true },
+    'lib/write-result': writeResult,
   });
   const form = new FormData();
   form.set('group', 'review');
