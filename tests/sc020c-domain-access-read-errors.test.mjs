@@ -77,6 +77,7 @@ function setup({ reads = {}, user = { id: ownerId }, rpcError = null } = {}) {
     [lib + 'company-access']: access,
     [lib + 'action-access']: load('lib/action-access.ts', next),
     [lib + 'tenant-domains']: tenant,
+    [lib + 'write-result']: load('lib/write-result.ts'),
     [lib + 'tenant-domain-verifier']: {
       checkDomain: async (deps, cid, id) => { checks.push([cid, id]); return { result: 'checked', tls: true, status: 'verified' }; },
     },
