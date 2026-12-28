@@ -261,6 +261,18 @@ test('przygotowanie podglądu nie jest zapisem żądania: utrata połączenia za
   assert.equal((await submits[0]({}, formOf({ scope_kind: 'candidate_record' }))).error, 'Nie otrzymano potwierdzenia. Sprawdź status lub ponów bez zmiany formularza.');
 });
 
+test('utrata połączenia przy przygotowaniu podglądu jest widoczna na ekranie', async () => {
+  const submits = [];
+  let states = [{}, {}];
+  const forms = loadForms({ issueErasureTicket: lost, authorizeErasure() {} },
+    { useActionState(callback) { submits.push(callback); return [states[(submits.length - 1) % 2], () => {}, false]; } });
+  // Ekran kandydata zawsze podaje wersję; stan po utracie połączenia jej nie niesie.
+  const html = () => renderToStaticMarkup(React.createElement(forms.ErasureAuthorization, { companyId, candidateId, version: 0 }));
+  html();
+  states = [await submits[0]({}, formOf({ scope_kind: 'candidate_record' })), {}];
+  assert.match(html(), /role="alert">Nie otrzymano potwierdzenia\. Sprawdź status lub ponów bez zmiany formularza\./);
+});
+
 test('zapis zasad albo zakresu osoby unieważnia podgląd, ale nie kasuje pamięci o nieznanym wyniku zatwierdzenia', async () => {
   // Klucz zmieniany z wersją montowałby część zatwierdzenia od nowa, z pustym stanem.
   const Authorization = () => null;

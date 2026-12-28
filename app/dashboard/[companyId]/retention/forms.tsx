@@ -19,7 +19,8 @@ function Feedback({state}:{state:LifecycleState}){return <>{state.error&&<p role
 // pamięć o nieznanym wyniku zatwierdzenia (SC-010j, #1017).
 export function ErasureAuthorization({companyId,candidateId,version}:{companyId:string;candidateId:string;version?:number}){
  const [latest,prepare,preparing]=useLifecycleAction(async(previous,form)=>({...await issueErasureTicket(companyId,candidateId,previous,form),version}));
- const preview:LifecycleState=latest.version===version?latest:{};
+ // Po utracie połączenia stan nie ma wersji ani podglądu, tylko komunikat, który ma być widoczny.
+ const preview:LifecycleState=latest.version===undefined||latest.version===version?latest:{};
  const [state,authorize,pending]=useLifecycleAction(authorizeErasure.bind(null,companyId),unknownAuthorize);
  const router=useRouter();
  useEffect(()=>{if(state.saved&&state.requestId){router.replace(`/dashboard/${companyId}/retention`);router.refresh()}},[state.saved,state.requestId,companyId,router]);
