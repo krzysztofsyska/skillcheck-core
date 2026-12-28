@@ -7,7 +7,7 @@ import {
   BULK_MAX_ZIP_BYTES, BULK_OCR_UPLOAD_CONCURRENCY, BULK_UPLOAD_CONCURRENCY, bulkFileKind, bulkMayNeedOcr, displayFileName, isIgnoredZipEntry,
   type BulkFileMeta,
 } from '../../../../../../lib/cv-bulk';
-import { createBatchCloser } from '../../../../../../lib/cv-bulk-close';
+import { batchUnknown, createBatchCloser } from '../../../../../../lib/cv-bulk-close';
 import { closeBulkUpload, createBulkBatch } from './actions';
 
 type Picked = { name: string; size: number; blob: Blob };
@@ -30,6 +30,8 @@ export function BulkUploader(props: Props) {
   // One request key per selected file set: a repeated click or a retry after an error reuses the
   // same batch instead of reserving package slots twice. A new pick gets a new key.
   const requestKey = useRef<string | null>(null);
+  // SC-005at (#1044): an attempt with this key may have created the batch, so later messages must not deny it.
+  const createUnknown = useRef(false);
   const startLock = useRef(false);
   // Set when the upload finished but closing the batch was not confirmed. Retrying only repeats the close
   // of this same batch: never a new batch, a re-upload or a new request key.
@@ -39,6 +41,7 @@ export function BulkUploader(props: Props) {
   async function pick(list: FileList | null) {
     setProblem(null); setConfirmed(false);
     requestKey.current = null;
+    createUnknown.current = false;
     if (!list?.length) { setFiles([]); return; }
     setReading(true);
     const picked: Picked[] = [];
@@ -93,10 +96,11 @@ export function BulkUploader(props: Props) {
     requestKey.current ??= crypto.randomUUID();
     const meta: BulkFileMeta[] = files.map(f => ({ name: f.name, kind: bulkFileKind(f.name), size: f.size }));
     let created: Awaited<ReturnType<typeof createBulkBatch>>;
-    try { created = await createBulkBatch(props.companyId, props.recruitmentId, requestKey.current, meta); }
-    catch { created = { error: 'Nie udało się utworzyć paczki. Sprawdź połączenie i spróbuj ponownie.' }; }
+    try { created = await createBulkBatch(props.companyId, props.recruitmentId, requestKey.current, meta, createUnknown.current); }
+    catch { created = { error: batchUnknown, unknown: true }; }
     if (created.error || !created.batchId || !created.items) {
-      setProblem(created.error ?? 'Nie udało się utworzyć paczki.');
+      if (created.unknown) createUnknown.current = true;
+      setProblem(created.error ?? batchUnknown);
       startLock.current = false; setStarting(false);
       return;
     }
