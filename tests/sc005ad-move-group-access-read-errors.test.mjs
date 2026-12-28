@@ -10,6 +10,7 @@ import { Module, createRequire } from 'node:module';
 import ts from 'typescript';
 import * as bulk from '../lib/cv-bulk.ts';
 import * as bulkActions from '../lib/cv-bulk-actions.ts';
+import * as writeResult from '../lib/write-result.ts';
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const companyId = uuid(1), recruitmentId = uuid(2), applicationId = uuid(3), USER = uuid(4);
@@ -61,6 +62,7 @@ function setup(reads = {}, user = { id: USER }) {
     [lib + 'cv-bulk-actions']: bulkActions,
     [lib + 'cv-bulk-server']: { pumpWithSession: async () => {} },
     [lib + 'screening-dispatch']: { screeningAiUserEnabled: () => true },
+    [lib + 'write-result']: writeResult,
   });
   const form = new FormData();
   form.set('group', 'review');
