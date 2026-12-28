@@ -6,18 +6,20 @@ import { readCvInput, suggestRedaction, validateCvText } from "../../../../../..
 import type { EditorState } from "../../../../../../lib/position-fields";
 import { writeRejected } from "../../../../../../lib/write-result";
 
+const candidateReadFailed = "Nie zapisano CV z powodu chwilowego błędu. Spróbuj ponownie.";
 const path = (companyId: string, candidateId: string) => `/dashboard/${companyId}/candidates/${candidateId}/cv`;
 const failed = "Nie udało się zapisać CV. Sprawdź, czy moduł CV jest już uruchomiony. Dane pozostały w formularzu.";
 const unknownCv = "Nie wiemy, czy CV zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie CV tego kandydata, czy nowe CV jest na liście dokumentów.";
 
-export async function addCv(companyId: string, candidateId: string, _state: EditorState, form: FormData): Promise<EditorState> {
+export async function addCv(companyId: string, candidateId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));
-  if (!access) return { error: accessReadFailed };
+  // SC-005al (#965): po nieznanym wyniku chwilowy błąd odczytu nie może mówić „nie zapisano”.
+  if (!access) return { error: state.error === unknownCv ? unknownCv : accessReadFailed };
   const {client,canEdit} = access;
   if (!canEdit) return {error:"Masz dostęp tylko do odczytu."};
   const {data:candidate,error} = await client.from('candidates').select('first_name,last_name').eq('company_id',companyId).eq('id',candidateId).maybeSingle();
   // SC-005v (#835): chwilowy błąd odczytu to nie brak wiersza; 22P02 (zły uuid) nie jest chwilowy.
-  if (error && error.code !== '22P02') return {error:"Nie zapisano CV z powodu chwilowego błędu. Spróbuj ponownie."};
+  if (error && error.code !== '22P02') return {error: state.error === unknownCv ? unknownCv : candidateReadFailed};
   if (error || !candidate) return {error:"Nie znaleziono kandydata w tej firmie."};
   let source_text;
   try { source_text = await readCvInput(form); }
