@@ -33,7 +33,7 @@ async function candidatePage(t,e){
  origin='https://127.0.0.1:'+server.address().port;
  broker=createCompetencyBroker({enabled:true,expectedOrigin:origin,csrfKey:randomBytes(32),sourceKey:randomBytes(32),
   trustedSource:()=> '127.0.0.1',
-  limiter:{consume:(source,window)=>e.call('private.consume_competency_rate_limit',[source,window])},
+  limiter:{consume:(sourceFor,window)=>e.call('private.consume_competency_rate_limit',[sourceFor(window),window])},
   acquire:async()=>({query:(sql,values)=>e.db.query(sql,values),release(){}})});
  const browser=await chromium.launch({headless:true,executablePath:process.env.SKILLCHECK_TEST_CHROME});t.after(()=>browser.close());
  const page=await browser.newPage({ignoreHTTPSErrors:true});

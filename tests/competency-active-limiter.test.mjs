@@ -43,7 +43,8 @@ test('C2: exact gateway audit and production limiter adapter admit only the adde
   const pool={waitingCount:0,on(){},connect:async()=>({query:(sql,args)=>db.query(sql,args),release(){released=true;}})};
   const limiter=createPostgresSharedLimiter(pool,user);
   const window=(await db.query('select floor(extract(epoch from clock_timestamp())/60)::bigint w')).rows[0].w;
-  assert.equal(await limiter.consume('d'.repeat(64),Number(window)),true);assert.equal(released,true);
+  assert.equal(await limiter.consume(()=>'d'.repeat(64),Number(window)),true);assert.equal(released,true);
   await assert.rejects(db.query('select * from competency_runtime.rate_window'),e=>e.code==='42501');
  }finally{await db.exec('set session authorization '+admin+';set role '+admin);await db.exec('drop role '+user);}
 });
+import './sc014ad-rate-limit-minute-boundary-database.test.mjs';
