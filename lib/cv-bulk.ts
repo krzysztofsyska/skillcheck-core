@@ -275,8 +275,8 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   redact: (text: string, names: string[]) => string): BulkExtraction {
   // Same normalisation as the redactor: digits or names split by invisible characters, Unicode
   // hyphens or non-breaking spaces must be found and redacted.
-  // The normalisation drops a soft hyphen, but at the end of a line it says that the word continues below.
-  text = normalizeForRedaction(text.replace(/\u00AD(?=[ \t]*\n)/g, '-')).replace(/\u2010/g, '-');
+  // The normalisation drops a soft hyphen, but at the end or the start of a line it says that a word is broken.
+  text = normalizeForRedaction(text.replace(/\u00AD(?=[ \t]*\n)|(?<=\n[ \t]{0,20})\u00AD/g, '-')).replace(/[\u2010\u2212]/g, '-');
   const email = detectEmail(text);
   const phone = detectPhone(text);
   const isPlainWord = (word: string) => isJobWord(word) || HEADING.test(word);

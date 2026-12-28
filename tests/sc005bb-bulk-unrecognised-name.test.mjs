@@ -379,6 +379,40 @@ for (const text of [
   });
 }
 
+// Nazwisko w nagłówku bez etykiety też może przechodzić do następnej linii.
+const header = '\nTelefon: 600 700 800\nanna.kowalska@example.com' + rest;
+for (const text of [
+  'Anna Kowalska\n-Nowak', 'Anna Kowalska\n\u2011Nowak', 'Anna Kowalska\n\u00ADNowak', 'Anna Kowalska\n–Nowak', 'Anna Kowalska\n- Nowak', 'Anna Kowalska\n-Kucharz', 'Anna Kowalska\n-Nowak\n- Excel',
+  'Anna Kowalska-\nKucharz', 'Anna Kowalska\u2011\nKucharz', 'Anna Kowalska\u00AD\nKucharz', 'Xymena Qwerty-\nKucharz',
+  'Anna Maria\nKowalska', 'Brajan Maria\nKowalski', 'Jan van der\nTestowy', 'Anna\nMaria Kowalska', 'Brajan\nvan der Kowalski', 'ANNA\nKOWALSKA\n-NOWAK', 'mgr Anna Kowalska\n-Nowak', 'CV\nAnna Kowalska\n-Nowak',
+]) {
+  test(`nazwisko z nagłówka przechodzi do następnej linii, plik jest zatrzymany: ${JSON.stringify(text)}`, () => {
+    for (const end of [header, rest]) assert.throws(() => extract(text + end), held);
+  });
+}
+
+for (const [text, expected] of [
+  ['Anna Kowalska-\nNowak', 'Anna Kowalska-Nowak'], ['Anna Kowalska\u2011\nNowak', 'Anna Kowalska-Nowak'], ['Anna Kowalska\u00AD\nNowak', 'Anna Kowalska-Nowak'],
+]) {
+  test(`nazwisko z nagłówka w dwóch liniach jest usunięte w całości: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + header);
+    assert.equal(identity(saved), expected);
+    assert.doesNotMatch(saved.redacted_text, /Anna|Kowalska|Nowak/i);
+  });
+}
+
+// Punkt listy, stanowisko albo miasto pod nazwiskiem to zwykła treść CV.
+for (const below of ['- Excel', '- Księgowa', '- Komunikatywność\n- Punktualność', '-Komunikatywność\n-Punktualność', '-Excel', '– Kierowca –', '• Excel', 'Spawaczka', 'Kraśnik', 'Kraśnik, ul. Polna 5']) {
+  test(`treść pod nazwiskiem z nagłówka nie zatrzymuje CV: ${JSON.stringify(below)}`, () => {
+    for (const end of [header, rest]) {
+      const saved = extract(`Anna Kowalska\n${below}${end}`);
+      assert.equal(identity(saved), 'Anna Kowalska');
+      assert.ok(saved.redacted_text.includes(below), 'treść zostaje');
+      assert.doesNotMatch(saved.redacted_text, /Anna|Kowalska/);
+    }
+  });
+}
+
 // --- trasa wgrywania -------------------------------------------------------------------------------------------------
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = { companyId: uuid(1), recruitmentId: uuid(2), batchId: uuid(3), itemId: uuid(4) };

@@ -212,7 +212,7 @@ export const sameName = (a: PersonName, b: PersonName) => {
 };
 
 /** A word with a hyphen at the end of the line, the first word of the next line and the rest of that line. */
-const BROKEN_SURNAME = new RegExp(String.raw`(?<![\p{L}-])(\p{L}[\p{L}’']{1,60}) ?[-–—][ \t]*\n\s{0,20}(\p{L}[\p{L}’']{1,60})([^\n]{0,200})`, 'gu');
+const BROKEN_SURNAME = new RegExp(String.raw`(?<![\p{L}-]|[-–—] )(\p{L}[\p{L}’']{1,60}) ?[-–—][ \t]*\n\s{0,20}(\p{L}[\p{L}’']{1,60})([^\n]{0,200})`, 'gu');
 
 /** The text with a surname broken at a hyphen put back in one line: "Testowa-" and "Przykładowa" below it. Only for finding
  * names: the CV itself keeps its lines, so `halvesOf` gives the two halves of a found name to search for. */
@@ -391,6 +391,8 @@ const PIECES = new RegExp(String.raw`[^\p{L}\p{M} .’'-]+|\.(?= |$)| [-–—]+
 const NEXT_WORD = new RegExp(`^[ ,/(]*(${WORD})\\.?`, 'u');
 const ANY_WORD = new RegExp(WORD, 'gu');
 const SENTENCE_WORD = /(?:[aoę]ne|rte|ęte|nie|ych|ego|ują|uje|ada)$/i;
+const HYPHEN_TAIL = /[-–—]\s*$/;
+const ATTACHED = /^\s*[-–—][^\s\-–—]/;
 const HYPHEN_START = /^\s*[-–—]/;
 const ADDRESS = /(?:[ ,]ul\.|\d{2}-\d{3})/i;
 const STREET = /^(?:ul|al|os|pl)\. ?/i;
@@ -421,6 +423,15 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
   /** This line says something else: a heading, another field, contact data, a date or nothing. */
   const otherField = (line: string) => !line || isLabel(line) || isHeading(line) || WITHHELD.test(line) || FIELD_LABEL.test(fold(line)) || !ANY_LETTER.test(line.charAt(0))
     || /^[^:\n]{1,40}:/.test(line) || STREET.test(line) || /^\S*@/.test(line);
+  /** The line below a name starts with a hyphen: the rest of the surname ("-Nowak"), not an item of a list ("- Excel", "- Księgowa",
+   * or two items written the same way, "-Komunikatywność" and "-Punktualność") and not a framed job title ("– Kierowca –"). */
+  const isBroken = (line: string, following = '') => {
+    const list = piecesOf(nameValue(line))[0] ?? [];
+    if (list.length !== 1) return false;
+    const attached = ATTACHED.test(line), item = attached ? ATTACHED.test(following) : HYPHEN_START.test(following);
+    if (item || (HYPHEN_TAIL.test(line) && explained(list[0]))) return false;
+    return isGone(list[0]) || (unknown(list[0]) && (attached || capital(list[0]))) || (attached && (isPlainWord(list[0]) || TITLES.has(fold(list[0]))));
+  };
   const labels = labelsIn(text);
   const hasSurname = labels.some(label => label.kind === 'last' && label.own);
   const hasFirstName = labels.some(label => label.kind === 'first' && label.own && isGone(label.value.split(' ')[0]));
@@ -487,18 +498,47 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
     const hyphen = HYPHEN_START.test(after[index] ?? '');
     if (list.length === 1) {
       if (run.some(word => word.toLowerCase() === list[0].toLowerCase())) return false;
+      // Below a title ("CV") the name stands in its own line, like any header name.
+      if (hyphen && weak && nextLine && !separated) return isBroken(after[index] ?? '', after[index + 1]);
       // A whole name in a cell of a table ends there.
       if (inRow && !open && !hyphen) return false;
       // "CV", the name and "Kraśnik, ul. Polna 5" below it: an address.
-      if (weak && nextLine && !open && !hyphen && ADDRESS.test(next)) return false;
+      if (weak && nextLine && ADDRESS.test(next)) return false;
       return (capital(list[0]) || !capital(run[0])) && (isGone(list[0]) || unknown(list[0]) || ((open || hyphen) && (isPlainWord(list[0]) || TITLES.has(fold(list[0])))));
     }
     return open && !list.every(isGone) && pairIn(list);
+  };
+  /** The same question for a name in its own header line, without a label. Here a word below the name is usually a job or a
+   * town, so only a hyphen, a particle or a line that ends with a given name says that the surname goes on. */
+  const headerGoesOn = () => {
+    const lines = text.split('\n').filter(line => line.trim());
+    return lines.slice(0, 15).some((line, index) => {
+      const words = nameValue(line).replace(/\s*[-–—]+$/, '').split(' ');
+      const next = lines[index + 1] ?? '', last = words[words.length - 1];
+      if (words.length > 6 || !capital(words[0]) || !ONLY_WORDS.test(words.join(' ')) || isLabel(clean(line)) || !words.every(word => (isGone(word) || isParticle(word) || unknown(word)))) return false;
+      const tail = line.match(/(\s*)[-–—]+\s*$/), list = piecesOf(nameValue(next))[0] ?? [];
+      const read = words.every(word => isGone(word) || isParticle(word));
+      // "Xymena Qwerty-" and "Jan van der" are not read as names at all.
+      if (words.length > 1 && !HYPHEN_START.test(line) && (isParticle(last) || (tail && !read))) return true;
+      if (!list.length || otherField(clean(next))) return false;
+      if (words.length === 1 && !/^(?:first|last)$/.test(labelOf(clean(lines[index - 1] ?? '')) ?? '')) {
+        // "Anna" above "Maria Testowa", "Brajan" above "van der Testowy".
+        if (list.length > 1 && (isFirstName(last) ? isGone(list[0]) || isParticle(list[0]) : isParticle(list[0]) && !capital(list[0]))) return true;
+      }
+      if (!read) return false;
+      // "Jan Przykładowy -" above "Programista" is a name and a job; "Anna Testowa-" above "Kucharz" is a surname.
+      if (tail) return !tail[1] || !explained(list[0]);
+      if (HYPHEN_START.test(next)) return isBroken(next, lines[index + 2]);
+      // "Anna Maria" above "Testowa"
+      if (words.length < 2 || !isFirstName(last) || ADDRESS.test(next) || words.some(word => word.toLowerCase() === list[0].toLowerCase())) return false;
+      return list.length === 1 ? capital(list[0]) && (unknown(list[0]) || isGone(list[0])) : !list.every(isGone) && words.every(isFirstName) && pairIn(list);
+    });
   };
   for (const label of labels) {
     // The father's first name is not the candidate's.
     if ((label.own || label.kind !== 'first') && holds(label)) return true;
   }
+  if (headerGoesOn()) return true;
   for (const match of Array.from(text.matchAll(INTRO))) {
     const value = clean(match[1]);
     const after = text.slice(match.index + match[0].length).slice(0, 500).split('\n').slice(1).filter(line => line.trim());
