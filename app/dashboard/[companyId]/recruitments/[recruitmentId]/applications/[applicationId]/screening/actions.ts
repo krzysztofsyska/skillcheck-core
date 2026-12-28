@@ -4,9 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { accessForSave, accessReadFailed } from '../../../../../../../../lib/action-access';
 import { verifySnapshotQuotes } from '../../../../../../../../lib/screening-evidence';
 import { companyAccess } from '../../../../../../../../lib/company-access';
-import { loadScreeningContext, runScreeningCommand, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
+import { loadScreeningContext, runScreeningCommand, ScreeningCommandError, ScreeningNotFoundError } from '../../../../../../../../lib/screening-flow';
 import { dispatchScreeningWorker, screeningAiUserEnabled } from '../../../../../../../../lib/screening-dispatch';
-import { checkReview, evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
+import { analysisUnknown, checkAnalysis, checkReview, evidenceReviewError, isUuid, readScreeningReview, screeningPath, type ScreeningFormState, type ScreeningRoute } from '../../../../../../../../lib/screening-ui';
 import { shortlistCheck, shortlistFailure, shortlistUnknown } from '../../../../../../../../lib/screening-shortlist';
 import { afterUnknown, retryRefused, writeRejected } from '../../../../../../../../lib/write-result';
 
@@ -22,26 +22,36 @@ const failures = (state: ScreeningFormState, unknown: string, check: string) => 
   unread: (text: string): ScreeningFormState => state.unknown ? { error: unknown, unknown: true } : { error: text },
 });
 
-export async function startAnalysis(route: ScreeningRoute, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+// SC-005as (#1039): nieudane zlecenie analizy; po wyniku nieznanym także brak limitu i odmowy przypominają o wcześniejszej próbie.
+const analysisFailures = (state: ScreeningFormState) => failures(state, analysisUnknown, checkAnalysis);
+function analysisFailure(state: ScreeningFormState, error: unknown, fallback: string): ScreeningFormState {
+  const { refused, unread } = analysisFailures(state);
+  const text = error instanceof Error ? error.message : fallback;
+  if (!(error instanceof ScreeningCommandError)) return refused(text);
+  if (error.kind === 'unknown') return { error: analysisUnknown, unknown: true };
+  return error.kind === 'unread' ? unread(text) : refused(text, retryRefused);
+}
+
+export async function startAnalysis(route: ScreeningRoute, previous: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: 'Nie rozpoczęto analizy z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!access) return analysisFailures(previous).unread('Nie rozpoczęto analizy z powodu chwilowego błędu. Spróbuj ponownie.');
   const { client, canEdit } = access;
   try {
     const state = await runScreeningCommand({ client, canEdit, route, enabled: screeningAiUserEnabled(), command: 'start', upgrade: form.get('upgrade') === 'evidence', idempotencyKey: String(form.get('requestId') ?? ''), dispatch: dispatchScreeningWorker });
     revalidatePath(screeningPath(route));
     return state;
-  } catch (error) { return { error: error instanceof Error ? error.message : 'Nie udało się rozpocząć analizy.' }; }
+  } catch (error) { return analysisFailure(previous, error, 'Nie udało się rozpocząć analizy.'); }
 }
 
-export async function retryAnalysis(route: ScreeningRoute, analysisId: string, _state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
+export async function retryAnalysis(route: ScreeningRoute, analysisId: string, previous: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
   const access = await accessForSave(companyAccess(route.companyId));
-  if (!access) return { error: 'Nie ponowiono analizy z powodu chwilowego błędu. Spróbuj ponownie.' };
+  if (!access) return analysisFailures(previous).unread('Nie ponowiono analizy z powodu chwilowego błędu. Spróbuj ponownie.');
   const { client, canEdit } = access;
   try {
     const state = await runScreeningCommand({ client, canEdit, route, enabled: screeningAiUserEnabled(), command: 'retry', analysisId, idempotencyKey: String(form.get('requestId') ?? ''), dispatch: dispatchScreeningWorker });
     revalidatePath(screeningPath(route));
     return state;
-  } catch (error) { return { error: error instanceof Error ? error.message : 'Nie udało się ponowić analizy.' }; }
+  } catch (error) { return analysisFailure(previous, error, 'Nie udało się ponowić analizy.'); }
 }
 
 export async function reviewAnalysis(route: ScreeningRoute, analysisId: string, state: ScreeningFormState, form: FormData): Promise<ScreeningFormState> {
