@@ -5,10 +5,13 @@ import vm from 'node:vm';
 import { candidateDocument } from '../lib/competency-candidate-document.ts';
 import { polishDateTime } from '../lib/polish-date-time.ts';
 
+// The candidate asks to submit, then confirms. Nothing is awaited in between, so callers see the check start.
+const submit = get => { get('submit').onclick(); return get('confirm').onclick(); };
+
 test('candidate can open an invitation, start, save and submit one attempt', async () => {
   const nodes = new Map();
   const get = id => {
-    if (!nodes.has(id)) nodes.set(id, {});
+    if (!nodes.has(id)) nodes.set(id, { focus() {} });
     return nodes.get(id);
   };
   const requests = [];
@@ -48,7 +51,7 @@ test('candidate can open an invitation, start, save and submit one attempt', asy
   assert.equal(get('answer').value, 'Pierwsza hipoteza');
   get('answer').value = 'Odpowiedź';
   await get('save').onclick();
-  await get('submit').onclick();
+  await submit(get);
   assert.deepEqual(requests.map(row => row.operation), ['bootstrap','exchange','inspect','start','save','inspect','submit']);
   assert.equal(requests[1].token, token);
   assert.equal(requests[4].expectedVersion, 2);
@@ -62,7 +65,7 @@ test('uncertain save or submit preserves a selectable copy and never retries the
   for (const operation of ['save', 'submit']) {
     const nodes = new Map();
     const get = id => {
-      if (!nodes.has(id)) nodes.set(id, {});
+      if (!nodes.has(id)) nodes.set(id, { focus() {} });
       return nodes.get(id);
     };
     const requests = [];
@@ -94,7 +97,7 @@ test('uncertain save or submit preserves a selectable copy and never retries the
     await new Promise(resolve => setImmediate(resolve));
     await get('begin').onclick();
     get('answer').value = 'Odpowiedź przygotowana przed awarią.';
-    await get(operation).onclick();
+    await (operation === 'submit' ? submit(get) : get(operation).onclick());
     assert.equal(get('answer').value, 'Odpowiedź przygotowana przed awarią.');
     assert.equal(get('recovery').hidden, false);
     assert.equal(get('recovery-text').value, 'Odpowiedź przygotowana przed awarią.');
@@ -109,7 +112,7 @@ test('uncertain save or submit preserves a selectable copy and never retries the
 async function deadlineHarness(candidateDocumentFn, vmModule, deadlineAt) {
   const nodes = new Map();
   const get = id => {
-    if (!nodes.has(id)) nodes.set(id, {});
+    if (!nodes.has(id)) nodes.set(id, { focus() {} });
     return nodes.get(id);
   };
   let ready;
@@ -192,7 +195,7 @@ test('unreadable candidate deadline still ends in the current error and shows no
 async function openCandidatePage({ hash = '', replies = {}, edit }) {
   const nodes = new Map();
   const get = id => {
-    if (!nodes.has(id)) nodes.set(id, {});
+    if (!nodes.has(id)) nodes.set(id, { focus() {} });
     return nodes.get(id);
   };
   const requests = [];
@@ -245,6 +248,7 @@ async function openCandidatePage({ hash = '', replies = {}, edit }) {
   return { get, requests, asks, message: () => get('message').textContent };
 }
 
+const textDraftSaved = 'Szkic zapisany. Odpowiedź nie jest jeszcze wysłana.';
 const linkHash = 'grant=' + 'f'.repeat(64);
 const textOpening409 = 'Stan zadania zmienił się lub czas minął. Zachowaj swoją odpowiedź i odśwież stronę.';
 const textGeneric = 'Nie udało się potwierdzić operacji. Zachowaj treść i odśwież stronę, aby sprawdzić stan.';
@@ -316,7 +320,7 @@ test('save or submit 404 says nothing was saved and keeps the recovery copy', as
       edit: async get => {
         await get('begin').onclick();
         get('answer').value = 'Odpowiedź wpisana przed zmianą stanu.';
-        await get(operation).onclick();
+        await (operation === 'submit' ? submit(get) : get(operation).onclick());
       },
     });
     assert.equal(page.message(), textNotSaved, operation);
@@ -338,7 +342,7 @@ test('save or submit keep today texts for 409, 503, network and malformed replie
       edit: async get => {
         await get('begin').onclick();
         get('answer').value = 'Odpowiedź';
-        await get(operation).onclick();
+        await (operation === 'submit' ? submit(get) : get(operation).onclick());
       },
     });
     assert.equal(page.message(), text, `${operation} ${reply}`);
@@ -368,7 +372,7 @@ test('leave question and visible status follow the text the server confirmed', a
   assert.match(status(), /^Brak niezapisanych zmian/);
   type('Nowa treść i ciąg dalszy');
   assert.equal(asks(), true, 'typed again');
-  const submitting = get('submit').onclick();
+  const submitting = submit(get);
   assert.equal(asks(), true, 'submission in progress');
   await submitting;
   assert.equal(asks(), false, 'submitted');
@@ -382,7 +386,7 @@ test('only the exact text sent counts as saved', async () => {
     get('answer').value = 'Wysłana treść i dopisek';
     await saving;
   } });
-  assert.equal(page.message(), 'Szkic zapisany.');
+  assert.equal(page.message(), textDraftSaved);
   assert.equal(page.asks(), true);
   assert.match(page.get('unsaved').textContent, /^Masz niezapisane zmiany/);
 });
@@ -395,7 +399,7 @@ test('an unconfirmed save or submission keeps the leave question, even for text 
         edit: async get => {
           await get('begin').onclick();
           get('answer').value = text;
-          await get(operation).onclick();
+          await (operation === 'submit' ? submit(get) : get(operation).onclick());
         },
       });
       const name = `${operation} ${reply} ${text}`;
@@ -414,7 +418,7 @@ const submitText = (text, save) => async get => {
   await get('begin').onclick();
   get('answer').value = text;
   if (save) await get('save').onclick();
-  await get('submit').onclick();
+  await submit(get);
 };
 
 test('SC-014ak: an unchanged draft version is checked once and the answer is submitted once', async () => {
@@ -464,9 +468,58 @@ test('SC-014ak: the leave question covers the check, and an empty answer is not 
   assert.equal(page.message(), 'Wpisz odpowiedź przed wysłaniem.');
   assert.deepEqual(page.requests, ['bootstrap', 'inspect', 'start']);
   get('answer').value = 'Szkic';
-  const submitting = get('submit').onclick();
+  const submitting = submit(get);
   assert.deepEqual(page.requests.slice(3), ['inspect']);
   assert.equal(page.asks(), true, 'saved text, check in progress');
   await submitting;
   assert.equal(page.requests.at(-1), 'submit');
+});
+
+test('SC-014al: one click on submit sends nothing; going back keeps the text, confirming submits once', async () => {
+  const page = await openCandidatePage({ edit: get => get('begin').onclick() });
+  const { get } = page, opened = ['bootstrap', 'inspect', 'start'], focused = [];
+  for (const id of ['answer', 'confirmation', 'confirm', 'cancel']) get(id).focus = () => focused.push(id);
+  get('answer').value = 'Odpowiedź';
+  await get('submit').onclick();
+  await get('submit').onclick();
+  assert.deepEqual(page.requests, opened);
+  assert.equal(get('confirmation').hidden, false);
+  assert.match(page.message(), /nie jest jeszcze wysłana/);
+  assert.deepEqual(focused, ['confirmation', 'confirmation'], 'never the confirming button');
+  await get('cancel').onclick();
+  assert.deepEqual(page.requests, opened);
+  assert.equal(get('confirmation').hidden, true);
+  assert.equal(get('answer').value, 'Odpowiedź');
+  assert.match(page.message(), /^Odpowiedź nie została wysłana/);
+  assert.equal(focused.at(-1), 'answer');
+  assert.equal(page.asks(), true, 'the text is still not saved');
+  await get('submit').onclick();
+  const sending = get('confirm').onclick();
+  await get('confirm').onclick();
+  await get('submit').onclick();
+  assert.equal(get('confirmation').hidden, true, 'closed and not reopened while sending');
+  await sending;
+  assert.deepEqual(page.requests, [...opened, 'inspect', 'submit']);
+  assert.equal(page.message(), 'Odpowiedź została przyjęta.');
+});
+
+test('SC-014al: an empty answer opens no confirmation; editing or saving a draft closes it', async () => {
+  const page = await openCandidatePage({ edit: get => get('begin').onclick() });
+  const { get } = page;
+  get('answer').value = ' ';
+  await get('submit').onclick();
+  assert.notEqual(get('confirmation').hidden, false);
+  assert.equal(page.message(), 'Wpisz odpowiedź przed wysłaniem.');
+  get('answer').value = 'Odpowiedź';
+  await get('submit').onclick();
+  get('answer').value = 'Odpowiedź i dopisek';
+  get('answer').oninput();
+  assert.equal(get('confirmation').hidden, true);
+  assert.match(page.message(), /^Odpowiedź nie została wysłana/);
+  await get('submit').onclick();
+  assert.equal(get('confirmation').hidden, false);
+  await get('save').onclick();
+  assert.equal(get('confirmation').hidden, true);
+  assert.equal(page.message(), textDraftSaved);
+  assert.deepEqual(page.requests, ['bootstrap', 'inspect', 'start', 'save']);
 });

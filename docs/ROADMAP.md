@@ -105,6 +105,7 @@ SC-014af: gdy rekruter poprawia zapisaną ocenę testu, formularz otwiera się z
 SC-014ai: ekran zadań kandydata mówi rekruterowi, do kiedy kandydat musi rozpocząć wydany test, odróżnia test nierozpoczęty w terminie od rozpoczętego i niewysłanego, a termin stoi też obok jednorazowego linku — ZROBIONE (issue #1110, PR #1117; `tests/sc014ai-start-by.test.mjs`).
 SC-014aj: gdy wydanie dostępu do testu zostanie odrzucone albo nie wiadomo, czy się udało, wpisana przez rekrutera liczba godzin na rozpoczęcie zostaje w polu i ponowienie wysyła właśnie ją, zamiast po cichu wrócić do 24 — W TOKU (issue #1115, PR #1132; `tests/sc014aj-start-window-reset.test.mjs`).
 SC-014ak: gdy kandydat ma test otwarty w dwóch kartach i w jednej zapisał nowszy szkic albo już wysłał odpowiedź, druga karta nie wyśle po cichu starszego tekstu: mówi, że nic nie wysłała, zostawia tekst do skopiowania i podpowiada, co zrobić — W TOKU (issue #1128, PR #1133; `tests/competency-candidate-document.test.mjs`, `tests/competency-broker-browser.test.mjs`, `tests/competency-candidate-journey.test.mjs`).
+SC-014al: „Wyślij odpowiedź ostateczną” najpierw pyta na stronie, czy wysłać, i mówi, że odpowiedzi nie da się potem zmienić; powrót nic nie wysyła i zostawia tekst, a po zapisie szkicu strona mówi, że odpowiedź nie jest jeszcze wysłana — ZROBIONE (issue #1129, PR #1140; `tests/competency-candidate-document.test.mjs`, `tests/competency-broker-browser.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
@@ -258,6 +259,7 @@ i limity → wykorzystanie; bez zakupu dostępu nie ma.
 | SC-019r: gdy przy aktywacji pakietu FREE zerwie się połączenie, właściciel czyta, że nie wiadomo, czy pakiet się włączył, i jak to sprawdzić, zamiast „skontaktuj się z obsługą” albo prośby o ręczną weryfikację | ZROBIONE | issue #1063, PR #1072: `tests/sc019r-free-activation-unknown-result.test.mjs` |
 | SC-019t: gdy przy udzielaniu lub wycofywaniu zgody na kontakt handlowy zerwie się połączenie, właściciel czyta, że nie wiadomo, czy zmiana się zapisała, i żeby sprawdził stan zgody na stronie, bo przycisk może już oznaczać odwrotną czynność, zamiast „nie udało się zapisać, spróbuj ponownie” | ZROBIONE | issue #1070, PR #1083: `tests/sc019t-consent-unknown-result.test.mjs` |
 | SC-019u: gdy właściciel ponawia aktywację FREE przed upływem około 5 minut, czyta, że sprawdzanie firmy już się rozpoczęło i ile odczekać, zamiast „nie udało się potwierdzić NIP-u”, także gdy wykaz VAT nie był pytany | ZROBIONE | issue #1075, PR #1092: `tests/sc019u-free-cooldown-text.test.mjs` |
+| SC-019v: gdy kupujący przerwie płatność na stronie Stripe, czyta, że płatność nie została dokończona i jak wrócić do tego samego zamówienia, zamiast „czekamy na potwierdzenie płatności”; po wygaśnięciu zamówienia już pierwsze kliknięcie zaczyna nowy zakup | ZROBIONE | issue #1116, PR #1119: `tests/sc-019-payment-checkout.test.mjs` |
 
 ### R8. White-label — SkillCheck pod marką klienta (SC-020, issue #21; równolegle, niższy priorytet)
 
