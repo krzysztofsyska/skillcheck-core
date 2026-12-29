@@ -46,6 +46,11 @@ export async function setRequirementFlag(companyId: string, positionId: string, 
   return { saved: true };
 }
 
+const unchanged = "Nic się nie zmieniło, więc niczego nie zapisaliśmy. Analizy CV zostają bez zmian.";
+const becomeStale = "analizy CV do tego stanowiska, gotowe i te w toku, staną się nieaktualne. Ranking i wyniki wrócą dopiero po nowych analizach CV i ich ocenie. Każda nowa analiza zużyje kolejną analizę z puli Twojej firmy.";
+// Przeglądarka wysyła końce wierszy jako CRLF, a w bazie może być LF. To nie jest zmiana treści.
+const stored = (value: unknown) => JSON.stringify(typeof value === "string" ? value.replace(/\r\n?/g, "\n") : value);
+
 // SC-005be (#1107): edycja przechodzi tylko dla wersji stanowiska, od której zaczął się formularz (updatedAt), więc zmiana
 // z innego okna nie ginie po cichu. updatedAt to tekst z bazy: obiekt Date gubi mikrosekundy i zapis nigdy by nie przeszedł.
 export async function savePosition(companyId: string, opened: { id: string; updatedAt: string } | null, state: EditorState, form: FormData): Promise<EditorState> {
@@ -62,25 +67,47 @@ export async function savePosition(companyId: string, opened: { id: string; upda
     // Nowa wersja w adresie: strona zaczyna wtedy formularz od nowa, od właśnie zapisanych danych.
     redirect("/dashboard/" + companyId + "/positions/" + id + "?saved=1" + (stamp ? "&v=" + encodeURIComponent(stamp) : ""));
   };
+  const notSaved = state.unknown ? retryRefused : "Zmiany nie zostały zapisane.";
+  const rejected = () => afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu.", unknown);
+  // Aktualny wiersz porównany z formularzem. Inna wersja z tymi samymi danymi to zgubiona odpowiedź: wcześniejsza próba je zapisała.
+  const compare = async (id: string, updatedAt: string): Promise<"unread" | "same" | "different" | EditorState> => {
+    const current = await client.from("positions").select("title,description,tasks,kpis,autonomy_level,required_competencies,required_behaviors,updated_at").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (current.error) return "unread";
+    // Bez stanowiska ta strona już się nie otworzy, więc nie odsyłamy na nią po wynik.
+    if (!current.data) return { error: `Tego stanowiska nie można teraz edytować: nie jest już dostępne. ${notSaved}`, ...(state.unknown && { unknown: true }) };
+    const { updated_at, ...row } = current.data;
+    const same = (Object.keys(row) as (keyof typeof row)[]).every(key => stored(row[key]) === stored(input[key]));
+    if (updated_at === updatedAt) return same ? "same" : "different";
+    if (same) return saved(id, updated_at);
+    return afterUnknown(state, `To stanowisko zmieniło się po otwarciu tej strony. ${notSaved} Otwórz to stanowisko w nowej karcie, porównaj je z tekstem wpisanym tutaj i w nowej karcie wprowadź swoje poprawki.`, unknown);
+  };
+  // SC-005bd (#1109): każdy UPDATE, także bez zmian, unieważnia w bazie analizy CV stanowiska (trigger screening_position_stale).
+  if (opened) {
+    const now = await compare(opened.id, opened.updatedAt);
+    if (now === "unread") return rejected();
+    if (now === "same") return state.unknown ? afterUnknown(state, unchanged, unknown) : { notice: unchanged };
+    if (now !== "different") return now;
+    if (form.get("confirm") !== "yes") {
+      const analyses = await client.from("screening_analysis_versions").select("id").eq("company_id", companyId).eq("position_id", opened.id)
+        .is("stale_at", null).in("execution_status", ["pending", "processing", "completed"]).limit(1);
+      if (analyses.error || analyses.data.length) return {
+        ...afterUnknown(state, `${notSaved} Przeczytaj ostrzeżenie nad przyciskiem „Zapisz zmiany” i potwierdź zmianę.`, unknown),
+        confirm: analyses.error ? `Nie udało się sprawdzić, czy to stanowisko ma analizy CV. Jeśli je ma, po tej zmianie ${becomeStale}` : `Po tej zmianie ${becomeStale}`,
+      };
+    }
+  }
   const query = opened
     ? client.from("positions").update(input).eq("company_id", companyId).eq("id", opened.id).eq("updated_at", opened.updatedAt)
     : client.from("positions").insert({ ...input, company_id: companyId });
   const { data, error } = await query.select("id,updated_at").single();
   // PGRST116 to zero wierszy: ta próba na pewno nic nie zapisała, a odczyt mówi tylko dlaczego.
   if (opened && error?.code === "PGRST116") {
-    const notSaved = state.unknown ? retryRefused : "Zmiany nie zostały zapisane.";
-    const current = await client.from("positions").select("title,description,tasks,kpis,autonomy_level,required_competencies,required_behaviors,updated_at").eq("company_id", companyId).eq("id", opened.id).maybeSingle();
-    if (current.error) return afterUnknown(state, `Nie udało się sprawdzić aktualnych danych stanowiska. ${notSaved}`, unknown);
-    // Bez stanowiska ta strona już się nie otworzy, więc nie odsyłamy na nią po wynik.
-    if (!current.data) return { error: `Tego stanowiska nie można teraz edytować: nie jest już dostępne. ${notSaved}`, ...(state.unknown && { unknown: true }) };
-    const { updated_at, ...row } = current.data;
+    const now = await compare(opened.id, opened.updatedAt);
+    if (now === "unread") return afterUnknown(state, `Nie udało się sprawdzić aktualnych danych stanowiska. ${notSaved}`, unknown);
     // Wiersz jest widoczny i niezmieniony, więc zapis zatrzymało prawo edycji odebrane po sprawdzeniu dostępu.
-    if (updated_at === opened.updatedAt) return readOnly(state);
-    // Zgubiona odpowiedź: wcześniejsza próba zapisała dokładnie te dane.
-    if ((Object.keys(row) as (keyof typeof row)[]).every(key => JSON.stringify(row[key]) === JSON.stringify(input[key]))) return saved(opened.id, updated_at);
-    return afterUnknown(state, `To stanowisko zmieniło się po otwarciu tej strony. ${notSaved} Otwórz to stanowisko w nowej karcie, porównaj je z tekstem wpisanym tutaj i w nowej karcie wprowadź swoje poprawki.`, unknown);
+    return typeof now === "string" ? readOnly(state) : now;
   }
-  if (error && writeRejected(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać stanowiska. Twoje odpowiedzi pozostały w formularzu.", unknown);
+  if (error && writeRejected(error)) return rejected();
   // Edycja powtórzona nie tworzy drugiego rekordu, więc wystarczy sprawdzić stanowisko w nowej karcie.
   if (error || !data) return { error: unknown, unknown: true };
   return saved(data.id, opened ? data.updated_at : undefined);
