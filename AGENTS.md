@@ -200,3 +200,12 @@ The old controller from the Cursor period was removed (task J3); only the files 
 - no automated final hire/reject decision
 - human-readable evidence and review remain required for AI screening
 - the voicebot is not shown to customers until it works: not in package copy, the comparison, the calculator demo, nor as "w przygotowaniu"
+
+## Efficient agent work / oszczędzanie kontekstu
+
+- Start with the task contract, current branch/base/HEAD SHA and applicable repository instructions. Read the relevant files, dependencies and complete PR diff; expand context whenever correctness, security, acceptance criteria or uncertain evidence require it. Never truncate required reviews, tests or instructions.
+- Read unchanged data once per run; reuse verified evidence/cache only when source revision, SHA, base and scope match. Check live metadata, process deltas from a complete verified baseline and fall back to a full scan if evidence is missing or stale. Recheck mutable state immediately before writes and merges.
+- Use GitHub Issues/PRs/commits for concise handoffs (task, branch, SHA, changed files, tests, blockers, next action). Do not replay chat history, duplicate tool calls, active work or completed reviews. A new HEAD always requires the repository's required fresh independent review and CI.
+- Prefer deterministic tooling and existing CI for checks. Do not rerun an equivalent completed check unnecessarily, but run every required check on the relevant revision. Preserve test coverage, review independence, security gates and approval requirements.
+- If model selection is available, use the lowest suitable latency/cost model for routine read-only monitoring, formatting and classification; use a capable model for implementation and independent review, escalating for complex, ambiguous or security-sensitive work. No new paid service or model routing without authorization.
+- Preserve existing schedules, event-driven execution, queue targets and parallel independent work. Coordinate ownership and skip duplicate work, not required tasks. Report only changes, evidence, real blockers and the next step. These efficiency rules never override stricter project rules, owner approvals, or production safeguards.
