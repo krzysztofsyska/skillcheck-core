@@ -18,6 +18,7 @@ import * as cvPool from '../lib/pricing/cv-pool.ts';
 import * as applicationWithdrawal from '../lib/application-withdrawal.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 // SC-CONSENT-001 also lives in app/auth/actions.ts, so loading that module here
 // needs its two consent dependencies mocked as well. The real signing module
 // stands in for the 'server-only' wrapper the action imports, exactly as
@@ -270,6 +271,7 @@ async function renderRecruitmentPurchase(enabled) {
     '../../../../../lib/application-withdrawal':applicationWithdrawal,
     '../../../../../lib/recruitment-status':recruitmentStatus,
     '../../../../../lib/screening-closed':screeningClosed,
+    '../../../../../lib/shortlist-test-states':shortlistTestStates,
     '../../../../../lib/preselection-currency':{
       loadCurrentRanking:async()=>new Map(),
       withGroupCurrency:rows=>rows.map(row=>({...row,group_current:false})),

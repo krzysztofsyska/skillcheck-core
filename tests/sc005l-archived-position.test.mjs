@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 import * as writeResult from '../lib/write-result.ts';
 
 const uuid = n => `90000000-0000-4000-8000-0000000000${n}`;
@@ -153,6 +154,7 @@ async function renderRecruitment(single, { canEdit = true, positionError = false
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
     './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
+    '../../../../../lib/shortlist-test-states': shortlistTestStates,
     '../../../../../lib/preselection-currency': {
       loadCurrentRanking: async () => new Map(),
       withGroupCurrency: rows => rows,
