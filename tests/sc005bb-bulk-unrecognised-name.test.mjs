@@ -557,6 +557,77 @@ test('powtarzane linie nagłówka i nowe etykiety nie blokują serwera', () => {
   }
 });
 
+// --- uwagi Codex do 00bfbe5: nazwisko, które jest też tytułem, i imię jak w naszym znaczniku --------------------------------
+const word = value => new RegExp(`(?<!\\p{L})(?:${value.split(/[ -]/).filter(part => part.length > 2 || part === 'Dr').join('|')})(?!\\p{L})`, 'iu');
+for (const [name, first, last] of [
+  ['Jan Maria Pan', 'Jan', 'Maria Pan'], ['JAN MARIA PAN', 'Jan', 'Maria Pan'], ['Jan Maria Piotr Pan', 'Jan', 'Maria Piotr Pan'], ['Anna-Maria Lek', 'Anna-Maria', 'Lek'],
+  ['Jan Maria Dr', 'Jan', 'Maria Dr'], ['Anna Maria Mgr', 'Anna', 'Maria Mgr'], ['Anna Maria Inż', 'Anna', 'Maria Inż'], ['Brajan Dżesika Pan', 'Brajan', 'Dżesika Pan'],
+  ['Jan Brajan Lek', 'Jan', 'Brajan Lek'], ['Brajan Maria Pan', 'Brajan', 'Maria Pan'], ['Jan M. Pan', 'Jan', 'Pan'], ['Jan Maria Pan-Nowak', 'Jan', 'Maria Pan-Nowak'],
+]) {
+  test(`nazwisko, które jest też tytułem, znika po kilku imionach: ${name}`, () => {
+    for (const text of [`${name}\njan.pan@example.com`, name, `${name}\n600 700 800`, `Imię i nazwisko: ${name}`, `Nazywam się ${name} i szukam pracy`, `Dane osobowe: ${name}`]) {
+      const saved = extract(`${text}\nDoświadczenie: SQL`);
+      if (name !== name.toUpperCase()) assert.deepEqual([saved.first_name, saved.last_name], [first, last], text);
+      assert.doesNotMatch(saved.redacted_text.replaceAll('[DANE OSOBOWE]', ''), word(name), text);
+      assert.match(saved.redacted_text, /Doświadczenie: SQL/);
+    }
+  });
+}
+test('osobne pola: nazwisko, które jest też tytułem', () => {
+  const saved = extract('Imię: Jan Maria\nNazwisko: Pan\nDoświadczenie: SQL');
+  assert.deepEqual([saved.first_name, saved.last_name], ['Jan Maria', 'Pan']);
+  assert.equal(saved.redacted_text, 'Imię: [DANE OSOBOWE]\nNazwisko: [DANE OSOBOWE]\nDoświadczenie: SQL');
+});
+for (const text of [
+  'Jan Maria\nPan', 'JAN MARIA\nPAN\n600 700 800', 'Pan\nJan Maria', 'Nazwisko i imię: Pan Jan Maria', 'Nazwisko i imię: Pan Brajan Dżesika', 'Pan Jan Maria', 'Brajan\nPan',
+  // Nie wiadomo, czy to nazwisko, czy tytuł.
+  'Jan Brajan Mgr', 'Brajan Dżesika Dr', 'BRAJAN DŻESIKA MBA', 'Jan Paul MBA\njan.mba@example.com', 'nazywam się brajan dżesika pan i szukam pracy',
+]) {
+  test(`nazwisko albo tytuł, plik jest zatrzymany: ${JSON.stringify(text)}`, () => assert.throws(() => extract(`${text}\nDoświadczenie: SQL`), held));
+}
+for (const [text, kept] of [
+  ['Jan Kowalski MBA', 'MBA'], ['Jan Zając MBA', 'MBA'], ['Jan Zając PhD', 'PhD'], ['Jan Kowalski mgr inż.', 'mgr inż.'], ['JAN KOWALSKI MGR INŻ.', 'MGR INŻ.'], ['Anna Nowak, lek. med.', 'lek. med.'],
+  ['Anna Kowalska Lek. med.', 'Lek. med.'], ['Pan Jan Zając', 'Pan'], ['dr inż. Jan Zając', 'dr inż.'], ['mgr-inż. Jan Zając', 'mgr-inż.'], ['Jan Zając, Dr', 'Dr'], ['Jan Zając\nMgr ekonomii', 'Mgr ekonomii'],
+  ['dr Jan Zając\ndr.zajac@example.com', 'dr'],
+]) {
+  test(`tytuł obok nazwiska zostaje w CV: ${JSON.stringify(text)}`, () => {
+    const saved = extract(`${text}\nDoświadczenie: SQL`);
+    assert.match(identity(saved), /^(?:Jan (?:Kowalski|Zając)|Anna (?:Nowak|Kowalska))$/);
+    assert.ok(saved.redacted_text.includes(kept));
+    assert.doesNotMatch(saved.redacted_text, /Jan|Kowalsk|Zając|Anna|Nowak/i);
+  });
+}
+
+// Znaczniki wstawia nasz redaktor: nie są nazwiskiem i nie wolno ich zmieniać kolejną zamianą.
+const own = /\[DANE OSOBOWE\]|\[E-MAIL\]|\[LINK\]|\[TELEFON \/ IDENTYFIKATOR\]/g;
+for (const name of ['Dane Johnson', 'DANE JOHNSON', 'Osobowe Johnson', 'Anna Osobowe', 'Link Johnson', 'Anna Identyfikator']) {
+  test(`osoba z referencji o imieniu jak w znaczniku nie zatrzymuje CV: ${name}`, () => {
+    const saved = extract(`Jan Kowalski\njan.kowalski@example.com\n600 700 800 www.example.com\nReferencje\nImię i nazwisko: ${name}\nDoświadczenie: SQL`);
+    assert.equal(identity(saved), 'Jan Kowalski');
+    assert.equal(saved.redacted_text, '[DANE OSOBOWE] [DANE OSOBOWE]\n[E-MAIL]\n[TELEFON / IDENTYFIKATOR] [LINK]\nReferencje\nImię i nazwisko: [DANE OSOBOWE] [DANE OSOBOWE]\nDoświadczenie: SQL');
+  });
+}
+test('kandydat o imieniu Dane jest rozpoznany i usunięty', () => {
+  for (const text of ['Imię i nazwisko: Dane Johnson\ndane.johnson@example.com', 'Imię: Dane\nNazwisko: Johnson', 'Nazywam się Dane Johnson']) {
+    const saved = extract(`${text}\nDoświadczenie: SQL`);
+    assert.equal(identity(saved), 'Dane Johnson');
+    assert.doesNotMatch(saved.redacted_text.replace(own, ''), /Dane|Johnson/i);
+  }
+  for (const text of ['Dane Johnson\n600 700 800', 'Dane Johnson', 'Dane Johnson\nMagazynier']) assert.throws(() => extract(`${text}\nDoświadczenie: SQL`), held);
+});
+test('prawdziwa pozostałość imienia jak w znaczniku nadal zatrzymuje plik', () => {
+  for (const [name, left] of [['Dane Johnson', 'Dane'], ['Anna Osobowe', 'Osobowe'], ['Anna Link', 'Link']]) {
+    const cv = `Imię i nazwisko: ${name}\nDoświadczenie: SQL`;
+    const leaky = (text, names) => `${cvText.suggestRedaction(text, names)}\n${left} zna SQL`;
+    assert.throws(() => buildExtraction(cv, 1, false, leaky), held, left);
+  }
+});
+test('redaktor nie zmienia własnych znaczników, a słowa z pliku usuwa', () => {
+  const names = ['Dane', 'Osobowe', 'Mail', 'E-Mail', 'Link', 'Telefon', 'Identyfikator'];
+  assert.equal(cvText.suggestRedaction('a@example.com www.example.com 600 700 800 Dane', names), '[E-MAIL] [LINK] [TELEFON / IDENTYFIKATOR] [DANE OSOBOWE]');
+  assert.equal(cvText.suggestRedaction('Link, [LINK]\ufdd0', names), '[DANE OSOBOWE], [[DANE OSOBOWE]]');
+});
+
 // --- trasa wgrywania -------------------------------------------------------------------------------------------------
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = { companyId: uuid(1), recruitmentId: uuid(2), batchId: uuid(3), itemId: uuid(4) };

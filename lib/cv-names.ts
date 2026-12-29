@@ -1,5 +1,6 @@
 // SC-005bb (#1091): candidate names that the plain "Imię Nazwisko" header line in lib/cv-bulk.ts does not cover.
-// Shared by the browser bundle through lib/cv-bulk.ts: no imports, no secrets, nothing is logged.
+// Shared by the browser bundle through lib/cv-bulk.ts: no server imports, no secrets, nothing is logged.
+import { withoutMarkers } from './cv-normalize.ts';
 export type PersonName = { first: string; last: string };
 
 /** Lower case without diacritics: "ŁUKASZ" and "lukasz" are the same word. */
@@ -106,7 +107,7 @@ const INSTITUTION = new RegExp(String.raw`(?<!\p{L})(?:uniwersytet|akademi|szko[
 const CAPITAL = new RegExp('^\\p{Lu}', 'u');
 const LOWER = new RegExp('^\\p{Ll}', 'u');
 const SPACED_LETTERS = new RegExp('^\\p{L}(?: +\\p{L}){4,}$', 'u');
-const INITIAL_AND_SURNAME = new RegExp(String.raw`^(?:\p{Lu}\. ?\p{Lu}\p{L}[\p{L}-]*|\p{Lu}\p{L}[\p{L}-]* \p{Lu}\.)$`, 'u');
+const INITIAL_AND_SURNAME = new RegExp(String.raw`^(?:(?:\p{Lu}\. ?){1,3}\p{Lu}\p{L}[\p{L}-]*|\p{Lu}\p{L}[\p{L}-]* \p{Lu}\.)$`, 'u');
 const CAPITAL_PAIR = new RegExp('(?<![\\p{L}\\p{N}-])(\\p{Lu}[\\p{L}-]*)[ \\t]+(?=(\\p{Lu}[\\p{L}-]*))', 'gu');
 /** "CV Jan Przykładowy", "Imię Anna": the label is not a part of the name. */
 export const LABEL_WORD = /^(?:cv|imię|imie|imiona|nazwisko|name|surname|życiorys|zyciorys|resume|kandydat|kandydatka|candidate)$/i;
@@ -127,16 +128,96 @@ const titleCase = (word: string) => isParticle(word) ? word.toLowerCase()
 const clean = (value: string) => value.replace(/^[\s:.…=*>\-–—|•·_/()[\]]+/, '').replace(/\s+/g, ' ').trim();
 
 const NUMBERING = /^\s*(?:\(?(?:\d{1,2}|[ivx]{1,4}|[a-z](?=\)))[.)]\s*){1,3}/i;
-const DEGREE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:mgr|inż|inz|dr|hab|prof|lic|lek|mec|adw|pan|pani|mr|mrs|miss|phd|msc|bsc|mba)(?![\p{L}\p{N}])\.?|(?:n\. ?(?:o )?(?:med|zdr|farm|hum|tech|ekon|prawn|roln|wet|społ)|ms|med|dent|arch|ks|eng|ph\.d|r\.pr)\.)`, 'giu');
+/** "Pan-Nowak" is a surname; "mgr-inż." is not. */
+const DEGREE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}-)|(?<=(?:mgr|dr)-))(?:(?:mgr|inż|inz|dr|hab|prof|lic|lek|mec|adw|pan|pani|mr|mrs|miss|phd|msc|bsc|mba)(?![\p{L}\p{N}]|-(?!in[żz])\p{L})\.?|(?:n\. ?(?:o )?(?:med|zdr|farm|hum|tech|ekon|prawn|roln|wet|społ)|ms|med|dent|arch|ks|eng|ph\.d|r\.pr)\.)`, 'giu');
 const INITIAL = new RegExp(String.raw`(?<![\p{L}\p{N}.])\p{Lu}\.(?=\s?\p{Lu}\p{L})`, 'gu');
 const NICKNAME = new RegExp(String.raw`\((\p{Lu}\p{Ll}{1,30})\)`, 'gu');
-const ONE_CAPITAL_WORD = new RegExp(String.raw`(?:^|[^\p{L}\s])\s*(\p{Lu}[\p{L}-]*)\s+$`, 'u');
 const NEXT_CAPITAL = new RegExp('^\\s+\\p{Lu}', 'u');
-/** "Jan Pan", "Anna Lek": after a single capitalised word these are a surname. "Pan Jan" and "Jan Przykładowy MBA" are not. */
-function isSurnameAt(word: string, at: number, line: string): boolean {
-  if (word.endsWith('.') || !capital(word)) return false;
-  const before = line.slice(Math.max(0, at - 60), at).match(ONE_CAPITAL_WORD)?.[1];
-  return !!before && (isFirstName(before) || !NEXT_CAPITAL.test(line.slice(at + word.length)));
+const DEGREE_WORDS = new Set('mgr inz dr hab prof lic lek mec adw pan pani mr mrs miss phd msc bsc mba med ks eng arch'.split(' '));
+/** Not a degree after a name: "Jan Kowalski Pan", "Anna Nowak Lek" (without a full stop). */
+const TITLE_SURNAME = /^(?:pan|pani|lek|mr|mrs|miss)$/;
+const ACRONYM = /^(?:MBA|PhD|MSc|BSc|PHD|MSC|BSC)$/;
+const LAST_TOKEN = new RegExp(`^([^\\p{L}]*)(\\p{L}\\.|${WORD})$`, 'u');
+const isInitial = (word: string) => word.length < 3 && (word.length === 1 || word.endsWith('.'));
+/** The words of a name that stand directly before this place: "Jan Maria" and "Jan M." before "Pan". */
+function nameBefore(line: string, at: number): string[] {
+  let start = false;
+  const list: string[] = [], before = line.slice(Math.max(0, at - 120), at);
+  if (!/[ \t]$/.test(before)) return list;
+  const tokens = before.trim().split(/[ \t]+/);
+  for (let index = tokens.length - 1; index >= 0 && list.length < 6; index--) {
+    const [, mark, word] = tokens[index].match(LAST_TOKEN) ?? [];
+    // "Imię i nazwisko: jan pan"
+    if (!word) { start = !ANY_LETTER.test(tokens[index].slice(-1)); break; }
+    if ( DEGREE_WORDS.has(fold(word)) || LABEL_WORD.test(word) || STOP.has(word.toLowerCase()) && word.length > 1) break;
+    // "jan pan" and "Jan Pan", but not "ma na imię Jan Pan".
+    if (list.length && capital(word) !== capital(list[0])) break;
+    list.unshift(word);
+    if (mark || index === 0) { start = true; break; }
+  }
+  // In the middle of a line words in small letters count only from the first name on: "nazywam się jan brajan pan".
+  const from = list.length && !capital(list[0]) ? list.findIndex(word => isInitial(word) || isFirstName(word)) : 0;
+  return from < 0 ? (start && list.length < 4 ? list : []) : list.slice(from);
+}
+/** A word that is also a degree or a form of address, after the words of a name: "surname" ("Jan Maria Pan"), "title"
+ * ("Jan Kowalski MBA") or "unsure" ("Jan Brajan Mgr", when it may be either). */
+function titleAfter(word: string, run: string[], after: string): 'surname' | 'title' | 'unsure' {
+  const bare = word.replace(/\.$/, ''), f = fold(bare), given = run.filter(part => !isInitial(part)), dotted = word !== bare;
+  const small = !run.some(capital);
+  if (!run.length || (!capital(bare) && !small) || (ACRONYM.test(bare) && !small && given.some(part => part !== part.toUpperCase()))) return 'title';
+  // "Anna Nowak lek. med.", "Jan Kowalski mgr inż."
+  if (DEGREE_WORDS.has(fold(after.match(NEXT_WORD_ANY)?.[1] ?? ''))) return 'title';
+  const allFirst = given.every(isFirstName), sentence = dotted && (!after.trim() || SENTENCE_AFTER.test(after));
+  if (dotted && !sentence && !(f === 'pan' && allFirst)) return 'title';
+  const follows = !dotted && NEXT_CAPITAL.test(after);
+  if (allFirst && (given.length || !follows)) return 'surname';
+  if (follows) return 'title';
+  if (TITLE_SURNAME.test(f) || (!small && given.length < 2)) return 'surname';
+  return given.some(looksLikeSurname) ? 'title' : 'unsure';
+}
+const NEXT_WORD_ANY = new RegExp(`^[ .]*(${WORD})`, 'u');
+const SENTENCE_AFTER = new RegExp(String.raw`^\s+\p{Lu}[\p{L}]*\s+[\p{L}\d]`, 'u');
+/** "Jan Pan", "Jan Maria Pan", "Anna Lek": after first names these are a surname. "Pan Jan" and "Jan Przykładowy MBA" are not. */
+const isSurnameAt = (word: string, at: number, line: string) => titleAfter(word, nameBefore(line, at), line.slice(at + word.length, at + word.length + 80)) === 'surname';
+/** True when a word that is also a degree stays in the text next to a name that is being removed and may be its surname:
+ * "Jan Brajan Mgr", "Jan Maria" above "Pan", "Pan Jan Maria". `email`: jan.dr@ says that "Dr" is the surname. */
+export function leavesTitleSurname(text: string, removed: string[], email: string | null, isPlainWord: (word: string) => boolean): boolean {
+  const gone = new Set(removed.flatMap(part => fold(part).split(/[ -]/)));
+  const local = new Set(fold(email?.split('@')[0] ?? '').split(/[^a-z]+/));
+  const isGone = (word: string) => isInitial(word) || fold(word).split('-').every(part => gone.has(part));
+  // "nazywam się brajan maria piotr pan i szukam pracy"; dozens of introductions are a crafted file.
+  for (const match of Array.from(text.matchAll(INTRO))) {
+    const list = clean(match[1]).split(' ').slice(0, 7), at = list.findIndex(word => DEGREE_WORDS.has(fold(word)));
+    if (at > 0 && isGone(list[0]) && !gone.has(fold(list[at])) && !list.slice(0, at).some(word => STOP.has(word) || !ONLY_WORDS.test(word))
+      && titleAfter(list[at], list.slice(0, at), ` ${list.slice(at + 1).join(' ')}`) !== 'title') return true;
+  }
+  const lines = text.split('\n').filter(line => line.trim());
+  return lines.some((line, index) => {
+    if (line.length > 2000) line = line.slice(0, 2000);
+    for (const match of Array.from(line.matchAll(DEGREE))) {
+      const word = match[0], bare = word.replace(/\.$/, ''), at = match.index, after = line.slice(at + word.length);
+      if (gone.has(fold(bare)) || !DEGREE_WORDS.has(fold(bare))) continue;
+      const run = nameBefore(line, at);
+      if (run.length) {
+        if (run.every(isGone) && (titleAfter(word, run, after) !== 'title' || (run.length > 1 && local.has(fold(bare)) && !run.some(part => part.length > 2 && !isFirstName(part) && local.has(fold(part)))))) return true;
+        continue;
+      }
+      // Alone in its line, below or above the first names.
+      if (word === bare && fold(clean(line)) === fold(bare)) {
+        const above = nameValue(lines[index - 1] ?? '').split(' ').filter(Boolean), below = nameValue(lines[index + 1] ?? '').split(' ').filter(Boolean);
+        // "Brajan" and "Pan" at the top: an unknown name on two lines.
+        if (index === 1 && above.length === 1 && ONLY_WORDS.test(above[0]) && !isPlainWord(above[0]) && !isHeading(above[0]) && !isThing(above[0]) && !LABEL_WORD.test(above[0])) return true;
+        if (above.length && above.length < 7 && above.every(isGone) && titleAfter(bare, above, '') !== 'title') return true;
+        if (TITLE_SURNAME.test(fold(bare)) && below.length && below.length < 7 && below.every(part => isGone(part) && (isInitial(part) || isFirstName(part)))) return true;
+        continue;
+      }
+      // "Pan Jan Maria": first names only, so either the surname stands first or it is missing.
+      const rest = after.trim().split(/[ \t]+/);
+      if (TITLE_SURNAME.test(fold(bare)) && rest[0] && word === bare && rest.length < 6 && rest.every(part => isInitial(part) || (ONLY_WORDS.test(part) && isGone(part) && isFirstName(part)))
+        && (capital(bare) || !rest.some(capital))) return true;
+    }
+    return false;
+  });
 }
 /** A line without its numbering, degrees, forms of address, initials and quotes: "1. mgr inż. Jan M. Przykładowy" -> "Jan Przykładowy". */
 export const withoutDegrees = (line: string) => line.replace(NUMBERING, '')
@@ -349,12 +430,13 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     if (own && where === 'other') result.uncertain.push(name);
   };
   for (const { kind, part, own, separated, section, nextLine, value: raw } of labelsIn(text)) {
-    let value = nameValue(raw);
+    // "Nazwisko: Pan" is a surname, not a form of address.
+    let value = kind === 'last' && DEGREE_WORDS.has(fold(clean(raw))) ? clean(raw) : nameValue(raw);
     if (!value || WITHHELD.test(value)) continue;
     // "Testowa, Anna"
     const comma = value.match(COMMA_NAME);
     if (comma && kind !== 'first' && kind !== 'last' && (kind === 'reversed' || isFirstName(comma[1]) || isFirstName(comma[2]))) value = `${comma[1]} ${comma[2]}`;
-    const found = withoutTitle(words(value), isPlainWord);
+    const found = kind === 'last' && DEGREE_WORDS.has(fold(value)) ? [value] : withoutTitle(words(value), isPlainWord);
     const known = found.some(isFirstName);
     const looksLikeName = found.length > 0 && !found.every(isPlainWord) && (known || found.every(word => capital(word) || PARTICLES.has(word)));
     if (kind === 'weak' || nextLine || !separated || !own) {
@@ -462,6 +544,9 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
   const hasFirstName = labels.some(label => label.kind === 'first' && label.own && isGone(label.value.split(' ')[0]));
   const holds = ({ kind, part, separated, value, nextLine, after, inRow }: Pick<Label, 'kind' | 'part' | 'separated' | 'value' | 'nextLine' | 'after' | 'inRow'>) => {
     const weak = kind === 'weak', field = kind === 'first' || kind === 'last';
+    // "Nazwisko i imię: Pan Jan Brajan": the surname may stand first.
+    const lead = kind === 'reversed' ? clean(value).match(ANY_WORD) ?? [] : [];
+    if (lead.length > 1 && DEGREE_WORDS.has(fold(lead[0])) && !clean(value).startsWith(`${lead[0]}.`) && !DEGREE_WORDS.has(fold(lead[1])) && !isGone(lead[0]) && !lead.slice(1, 5).some(looksLikeSurname)) return true;
     let rest = nameValue(value).replace(DATA, ',');
     if (WITHHELD.test(rest) || (nextLine && otherField(rest))) return false;
     const run: string[] = [];
@@ -650,6 +735,8 @@ export function headerHidesName(head: string, name: PersonName | null, contact: 
       const capitals = list.findIndex(word => !capital(word) && !isParticle(word));
       if (capitals >= 0) list = list.slice(0, capitals);
       list = list.filter(word => !isParticle(word));
+      // "Dane Johnson": here "Dane" is a first name, unlike in "Dane Kontaktowe" and "Dane Kandydata".
+      if (doubtful && list.length === 2 && fold(list[0]) === 'dane' && unknown(list[1]) && !/(?:[wnt]e|ych)$|^(?:osob|kandydat|aplikant|pracowni|uczestni|firm)/.test(fold(list[1]))) return true;
       const job = list.findIndex(word => !isPlainWord(word) && !TITLES.has(fold(word)));
       const titled = job > 0;
       if (titled && list.length - job > 1) list = list.slice(job);
@@ -776,7 +863,7 @@ export function mayHoldName(redacted: string, options: { found: boolean; sure: b
   // Contact data without any name: this is not an anonymous CV, we just did not recognise the name.
   if (!found && contact) return true;
   // The tag itself reads like the heading "Dane osobowe".
-  const text = redacted.replaceAll('[DANE OSOBOWE]', '(Anonim)');
+  const text = withoutMarkers(redacted, '(Anonim)');
   const labelled = labelledNames(text, isPlainWord);
   if (labelled.own.length || labelled.others.length) return true;
   const top = text.split('\n').filter(line => line.trim()).slice(0, 15);

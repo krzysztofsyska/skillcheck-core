@@ -1,7 +1,7 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, hasUnexplainedLine, headerHidesName, headerNames, isDataTitle, isThing, isTitleName, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+import { hasKnownFirstName, hasUnexplainedLine, headerHidesName, headerNames, isDataTitle, isThing, isTitleName, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, leavesTitleSurname, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
   orderByEmail, withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
-import { normalizeForRedaction } from './cv-normalize.ts';
+import { normalizeForRedaction, withoutMarkers } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
 export const BULK_MAX_FILES = 100;
@@ -364,6 +364,7 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
   if (names.length > MAX_NAME_PARTS || labelHoldsName(joined.text, names, isPlainWord)
+    || leavesTitleSurname(joined.text, names, email, isPlainWord)
     // The header line taken for the name may be a job title, with the real name next to other data in another line.
     || ((!sure || titled) && headerHidesName(head, strong ?? (plain && !headline ? plain : null), !!(email || phone), names, isPlainWord))
     // "Kandydat: Truck Driver" above "Brajan Kowalski": a job title must not be saved as the candidate.
@@ -377,7 +378,9 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   // Normalise provider-bound text again: invisible characters introduced by
   // a failed redactor must not hide a residual name, telephone or e-mail.
   const inspected = normalizeForRedaction(redacted);
-  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(inspected, n)) || labelled.parts.some(part => unredactedCandidateName(inspected, { first: part, last: part }))
+  // Our own markers are not a leftover name, even when the name is "Dane".
+  const words = withoutMarkers(inspected, ' [#] ');
+  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(words, n)) || labelled.parts.some(part => unredactedCandidateName(words, { first: part, last: part }))
     || mayHoldName(inspected, { found, sure, contact: !!(email || phone), isPlainWord })) {
     throw new BulkIntakeError('bad_format');
   }
