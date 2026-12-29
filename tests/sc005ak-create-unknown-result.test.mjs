@@ -82,7 +82,9 @@ const commands = {
   },
   savePositionEdit: {
     file: 'app/dashboard/[companyId]/actions.ts', up: '../../../',
-    reads: {}, write: 'PATCH /rest/v1/positions', singleRow: true,
+    // SC-005bd: zapis zaczyna się od odczytu stanowiska i jego aktualnych analiz CV.
+    reads: { '/rest/v1/positions': { title: 'Inny tytuł', updated_at: VERSION }, '/rest/v1/screening_analysis_versions': [] },
+    write: 'PATCH /rest/v1/positions', singleRow: true,
     act: (a, state, form) => a.savePosition(company, { id: position, updatedAt: VERSION }, state, formOf({ ...positionForm, ...form })),
     invalid: { title: '' }, advice: 'Podaj nazwę stanowiska (do 200 znaków).',
     unknown: UNKNOWN_POSITION_EDIT, rejected: FAILED_POSITION,
