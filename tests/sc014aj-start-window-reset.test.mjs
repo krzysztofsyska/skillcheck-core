@@ -141,6 +141,11 @@ async function openPage(t) {
     async submit(label, result, props) {
       const [calls, resets] = await run(() => [window.calls.length, window.resets]);
       await evaluate(`${button(label)}.click()`);
+      // SC-014am: wymiana i odwołanie wymagają drugiego kliknięcia.
+      if (label !== ISSUE) {
+        await waitFor(`!!${button('Potwierdź')}`);
+        await evaluate(`${button('Potwierdź')}.click()`);
+      }
       await waitFor(`window.calls.length === ${calls + 1}`);
       await run((result, props) => window.answer(result, props), result, props ?? null);
       await waitFor(`window.resets === ${resets + 1} && [...document.querySelectorAll('button')].every(item => !item.disabled)`);

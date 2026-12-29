@@ -1,5 +1,5 @@
 'use client';
-import {useActionState,useEffect,useRef,useState} from 'react';
+import {useActionState,useEffect,useId,useRef,useState} from 'react';
 import type {BehaviorRoute} from '../../../../../lib/behavior-context';
 import type {ExerciseDefinition} from '../../../../../lib/exercise-definition';
 import type {CompetencyAccess} from '../../../../../lib/competency-staff';
@@ -34,6 +34,22 @@ function useGrantAction(command:GrantAction,showLink:(link:string|undefined)=>vo
  },{});
  return {state,action,pending,requestKey};
 }
+// SC-014am (#1136): wymiana i odwołanie najpierw mówią, co się stanie. Fokus trafia na treść, nie na przycisk, a panel otwiera
+// się pod klikniętym przyciskiem, więc podwójne kliknięcie ani podwójny Enter niczego nie potwierdzą.
+const grantChanges={
+ rotate:{title:'Wymienić link do testu?',confirm:'Potwierdź wymianę linku',text:['Obecny link przestanie działać od razu. Na otwartej już stronie testu kandydat nic więcej nie zapisze ani nie wyśle.',
+  'Nowy link pokażemy tylko raz. Trzeba go przekazać kandydatowi, bo nie wysyłamy go sami.',
+  'Terminy się nie zmienią. Jeśli kandydat już rozpoczął test, zapisany szkic będzie pod nowym linkiem, a niezapisany tekst nie.']},
+ revoke:{title:'Odwołać dostęp do testu?',confirm:'Potwierdź odwołanie dostępu',text:['Obecny link nie będzie już działać. Na otwartej już stronie testu kandydat nic więcej nie zapisze ani nie wyśle.',
+  'Jeśli kandydat rozpoczął test i go nie wysłał, nie dokończy go, a jego szkicu nie zobaczysz. Odpowiedź już wysłana zostaje.',
+  'Nie można tego cofnąć: na tym ekranie nie wydasz tej osobie nowego dostępu do tej wersji testu.']},
+} as const;
+function ConfirmGrantChange({kind,disabled,onCancel}:{kind:keyof typeof grantChanges;disabled:boolean;onCancel:()=>void}){
+ const panel=useRef<HTMLElement>(null),id=useId(),{title,confirm,text}=grantChanges[kind];
+ useEffect(()=>panel.current?.focus(),[]);
+ return <section ref={panel} tabIndex={-1} className="notice" aria-labelledby={id}><h3 id={id}>{title}</h3>{text.map(line=><p key={line}>{line}</p>)}
+ <div className="actions"><button disabled={disabled}>{confirm}</button><button type="button" disabled={disabled} onClick={onCancel}>Anuluj</button></div></section>;
+}
 export function CompetencyGrantForm({route,definitionId,grant,canIssue}:GrantProps){
  const [visibleLink,setVisibleLink]=useState<string>();
  const issue=issueCompetencyGrant.bind(null,route,definitionId);
@@ -41,17 +57,26 @@ export function CompetencyGrantForm({route,definitionId,grant,canIssue}:GrantPro
  const revoke=revokeCompetencyGrant.bind(null,route,grant?.grantId??'');
  const {state,action,pending,requestKey}=useGrantAction(grant?rotate:issue,setVisibleLink);
  const {state:revoked,action:revokeAction,pending:revoking,requestKey:revokeKey}=useGrantAction(revoke,setVisibleLink);
+ const [asking,setAsking]=useState<keyof typeof grantChanges>();
+ // Panel znika dopiero z wynikiem, żeby w trakcie wysyłania nic nie przesunęło się pod kursor.
+ useEffect(()=>setAsking(undefined),[state,revoked]);
+ const busy=pending||revoking,opener=useRef<HTMLButtonElement>(null);
+ // Ponowienie po nieznanym wyniku dotyczy operacji już potwierdzonej, więc wysyła ją od razu.
+ const opens=(kind:keyof typeof grantChanges)=>({type:'button' as const,'aria-expanded':asking===kind,ref:asking===kind?opener:undefined,onClick:()=>setAsking(kind)});
+ const confirmation=(kind:keyof typeof grantChanges)=>asking===kind&&<ConfirmGrantChange kind={kind} disabled={busy} onCancel={()=>{opener.current?.focus();setAsking(undefined);}}/>;
  const stopped=grant&&!competencyAccessRevocable(grant);
  // SC-014aj (#1115): React resetuje formularz po każdej akcji, także odmownej; bez blokady wpisane godziny wracały do 24.
  // Po sukcesie pole znika razem z pojawieniem się grantu, więc wartości nie trzeba czyścić.
  return <div>{!stopped&&canIssue&&<form action={action} onReset={event=>event.preventDefault()}>
   <input type="hidden" name="requestKey" value={requestKey}/>
   {!grant&&<label>Rozpoczęcie w ciągu (godzin)<input type="number" name="hours" min={1} max={168} defaultValue={24} required/></label>}
-  <button disabled={pending||revoking||!requestKey}>{grant?'Rotuj link i unieważnij poprzedni':'Wydaj dostęp do tej wersji'}</button>
+  <button disabled={busy||!requestKey||asking==='revoke'} {...grant&&!state.unknown?opens('rotate'):{}}>{grant?'Rotuj link i unieważnij poprzedni':'Wydaj dostęp do tej wersji'}</button>
+  {confirmation('rotate')}
  </form>}
- <Status state={{...state,link:pending||revoking||stopped?undefined:visibleLink}}/>
+ <Status state={{...state,link:busy||stopped?undefined:visibleLink}}/>
  {grant&&!stopped&&<form action={revokeAction}><input type="hidden" name="requestKey" value={revokeKey}/>
- <button disabled={pending||revoking||!revokeKey}>Odwołaj dostęp</button></form>}
+ <button disabled={busy||!revokeKey||asking==='rotate'} {...!revoked.unknown?opens('revoke'):{}}>Odwołaj dostęp</button>
+ {confirmation('revoke')}</form>}
  <Status state={revoked}/></div>;
 }
 // SC-014af (#1079): zapis tworzy pełną nową wersję, więc formularz zaczyna od poprzedniej oceny (previous). Pusty start
