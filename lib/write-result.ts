@@ -11,6 +11,8 @@ export function writeRejected(error: { code?: string | null } | null | undefined
 // zapisie. Typ jest tutaj, bo lib/position-fields.ts należy też do screening-workera (#461).
 // notice i confirm (SC-005bd, #1109): informacja bez zapisu oraz ostrzeżenie, które trzeba potwierdzić przed zapisem.
 export type EditorState = FormState & { unknown?: true; notice?: string; confirm?: string };
+// An optional version belongs to the confirmed save, never to any later page refresh.
+export type VersionedEditorState<T> = EditorState & { savedVersion?: T };
 
 // SC-005an (#986): po nieznanym wyniku każdy kolejny komunikat formularza mówi też, że wcześniejsza próba mogła się
 // udać i gdzie to sprawdzić (tekst unknown). Pierwsza próba dostaje sam komunikat.

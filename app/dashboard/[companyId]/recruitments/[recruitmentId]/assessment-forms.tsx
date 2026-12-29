@@ -5,7 +5,7 @@ import { SubmitButton } from '../../../../components/submit-button';
 import { assessmentStatuses } from '../../../../../lib/assessment-fields';
 import { humanDecisions, noteUnknownResult } from '../../../../../lib/interview-decision';
 import type { OpenedDecision, OpenedStage, Step4CandidateAssessment } from '../../../../../lib/step4-database';
-import { unknownDecision, unknownMove, type EditorState } from '../../../../../lib/write-result';
+import { unknownDecision, unknownMove, type EditorState, type VersionedEditorState } from '../../../../../lib/write-result';
 import { addAssessmentStage, saveAssessmentProgress, type AssessmentProgressState, type AssessmentStageState } from './assessment-actions';
 import { autosaveInterviewNote, moveCandidateStage, saveHumanDecision,
   renameRecruitmentStage, reorderRecruitmentStage, removeUnusedRecruitmentStage } from './interview-actions';
@@ -55,25 +55,23 @@ export function StageControls({ companyId, recruitmentId, stageId, name, first, 
   </details>;
 }
 
-// SC-015aa (#1130): the save carries what the page showed when this form started. Another form on the page can
-// refresh its data at any time, so `opened` stays frozen, also after a refusal: a retry must not pass over a change
-// the user has not compared. Only this form's own successful save moves it on to the refreshed page data.
+// SC-015aa (#1130): keep the initial version even if another form refreshes the page.
+// Only the history version confirmed by this form's successful server action may advance it;
+// refreshed page data may already include somebody else's subsequent write.
 function useOpenedSave<T extends { eventId: string | null }>(current: T, unknown: string,
-  save: (opened: T, previous: EditorState, form: FormData) => Promise<EditorState>, addsEvent: (opened: T, form: FormData) => boolean) {
+  save: (opened: T, previous: EditorState, form: FormData) => Promise<VersionedEditorState<T>>) {
   const [opened, setOpened] = useState(current);
   // React resets the fields after every form action, including a refused one.
   // Keep the choice and the text after a failed save; let the reset happen after a successful one.
   const saved = useRef(false);
-  const [state, action] = useActionState(async (previous: EditorState & { advance?: boolean }, form: FormData): Promise<EditorState & { advance?: boolean }> => {
-    let next: EditorState;
+  const [state, action] = useActionState(async (previous: VersionedEditorState<T>, form: FormData): Promise<VersionedEditorState<T>> => {
+    let next: VersionedEditorState<T>;
     try { next = await save(opened, previous, form); }
     catch (error) { unstable_rethrow(error); next = { error: unknown, unknown: true }; } // e.g. a lost connection
     saved.current = !next.error;
-    return next.saved && addsEvent(opened, form) ? { ...next, advance: true } : next;
+    if (next.saved && next.savedVersion) setOpened(next.savedVersion);
+    return next;
   }, {});
-  const [advanced, setAdvanced] = useState(state);
-  // The refreshed page may arrive before, with or after the result of the save.
-  if (state.advance && state !== advanced && current.eventId !== opened.eventId) { setAdvanced(state); setOpened(current); }
   return { opened, state, action, saved };
 }
 
@@ -81,9 +79,8 @@ export function CandidateStageForm({ companyId, recruitmentId, applicationId, cu
   companyId: string; recruitmentId: string; applicationId: string; current: OpenedStage;
   stages: { id: string; name: string }[];
 }) {
-  // Choosing the stage the candidate is already in adds no history entry, so there is nothing newer to wait for.
   const { opened, state, action, saved } = useOpenedSave(current, unknownMove,
-    moveCandidateStage.bind(null, companyId, recruitmentId, applicationId), (from, form) => form.get('stageId') !== (from.stageId ?? ''));
+    moveCandidateStage.bind(null, companyId, recruitmentId, applicationId));
   return <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}><Feedback state={state}/>
     <label>Aktualny etap kandydata
       <select name="stageId" key={opened.stageId ?? 'unassigned'} defaultValue={opened.stageId ?? ''}>
@@ -98,7 +95,7 @@ export function HumanDecisionForm({ companyId, recruitmentId, applicationId, cur
   companyId: string; recruitmentId: string; applicationId: string; current: OpenedDecision;
 }) {
   const { state, action, saved } = useOpenedSave(current, unknownDecision,
-    saveHumanDecision.bind(null, companyId, recruitmentId, applicationId), () => true);
+    saveHumanDecision.bind(null, companyId, recruitmentId, applicationId));
   return <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}><Feedback state={state}/>
     <label>Decyzja człowieka
       <select name="decision" required defaultValue="">

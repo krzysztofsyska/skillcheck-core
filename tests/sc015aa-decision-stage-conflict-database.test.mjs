@@ -48,16 +48,21 @@ function client(db, userId) {
     from: table => {
       const filters = [];
       let fields = '*', tail = '';
+      const readRows = async () => {
+        const where = filters.map(([key], i) => `${key}=$${i + 1}`).join(' and ');
+        const { rows } = await db.query(`select row_to_json(r) as row from (select ${fields} from public.${table} where ${where}${tail}) r`, filters.map(f => f[1]));
+        return rows.map(({ row }) => row);
+      };
       const query = {
         select(value) { fields = value; return query; }, eq(key, value) { filters.push([key, value]); return query; },
         order(key, { ascending }) { tail += ` order by ${key} ${ascending ? 'asc' : 'desc'}`; return query; },
         limit(count) { tail += ` limit ${count}`; return query; },
         maybeSingle: () => attempt(async () => {
-          const where = filters.map(([key], i) => `${key}=$${i + 1}`).join(' and ');
-          const { rows } = await db.query(`select row_to_json(r) as row from (select ${fields} from public.${table} where ${where}${tail}) r`, filters.map(f => f[1]));
+          const rows = await readRows();
           assert.ok(rows.length <= 1);
-          return rows[0]?.row ?? null;
+          return rows[0] ?? null;
         }),
+        then(resolve, reject) { return attempt(readRows).then(resolve, reject); },
       };
       return query;
     },
@@ -108,20 +113,24 @@ test('SC-015aa: decyzja i etap — dwa okna, zgubiona odpowiedź, role i inna fi
   await t.test('etap: starsze okno nie cofa nowszego przesunięcia, a odświeżone przechodzi', async () => {
     const opened = (await shown()).stage;
     assert.deepEqual(opened, { stageId: null, eventId: null });
-    assert.deepEqual(await move('recruiter', opened, stages[0]), { saved: true });
+    const saved = await move('recruiter', opened, stages[0]);
     const after = await shown();
+    assert.deepEqual(saved, { saved: true, savedVersion: after.stage });
     assert.equal(after.stageEvents.length, 1);
     for (const target of [stages[1], '', stages[0]]) assert.match((await move('owner', opened, target)).error, /^Etap kandydata zmienił się po otwarciu tej strony\. Kandydat nie został przesunięty\./);
     assert.deepEqual(await shown(), after);
-    assert.deepEqual(await move('owner', after.stage, stages[1]), { saved: true });
-    assert.equal((await shown()).row.current_stage_id, stages[1]);
+    const next = await move('owner', after.stage, stages[1]);
+    const updated = await shown();
+    assert.deepEqual(next, { saved: true, savedVersion: updated.stage });
+    assert.equal(updated.row.current_stage_id, stages[1]);
   });
 
   await t.test('etap: ponowienie po zgubionej odpowiedzi rozpoznaje własny wpis', async () => {
     const opened = (await shown()).stage, lost = { error: writeResult.unknownMove, unknown: true };
-    assert.deepEqual(await move('recruiter', opened, stages[2]), { saved: true }); // odpowiedź zginęła
+    const saved = await move('recruiter', opened, stages[2]); // odpowiedź zginęła
     const after = await shown();
-    assert.deepEqual(await move('recruiter', opened, stages[2], { state: lost }), { saved: true });
+    assert.deepEqual(saved, { saved: true, savedVersion: after.stage });
+    assert.deepEqual(await move('recruiter', opened, stages[2], { state: lost }), { saved: true, savedVersion: after.stage });
     assert.match((await move('recruiter', opened, stages[0], { state: lost })).error, /^Po otwarciu tej strony etap kandydata zmieniono z Twojego konta\./);
     assert.match((await move('owner', opened, stages[2])).error, /^Etap kandydata zmienił się/);
     assert.deepEqual(await shown(), after);
@@ -130,27 +139,32 @@ test('SC-015aa: decyzja i etap — dwa okna, zgubiona odpowiedź, role i inna fi
   await t.test('decyzja: starsze okno nie zastępuje nowszej, także takiej samej, a odświeżone przechodzi', async () => {
     const opened = (await shown()).decision;
     assert.deepEqual(opened, { decision: null, reason: null, eventId: null });
-    assert.deepEqual(await decide('recruiter', opened, 'on_hold', REASON), { saved: true });
+    const saved = await decide('recruiter', opened, 'on_hold', REASON);
     const first = await shown();
+    assert.deepEqual(saved, { saved: true, savedVersion: first.decision });
     assert.match((await decide('owner', opened, 'closed', OTHER)).error, /^Decyzja o tym kandydacie zmieniła się po otwarciu tej strony\. Twoja decyzja nie została zapisana\./);
     assert.deepEqual(await shown(), first);
     // Ta sama decyzja z tym samym tekstem to w bazie nowy wpis, więc okno sprzed niego też dostaje odmowę.
-    assert.deepEqual(await decide('recruiter', first.decision, 'on_hold', REASON), { saved: true });
+    const next = await decide('recruiter', first.decision, 'on_hold', REASON);
     const again = await shown();
+    assert.deepEqual(next, { saved: true, savedVersion: again.decision });
     assert.equal(again.decisionEvents.length, 2);
     assert.match((await decide('owner', first.decision, 'closed', OTHER)).error, /^Decyzja o tym kandydacie zmieniła się/);
     assert.deepEqual(await shown(), again);
-    assert.deepEqual(await decide('owner', again.decision, 'closed', OTHER), { saved: true });
-    const [latest] = (await shown()).decisionEvents;
+    const closed = await decide('owner', again.decision, 'closed', OTHER);
+    const updated = await shown();
+    assert.deepEqual(closed, { saved: true, savedVersion: updated.decision });
+    const [latest] = updated.decisionEvents;
     assert.deepEqual([latest.previous_decision, latest.new_decision, latest.actor_id], ['on_hold', 'closed', users.owner]);
   });
 
   await t.test('decyzja: ponowienie po zgubionej odpowiedzi nie dopisuje drugiego wpisu', async () => {
     const opened = (await shown()).decision, lost = { error: writeResult.unknownDecision, unknown: true };
     const text = ` ${REASON}\r\nDrugi wiersz.\n `;
-    assert.deepEqual(await decide('recruiter', opened, 'next_stage', text), { saved: true }); // odpowiedź zginęła
+    const saved = await decide('recruiter', opened, 'next_stage', text); // odpowiedź zginęła
     const after = await shown();
-    assert.deepEqual(await decide('recruiter', opened, 'next_stage', text, { state: lost }), { saved: true });
+    assert.deepEqual(saved, { saved: true, savedVersion: after.decision });
+    assert.deepEqual(await decide('recruiter', opened, 'next_stage', text, { state: lost }), { saved: true, savedVersion: after.decision });
     const edited = await decide('recruiter', opened, 'next_stage', OTHER, { state: lost });
     assert.equal(edited.unknown, true);
     assert.match(edited.error, /^Po otwarciu tej strony zapisano już decyzję z Twojego konta\. .*Wcześniejsza próba mogła się jednak udać\./);

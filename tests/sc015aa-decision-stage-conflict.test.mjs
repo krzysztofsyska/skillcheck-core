@@ -36,7 +36,7 @@ const forms = {
     columns: 'current_stage_id', eventColumns: 'id,to_stage_id,actor_id',
     opened: { stageId: A, eventId: 'e1' }, sent: { stageId: B }, args: { target_stage: B }, unknown: writeResult.unknownMove, check: writeResult.checkMove,
     before: { value: A }, mine: { value: B }, theirs: { value: C },
-    row: ({ value }) => ({ current_stage_id: value }), event: (eventId, { value }, actor) => ({ id: eventId, to_stage_id: value, actor_id: actor }),
+    row: ({ value }) => ({ current_stage_id: value }), version: (eventId, { value }) => ({ stageId: value, eventId }), event: (eventId, { value }, actor) => ({ id: eventId, to_stage_id: value, actor_id: actor }),
     conflict: (own, tail) => `${own ? 'Po otwarciu tej strony etap kandydata zmieniono z Twojego konta.' : 'Etap kandydata zmienił się po otwarciu tej strony.'} ${tail} Twój wybór pozostał w formularzu. Otwórz tę stronę w nowej karcie, porównaj „Aktualny etap” ze swoim wyborem i w nowej karcie przesuń kandydata, jeśli nadal trzeba.`,
     notSaved: 'Kandydat nie został przesunięty.',
   },
@@ -47,6 +47,7 @@ const forms = {
     args: { requested_decision: 'next_stage', justification: R2 }, unknown: writeResult.unknownDecision, check: writeResult.checkDecision,
     before: { value: 'on_hold', reason: R1 }, mine: { value: 'next_stage', reason: R2 }, theirs: { value: 'closed', reason: R3 },
     row: ({ value, reason }) => ({ human_decision: value, human_decision_reason: reason }),
+    version: (eventId, { value, reason }) => ({ decision: value, reason, eventId }),
     event: (eventId, { value, reason }, actor) => ({ id: eventId, new_decision: value, reason, actor_id: actor }),
     conflict: (own, tail) => `${own ? 'Po otwarciu tej strony zapisano już decyzję z Twojego konta.' : 'Decyzja o tym kandydacie zmieniła się po otwarciu tej strony.'} ${tail} Wybór i uzasadnienie pozostały w formularzu. Otwórz tę stronę w nowej karcie, porównaj aktualną decyzję i „Historia decyzji” ze swoim tekstem i w nowej karcie zapisz decyzję, jeśli nadal trzeba.`,
     notSaved: 'Twoja decyzja nie została zapisana.',
@@ -80,7 +81,7 @@ function actionsOver(reply, { canEdit = true } = {}) {
       const url = new URL(String(target)), name = url.pathname.replace('/rest/v1/', '').replace('rpc/', '');
       const body = init?.body ? JSON.parse(init.body) : null;
       requests.push({ name, method: init?.method ?? 'GET', query: Object.fromEntries(url.searchParams), body });
-      return name === 'recruitments' ? json(200, [{ id: recruitment }])() : reply(name, body);
+      return name === 'recruitments' ? json(200, [{ id: recruitment }])() : reply(name, body, url.searchParams);
     } },
   });
   const actions = load(DIR + 'interview-actions.ts', {
@@ -90,9 +91,11 @@ function actionsOver(reply, { canEdit = true } = {}) {
   });
   return { actions, requests, revalidated, rpcs: () => requests.filter(r => r.method === 'POST') };
 }
-async function run(f, { now = f.before, event = f.event('e1', f.before, other), application: row, latest, rpc, state = {}, opened = f.opened, sent = f.sent, canEdit } = {}) {
-  const db = actionsOver(name => {
+async function run(f, { now = f.before, event = f.event('e1', f.before, other), application: row, latest, postRead, rpc, state = {}, opened = f.opened, sent = f.sent, canEdit } = {}) {
+  const db = actionsOver((name, body, query) => {
     if (name === 'applications') return (row ?? json(200, [f.row(now)]))();
+    if (name === f.events && query.get('limit') === '2')
+      return (postRead ?? json(200, [f.event('e2', f.mine, me), ...(event ? [event] : [])]))();
     if (name === f.events) return (latest ?? json(200, event ? [event] : []))();
     assert.equal(name, f.rpc);
     return rpc ? rpc() : new Response(null, { status: 204 });
@@ -113,22 +116,41 @@ for (const [name, f] of Object.entries(forms)) {
   test(`${name}: bez zmian w innym oknie zapis przechodzi raz, a odczyty filtrują firmę, rekrutację i zgłoszenie`, async () => {
     for (const state of [{}, lostState]) {
       const { result, requests, rpcs, revalidated } = await run(f, { state });
-      assert.deepEqual(result, { saved: true });
+      assert.deepEqual(result, { saved: true, savedVersion: f.version('e2', f.mine) });
       assert.deepEqual(rpcs().map(r => r.body), [{ target_company: company, target_recruitment: recruitment, target_application: application, ...f.args }]);
-      assert.equal(requests.at(-1).name, f.rpc, 'sprawdzenie przed zapisem');
+      assert.equal(requests.at(-2).name, f.rpc, 'sprawdzenie przed i potwierdzenie wersji po zapisie');
+      assert.equal(requests.at(-1).name, f.events);
       assert.deepEqual(revalidated, [PATH]);
       const scope = { company_id: `eq.${company}`, recruitment_id: `eq.${recruitment}` };
       assert.deepEqual(requests.find(r => r.name === 'applications').query, { select: f.columns, ...scope, id: `eq.${application}` });
       assert.deepEqual(requests.find(r => r.name === f.events).query,
         { select: f.eventColumns, ...scope, application_id: `eq.${application}`, order: 'created_at.desc', limit: '1' });
+      assert.deepEqual(requests.at(-1).query,
+        { select: f.eventColumns, ...scope, application_id: `eq.${application}`, order: 'created_at.desc', limit: '2' });
     }
   });
 
   test(`${name}: pierwszy zapis kandydata bez historii przechodzi`, async () => {
     const empty = name === 'stage' ? { stageId: null, eventId: null } : { decision: null, reason: null, eventId: null };
     const { result, rpcs } = await run(f, { opened: empty, now: { value: null, reason: null }, event: null });
-    assert.deepEqual(result, { saved: true });
+    assert.deepEqual(result, { saved: true, savedVersion: f.version('e2', f.mine) });
     assert.equal(rpcs().length, 1);
+  });
+
+  test(`${name}: zapis potwierdzony, ale wersja niepewna — nie przesuwamy formularza`, async () => {
+    for (const postRead of [
+      json(200, []),
+      json(200, [f.event('e1', f.before, other)]),
+      json(200, [f.event('e3', f.theirs, other), f.event('e2', f.mine, me)]),
+      json(200, [f.event('e3', f.mine, me), f.event('e2', f.mine, me)]),
+      json(200, [f.event('e2', f.theirs, me), f.event('e1', f.before, other)]),
+      rejected('42501', 403),
+    ]) {
+      const result = await run(f, { postRead });
+      assert.deepEqual(result.result, { saved: true });
+      assert.equal(result.rpcs().length, 1);
+      assert.deepEqual(result.revalidated, [PATH]);
+    }
   });
 
   for (const [what, options, own] of [
@@ -146,7 +168,7 @@ for (const [name, f] of Object.entries(forms)) {
   test(`${name}: ponowienie po zgubionej odpowiedzi — własny zapis to „zapisane”, bez drugiego wpisu`, async () => {
     for (const state of [lostState, {}]) {
       const { result, rpcs, revalidated } = await run(f, { state, now: f.mine, event: f.event('e2', f.mine, me) });
-      assert.deepEqual(result, { saved: true });
+      assert.deepEqual(result, { saved: true, savedVersion: f.version('e2', f.mine) });
       assert.deepEqual(rpcs(), []);
       assert.deepEqual(revalidated, [PATH]);
     }
@@ -204,11 +226,14 @@ function world() {
     recruitments: [{ id: recruitment, name: 'Nabór', position_id: id('8') }], candidates: [{ first_name: 'Anna', last_name: 'Testowa' }],
     assessment_stages: [A, B, C].map((stage, i) => ({ id: stage, name: `Etap ${i + 1}`, sequence: i + 1, description: null })),
     candidate_assessments: [], candidate_assessment_note_revisions: [] };
-  w.db = actionsOver(async (name, body) => {
-    if (!body) return json(200, w.tables[name].slice(0, 1))();
+  w.db = actionsOver(async (name, body, query) => {
+    if (!body) return json(200, w.tables[name].slice(0, Number(query.get('limit') ?? 1)))();
     w.writes++;
     if (name === 'move_application_stage') w.save[name](body.target_stage, me);
     else w.save[name](body.requested_decision, body.justification, me);
+    const afterRpc = w.afterRpc;
+    w.afterRpc = undefined;
+    afterRpc?.();
     if (w.drop) throw new TypeError(RAW);
     return new Response(null, { status: 204 });
   });
@@ -303,6 +328,23 @@ for (const [name, f] of Object.entries(forms)) {
     assert.equal(view.message(name), f.conflict(false, f.notSaved));
     assert.equal(w.writes, 2);
   });
+
+  for (const moment of ['przed odczytem potwierdzenia', 'po odczycie potwierdzenia']) {
+    test(`strona, ${name}: po własnym zapisie obcy wpis ${moment}, przed odświeżeniem, nadal wywołuje konflikt`, async t => {
+      const w = world(), view = await openWindow(t, w);
+      if (moment === 'przed odczytem potwierdzenia') w.afterRpc = () => byOther(w);
+      await view.submit(name, f.sent);
+      assert.equal(view.message(name), 'Zapisano.');
+      if (moment === 'po odczycie potwierdzenia') byOther(w);
+      const before = structuredClone(w.row);
+      await view.refresh();
+      await view.submit(name, second);
+      assert.equal(view.message(name), f.conflict(false, f.notSaved));
+      assert.equal(view.kept(), true);
+      assert.equal(w.writes, 1);
+      assert.deepEqual(w.row, before);
+    });
+  }
 
   test(`strona, ${name}: zgubiona odpowiedź bazy i ponowienie dają jeden wpis i kolejny zapis działa`, async t => {
     const w = world(), view = await openWindow(t, w);

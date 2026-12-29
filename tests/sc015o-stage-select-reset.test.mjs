@@ -235,7 +235,7 @@ test('candidate stage: a refused save keeps the chosen stage and the retry sends
   assert.equal(await page.alert(), refused.result.error);
   assert.equal(await page.value('stageId'), 'stage-2', 'the chosen stage stays selected after a refusal');
 
-  await page.reply('move', { result: { saved: true }, refresh: { ...route, current: { stageId: 'stage-2', eventId: 'event-1' }, stages } });
+  await page.reply('move', { result: { saved: true, savedVersion: { stageId: 'stage-2', eventId: 'event-1' } }, refresh: { ...route, current: { stageId: 'stage-2', eventId: 'event-1' }, stages } });
   await page.submit();
   assert.deepEqual(await page.calls('move'), [{ stageId: 'stage-2' }, { stageId: 'stage-2' }]);
   assert.equal(await page.value('stageId'), 'stage-2');
@@ -267,7 +267,7 @@ for (const [moment, target] of [['with', 'stage-2'], ['with', ''], ['after', 'st
       const saved = { ...props, current: { stageId: target || null, eventId: 'event-2' } };
       const page = await open('CandidateStageForm', props);
       await page.select('stageId', target);
-      await page.reply('move', { result: { saved: true }, ...(moment === 'with' && { refresh: saved }) });
+      await page.reply('move', { result: { saved: true, savedVersion: saved.current }, ...(moment === 'with' && { refresh: saved }) });
       await page.submit();
       if (moment === 'after') await page.evaluate(`window.refresh(${JSON.stringify(saved)})`);
       await page.until(`document.querySelector('[name="stageId"]').value===${JSON.stringify(target)}`);
