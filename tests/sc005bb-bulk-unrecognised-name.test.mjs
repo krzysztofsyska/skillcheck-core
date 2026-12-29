@@ -469,6 +469,94 @@ for (const below of ['- Excel', '- Księgowa', '- Komunikatywność\n- Punktualn
   });
 }
 
+// --- poprawki po werdykcie na 10cd837 -----------------------------------------------------------------------------------
+const noName = /Brajan|Kowalski|Mykhailo|Shevchenko|Kucharz|Xymena|Qwerty|Testowa/i;
+const heldOrClean = text => {
+  let saved;
+  try { saved = extract(text); } catch (error) { assert.ok(held(error)); return; }
+  assert.doesNotMatch(saved.redacted_text, noName, 'przeszedł tylko, jeśli nazwisko usunięto');
+  assert.doesNotMatch(identity(saved), /Truck|Driver|Leader|Designer|Informacje|Dane/i, 'kandydatem nie zostaje zawód ani tytuł sekcji');
+};
+
+// 1. Inne nazwy danych osobowych działają jak „Dane osobowe”.
+for (const name of ['Dane personalne', 'Personalia', 'Informacje osobiste', 'Dane podstawowe', 'DANE PERSONALNE', 'Podstawowe informacje', 'Dane personalne kandydata',
+  'Informacje o kandydacie', 'Moje dane', 'Dane osobowe i kontaktowe', 'Personal info', 'Basic information']) {
+  test(`etykieta danych osobowych: ${name}`, () => {
+    for (const text of [`${name}: Brajan Kowalski, ur. 1990`, `${name} - Brajan Kowalski, ur. 1990`, `${name}\nBrajan Kowalski, ur. 1990`, `${name}: Brajan Kucharz`]) heldOrClean(text + rest);
+    for (const text of [`Truck Driver\n${name}: Brajan Kowalski\n600 700 800\nx77@example.com`, `${name}: Brajan Kowalski`, `${name} | Brajan Kowalski | ur. 1990`]) {
+      const saved = extract(text + rest);
+      assert.equal(identity(saved), 'Brajan Kowalski');
+      assert.doesNotMatch(saved.redacted_text, noName);
+    }
+  });
+}
+for (const text of ['Dane personalne: nie podano', 'Dane personalne\nTelefon: brak', 'Dane podstawowe\nMagazynier', 'Informacje o sobie: komunikatywny, punktualny',
+  'Informacje Osobiste\nExcel', 'Personalia: Mężczyzna, 30 lat', 'Dane personalne przetwarzane zgodnie z RODO']) {
+  test(`etykieta danych osobowych bez nazwiska, CV przechodzi bez zmian: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + rest);
+    assert.equal(saved.redacted_text, text + rest);
+    assert.equal(saved.name_detected, false);
+  });
+}
+
+// 2. Zawód w nagłówku nie zasłania nazwiska, obok którego stoją inne dane.
+for (const [text, expected] of [
+  ['Mykhailo Shevchenko, ur. 1990\nTeam Leader', 'Mykhailo Shevchenko'],
+  ['Mykhailo Shevchenko | kucharz\nWeb Designer', 'Mykhailo Shevchenko'],
+  ['MYKHAILO SHEVCHENKO (30 lat)\nTEAM LEADER\n600 700 800', 'Mykhailo Shevchenko'],
+]) {
+  test(`nazwisko nad zawodem: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + rest);
+    assert.equal(identity(saved), expected);
+    assert.doesNotMatch(saved.redacted_text, /Mykhailo|Shevchenko/i);
+    assert.match(saved.redacted_text, /Team Leader|Web Designer/i, 'zawód zostaje w CV');
+  });
+}
+for (const text of [
+  'Magazynier\nBrajan Kowalski, ur. 1990', 'Team Leader\nBrajan Kowalski, ur. 1990', 'Magazynier\nBrajan Kowalski (30 lat)', 'Magazynier\nBrajan Kowalski - Kraków',
+  'Magazynier\nBrajan Kowalski; 30 lat', 'Magazynier\nBrajan Kowalski / Kraków', 'Magazynier\nBrajan Kowalski ur. 1990', 'Web Designer\nmagazynier | Brajan Kowalski',
+  'Magazynier\nKowalski, Brajan, ur. 1990', 'Magazynier\nB. Kowalski, ur. 1990', 'Magazynier\nur. 1990, Brajan Kowalski', 'Kierowca Brajan Kowalski, ur. 1990',
+  'Magazynier\nMykhailo Kucharz, ur. 1990', 'Magazynier\nDane kontaktowe: Brajan Kowalski, ur. 1990', 'Team Leader\nBRAJAN\nKOWALSKI', 'Magazynier\nBrajan\nKowalski',
+  'Truck Driver\nBrajan Kucharz', 'Informacje Osobiste\nTruck Driver\nBrajan Kowalski, ur. 1990', 'Kandydat: Truck Driver\nBrajan Kowalski, ur. 1990',
+  // Małe litery: „Truck Driver” ma kształt nazwiska, więc sam telefon nie wystarczał do zatrzymania.
+  'Truck Driver\nbrajan kowalski\n600 700 800', 'Truck Driver\nbrajan kowalski', 'Truck Driver\nxymena qwerty\n600 700 800', 'Truck Driver\nbrajan kowalski 600 700 800',
+  'Truck Driver\nbrajan\nkowalski\n600 700 800', 'Kierowca Autobusu\nbrajan kowalski\n600 700 800', 'Obróbka Skrawaniem\nbrajan kowalski\n600 700 800', 'Handlowiec\nbrajan kowalski',
+  'Handlowiec\nxymena qwerty, ur. 1990', 'xymena qwerty, Kraków\nHandlowiec',
+]) {
+  test(`zawód zasłania nazwisko, plik jest zatrzymany: ${JSON.stringify(text)}`, () => assert.throws(() => extract(text + rest), held));
+}
+for (const text of ['Magazynier\nObsługa Wózka, Excel', 'Web Designer\nAdobe Photoshop, Figma', 'Kierowca kat. C\nNowa Dęba, woj. podkarpackie', 'kuchnia włoska\n600 700 800',
+  'praca zmianowa', 'Kierownik Działu Zakupów', 'Doświadczony Kucharz', 'język polski i angielski', 'Nowy Sącz, woj. małopolskie']) {
+  test(`zwykłe CV z nieznanym imieniem przechodzi: ${JSON.stringify(text)}`, () => {
+    const saved = extract(`Mykhailo Shevchenko\n${text}${rest}`);
+    assert.equal(identity(saved), 'Mykhailo Shevchenko');
+    for (const word of text.replace('600 700 800', '').split('\n')) assert.ok(saved.redacted_text.includes(word), 'treść zostaje');
+  });
+}
+
+// 3. Odgadywana kolejność: zostaje jak w CV, chyba że pierwsze słowo wygląda na nazwisko albo adres mówi inaczej.
+for (const [text, first, last] of [
+  ['Jean Martin', 'Jean', 'Martin'], ['Jean Martin\nj.martin@example.com', 'Jean', 'Martin'], ['Jean Martin\njmartin@example.com', 'Jean', 'Martin'],
+  ['Jean Martin\nx77@example.com', 'Jean', 'Martin'], ['JEAN MARTIN\n600 700 800', 'Jean', 'Martin'], ['Jean Martin, ur. 1990', 'Jean', 'Martin'],
+  ['Jean Paul Martin', 'Jean', 'Paul Martin'], ['Dane osobowe: Jean Martin', 'Jean', 'Martin'],
+  ['Kowalski Jan', 'Jan', 'Kowalski'], ['Kowalski Jan\nj.kowalski@example.com', 'Jan', 'Kowalski'], ['Nowak Jan\n600 700 800', 'Jan', 'Nowak'],
+  ['Shevchenko Anna', 'Anna', 'Shevchenko'], ['Zając Anna\na.zajac@example.com', 'Anna', 'Zając'], ['Zając Anna\nanna.zajac@example.com', 'Anna', 'Zając'],
+]) {
+  test(`odgadywana kolejność: ${JSON.stringify(text)}`, () => {
+    const saved = extract(text + rest);
+    assert.deepEqual([saved.first_name, saved.last_name], [first, last]);
+    assert.doesNotMatch(saved.redacted_text, /Jean|Paul|Martin|Kowalski|Nowak|Jan(?!\p{L})|Anna|Zając|Shevchenko/iu);
+  });
+}
+
+test('powtarzane linie nagłówka i nowe etykiety nie blokują serwera', () => {
+  for (const piece of ['ab cd, ', 'Ab Cd, ', 'Dane personalne: ', 'moje dane ', 'informacje osobiste i ', 'ur. ', '20 lat ', 'ab: ', 'Truck Driver\nab cd ', ' ']) {
+    const started = cpu();
+    try { extract(`Truck Driver\n${piece.repeat(1e5)}`.slice(0, 99_990) + 'x'); } catch (error) { assert.ok(held(error)); }
+    assert.ok(cpu() - started < 1500, piece);
+  }
+});
+
 // --- trasa wgrywania -------------------------------------------------------------------------------------------------
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = { companyId: uuid(1), recruitmentId: uuid(2), batchId: uuid(3), itemId: uuid(4) };

@@ -1,6 +1,6 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { hasKnownFirstName, hasUnexplainedLine, headerNames, isThing, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
-  looksLikeSurname, withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
+import { hasKnownFirstName, hasUnexplainedLine, headerHidesName, headerNames, isDataTitle, isThing, isTitleName, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+  orderByEmail, withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
 import { normalizeForRedaction } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
@@ -300,9 +300,12 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const plainIn = (part: string, skipped: PersonName[] = known.role) => {
     // "Opiekun: Anna Testowa" is not a line with the candidate's name.
     const lines = part.split('\n').filter(line => !skipped.some(n => lineOf(n, [line]) === 0 && wordsOf(n).every(word => line.toLowerCase().includes(word.toLowerCase())))).map(line => withoutParticles(withoutDegrees(line)));
-    const header = detectName(lines.join('\n'), isThing)
-      // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line.
-      ?? detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), isThing);
+    const notName = (line: string) => isThing(line) || isDataTitle(line);
+    const whole = detectName(lines.join('\n'), notName);
+    // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line. It wins with a job
+    // headline below it ("Team Leader"), which would otherwise be taken for the name.
+    const header = whole && !isHeadline(wordsOf(whole)) ? whole
+      : detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), notName) ?? whole;
     if (!header || wordsOf(header).some(word => LABEL_WORD.test(word))) return null;
     const names = [...labelled.own, ...known.names];
     // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
@@ -350,18 +353,21 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   const name = strong ?? (plain && !headline ? plain : null) ?? column ?? labelled.uncertain[0] ?? plain;
   const found = !!strong || (!!plain && !headline) || (!!column && !hasUnexplainedLine(head, isPlainWord));
   const sure = !!strong;
-  // "Jean Martin" with jean.martin@...: the header and the e-mail agree on the order, so a surname that is also a known
-  // first name does not turn it round. A labelled name already has its order.
-  const asWritten = !!name && !!email && !labelled.own.includes(name) && !looksLikeSurname(name.last)
-    && head.toLowerCase().includes(`${name.last} ${name.first}`.toLowerCase())
-    && email.split('@')[0].split(/[._-]/).join(' ') === `${name.last} ${name.first}`.toLowerCase();
-  const first = (asWritten ? name?.last : name?.first) ?? 'Kandydat';
-  const last = (asWritten ? name?.first : name?.last) ?? `nr ${position}`;
+  // The name we would save reads like a job title ("Truck Driver") and nothing confirms it.
+  const titled = !confirmed && !!name && !hasKnownFirstName(name) && isTitleName(name, isPlainWord);
+  // A labelled name already has its order; otherwise the e-mail address may confirm it.
+  const ordered = name && !labelled.own.includes(name) ? orderByEmail(name, email) : name;
+  const first = ordered?.first ?? 'Kandydat';
+  const last = ordered?.last ?? `nr ${position}`;
   // Every possible name is removed, not only the one used as the identity.
   const all = [...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])];
   const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
   // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
   if (names.length > MAX_NAME_PARTS || labelHoldsName(joined.text, names, isPlainWord)
+    // The header line taken for the name may be a job title, with the real name next to other data in another line.
+    || ((!sure || titled) && headerHidesName(head, strong ?? (plain && !headline ? plain : null), !!(email || phone), names, isPlainWord))
+    // "Kandydat: Truck Driver" above "Brajan Kowalski": a job title must not be saved as the candidate.
+    || (titled && !!strong && !!plain && !headline && !sameName(plain, strong))
     // Something was read as a name, but it is not the candidate we would save.
     || (!name && (known.names.length || labelled.own.length))
     || (labelled.nameless && !(name && wordsOf(name).some(word => labelled.parts.some(part => part.toLowerCase() === word.toLowerCase()))))) throw new BulkIntakeError('bad_format');

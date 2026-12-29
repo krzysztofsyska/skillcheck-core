@@ -46,7 +46,10 @@ const FIRST = 'imi(?:ę|e|ona)(?: ?/ ?imi(?:ę|e|ona))?', LAST = 'nazwisk(?:o|a)
 const EN_FIRST = '(?:first |given |fore)?names?', EN_LAST = '(?:last |family |sur)names?';
 const FULL_LABEL = `${FIRST}${AND}${LAST}|(?:(?:candidate|applicant)(?:[’']s)? )?full name|${EN_FIRST}${AND}${EN_LAST}|first and last name|(?:candidate|applicant)(?:[’']s)? name|name|ім[’']?я${AND}прізвище|имя${AND}фамилия`;
 const REVERSED_LABEL = `${LAST}${AND}${FIRST}|${EN_LAST}${AND}${EN_FIRST}|прізвище${AND}ім[’']?я|фамилия${AND}имя`;
-const WEAK_LABEL = 'dane osobowe|dane kandydata|dane kandydatki|personal data|personal details|personal information|kandydat(?:ka)?(?: ?/ ?(?:ka|kandydatka))?|aplikant(?:ka)?|candidate|applicant|curriculum vitae|cv|życiorys(?: zawodowy)?|zyciorys(?: zawodowy)?|resume';
+/** Titles of the personal data: "Dane personalne", "Informacje osobiste", "Podstawowe dane", "Dane osobowe i kontaktowe", "Personalia". */
+const ABOUT = 'osobow[ea]|personaln[ea]|osobist[ea]|podstawow[ea]|identyfikacyjn[ea]|og[oó]ln[ea]';
+const PERSONAL_DATA = `(?:moje )?(?:dane|informacje) (?:${ABOUT})(?: (?:i|oraz) (?:kontaktow[ea]|adresow[ea]|${ABOUT}))?|(?:${ABOUT}) (?:dane|informacje)|moje dane|(?:dane|informacje) o (?:kandydacie|kandydatce|aplikancie|aplikantce|sobie|mnie)|dane (?:kandydat|aplikant)(?:a|ki)|personalia|(?:personal|basic|general|candidate|applicant) (?:data|details|info|information|particulars)|особисті дані|персональні дані|личные данные|персональные данные`;
+const WEAK_LABEL = `${PERSONAL_DATA}|kandydat(?:ka)?(?: ?/ ?(?:ka|kandydatka))?|aplikant(?:ka)?|candidate|applicant|curriculum vitae|cv|życiorys(?: zawodowy)?|zyciorys(?: zawodowy)?|resume`;
 const FIRST_LABEL = `${FIRST}|first names?|given names?|forenames?`;
 const LAST_LABEL = 'nazwisko|last name|surname|family name';
 const label = (names: string) => new RegExp(`^(?:${names})(?![\\p{L}\\p{N}])(.*)$`, 'iu');
@@ -76,7 +79,7 @@ const heading = (names: string) => new RegExp(`^(?:(?:${names})(?![\\p{L}\\p{N}]
 const REFERENCES = heading('referencj[ei]|references?|referees?|rekomendacj[ei]|recommendations?|osoby (?:polecajace|kontaktowe|do kontaktu)|osoba (?:polecajaca|do kontaktu)|opinie');
 // "Osoba do kontaktu: Anna Testowa" names somebody else in this one line only.
 const CONTACT_PERSON = /^osob[ay] (?:kontaktowe|kontaktowa|do kontaktu) ?: ?\S/;
-const CANDIDATE_DATA = heading('dane osobowe|dane kandydat(?:a|ki)|personal (?:data|details|information)');
+const CANDIDATE_DATA = heading(PERSONAL_DATA.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
 const PERSONAL = heading('dane kontaktowe|kontakt|contact|profil|profile|o mnie|about me|podsumowanie|summary|cel zawodowy|curriculum vitae|cv|zyciorys|resume');
 const SECTION = heading(`doswiadczenie|doswiadczenia|umiejetnosci|kompetencje|kwalifikacje|wyksztalcenie|edukacja|kursy|szkolenia|certyfikaty|uprawnienia|jezyki(?: obce)?
 |znajomosc jezykow|technologie|narzedzia|projekty|osiagniecia|zainteresowania|hobby|historia zatrudnienia|zatrudnienie|przebieg (?:kariery|pracy|zatrudnienia)|kariera|praca zawodowa
@@ -188,13 +191,13 @@ function words(value: string) {
   return stop < 0 ? found : found.slice(0, stop);
 }
 /** Endings of Polish surnames: "Kowalski Jan" is a surname and a first name, whatever the label says. */
-export const looksLikeSurname = (word: string) => /(?:sk|ck|dzk)[iay]$|(?:wicz|czyk|czak|owa|ak|ek|uk)$/.test(fold(word));
-/** `asWritten`: the label names the first name first ("Imię i nazwisko"), so "Jean Martin" is not turned round only because
- * the surname is also a known first name. */
-const person = (found: string[], reversed = false, asWritten = false): PersonName | null => {
+const looksLikeSurname = (word: string) => /(?:sk|ck|dzk)[iay]$|(?:wicz|czyk|czak|cik|enko|owa|ak|ek|uk)$/.test(fold(word));
+/** The order is kept as written ("Jean Martin", where only the surname is a known first name) unless the first word reads like
+ * a surname ("Kowalski Jan", "van der Testowa Anna"). */
+const person = (found: string[], reversed = false): PersonName | null => {
   if (found.length < 2) return null;
-  // "Testowa Anna": the only known first name comes after the surname.
-  const surnameFirst = reversed ? !(isFirstName(found[0]) && !isFirstName(found[found.length - 1])) : !isFirstName(found[0]) && isFirstName(found[found.length - 1]) && !(asWritten && found.length === 2 && !looksLikeSurname(found[0]));
+  const known1 = isFirstName(found[0]), known2 = isFirstName(found[found.length - 1]);
+  const surnameFirst = reversed ? !(known1 && !known2) : !known1 && known2 && (isParticle(found[0]) || looksLikeSurname(found[0]));
   // "van der Testowa Anna", "Testowa Przykładowa Anna": everything before the first name is the surname.
   const start = found.findIndex(word => !isParticle(word)) + 1;
   const known = found.findIndex((word, index) => index >= start && isFirstName(word));
@@ -210,6 +213,15 @@ function withoutTitle(found: string[], isPlainWord: (word: string) => boolean) {
     ? !(capital(word) && index === found.length - 1)
     : !capital(word) && !PARTICLES.has(word) && capital(found[0]) && capital(found[1])));
   return end < 0 ? found : found.slice(0, end);
+}
+/** The order confirmed by the e-mail address: "j.martin@" with "Jean Martin", "a.zajac@" or "anna.zajac@" with "Zając Anna". */
+export function orderByEmail(name: PersonName, email: string | null): PersonName {
+  const first = fold(name.first), last = fold(name.last);
+  if (!email || last.includes(' ') || (isFirstName(first) && (looksLikeSurname(last) || !isFirstName(last)))) return name;
+  const local = fold(email.split('@')[0]).replace(/\d+$/, '').replace(/[._-]+/g, '.');
+  const initial = (given: string, surname: string) => [`${given[0]}.${surname}`, `${given[0]}${surname}`, `${surname}.${given[0]}`, `${surname}${given[0]}`].includes(local);
+  const turned = !initial(first, last) && (initial(last, first) || (local === `${last}.${first}` && isFirstName(last) && !isFirstName(first)));
+  return turned ? { first: name.last, last: name.first } : name;
 }
 /** Same person written in any order. */
 export const sameName = (a: PersonName, b: PersonName) => {
@@ -362,7 +374,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     if (kind === 'first' || kind === 'last') {
       if (own && section === 'candidate') { if (kind === 'first') first = found; else last = found; }
     } else {
-      const name = person(found, kind === 'reversed', kind === 'full');
+      const name = person(found, kind === 'reversed');
       if (name) add(name, own, section);
       else if (kind !== 'weak') result.parts.push(...found);
       continue;
@@ -379,7 +391,7 @@ export function labelledNames(text: string, isPlainWord: (word: string) => boole
     // Capitalised words belong to the name; in small letters only the first two do.
     const capitals = found.findIndex(word => !capital(word) && !PARTICLES.has(word));
     found = capitals < 0 ? found : capitals > 0 ? found.slice(0, capitals) : found.slice(0, 2);
-    const name = person(found, false, true);
+    const name = person(found);
     if (name) result.own.push(name); else result.parts.push(...found);
   }
   for (const match of Array.from(text.matchAll(MAIDEN))) result.parts.push(match[1]);
@@ -393,6 +405,11 @@ torun kielce rzeszow gliwice zabrze olsztyn opole bytom tychy plock elblag kosza
 const TITLES = new Set(`hydraulik murarz tynkarz dekarz malarz stolarz lakiernik tokarz frezer operator informatyk mechatronik automatyk elektronik
 geodeta sekretarka kasjer kasjerka piekarz cukiernik barman barmanka fryzjer kosmetolog ratownik farmaceuta psycholog trener trenerka tlumacz
 tlumaczka dziennikarz redaktor listonosz kurier ochroniarz pomocnik driver waiter waitress cook welder electrician cleaner nauczycielka ekonomista`.split(/\s+/));
+/** The last word of an English job title ("Truck Driver"). */
+const ENGLISH_TITLE = /^(?:worker|guard|technician|mechanic|painter|carpenter|builder|baker|plumber|teacher|clerk|agent|packer|picker|loader|driver|helper|labourer|laborer|caregiver|seller|receptionist|cook|welder|electrician|cleaner|waiter|waitress|nurse|developer|engineer|manager|specialist|analyst|consultant|assistant|director|accountant|coordinator|architect|tester|administrator|operator|leader|designer|recruiter|scientist|officer|representative)$/;
+/** Polish job words that are also surnames ("Kucharz", "Kowal"), not other words of a job title ("sprzedaży", "biuro"). */
+const JOB_SURNAME = /(?:arz|acz|ist[ay]|yst[ay]|iec|nik|ik|or|er|wca|ant|rka|nka)$/;
+const ADJECTIVE = /(?:on[ya]|an[ya]|ac[ya]|ow[ya]|dy|szy|sza)$/;
 const DATA = new RegExp(String.raw`\S*@\S*|(?:https?:|www\.)\S*`, 'gi');
 const PIECES = new RegExp(String.raw`[^\p{L}\p{M} .’'-]+|\.(?= |$)| [-–—]+ ?`, 'u');
 const NEXT_SENTENCE = new RegExp(String.raw`^\s+\p{Lu}\p{Ll}*\s+[\p{Ll}\d]`, 'u');
@@ -414,7 +431,7 @@ const HYPHEN_END = /^\s*[-–—]+\s*$/;
 export function labelHoldsName(text: string, removed: string[], isPlainWord: (word: string) => boolean): boolean {
   const gone = new Set(removed.flatMap(name => name.toLowerCase().split(' ')));
   const isGone = (word: string) => gone.has(word.toLowerCase()) || word.toLowerCase().split('-').every(part => gone.has(part));
-  const explained = (word: string) => { const f = fold(word); return isPlainWord(word) || STOP.has(f) || THING_WORDS.has(f) || FIRM_WORDS.has(f) || CITIES.has(f) || TITLES.has(f) || isHeading(word) || f === 'europass'; };
+  const explained = (word: string) => { const f = fold(word); return isPlainWord(word) || STOP.has(f) || THING_WORDS.has(f) || FIRM_WORDS.has(f) || CITIES.has(f) || TITLES.has(f) || isHeading(word) || /^(?:europass|mezczyzna|kobieta)$/.test(f); };
   const unknown = (word: string) => !isGone(word) && !isParticle(word) && !explained(word);
   const piecesOf = (value: string) => value.slice(0, 300).replace(DATA, ',').split(PIECES).flatMap(piece => {
     const pieces: string[][] = [[]];
@@ -443,7 +460,7 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
   const labels = labelsIn(text);
   const hasSurname = labels.some(label => label.kind === 'last' && label.own);
   const hasFirstName = labels.some(label => label.kind === 'first' && label.own && isGone(label.value.split(' ')[0]));
-  const holds = ({ kind, separated, value, nextLine, after, inRow }: Pick<Label, 'kind' | 'separated' | 'value' | 'nextLine' | 'after' | 'inRow'>) => {
+  const holds = ({ kind, part, separated, value, nextLine, after, inRow }: Pick<Label, 'kind' | 'part' | 'separated' | 'value' | 'nextLine' | 'after' | 'inRow'>) => {
     const weak = kind === 'weak', field = kind === 'first' || kind === 'last';
     let rest = nameValue(value).replace(DATA, ',');
     if (WITHHELD.test(rest) || (nextLine && otherField(rest))) return false;
@@ -468,6 +485,10 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
       const pieces = piecesOf(rest);
       const first = pieces[0];
       if (!first) return false;
+      // "Dane osobowe: Brajan Kucharz": an unknown first name and a surname that is also a job. "CV: Doświadczony Kucharz" is a title.
+      const last = first[first.length - 1], data = kind !== 'weak' || isDataTitle(part);
+      if ((separated || nextLine) && first.length > 1 && first.length < 4 && unknown(first[0]) && (isPlainWord(last) || TITLES.has(fold(last))) && JOB_SURNAME.test(fold(last))
+        && (data ? !nextLine || !ENGLISH_TITLE.test(fold(last)) : capital(first[0]) && capital(last) && !ADJECTIVE.test(fold(first[0])) && !ENGLISH_TITLE.test(fold(last)))) return true;
       const single = first.length === 1 && first[0].length > 1 && unknown(first[0]) && capital(first[0]);
       // "Kucharz, Jan, ur. 1990": a surname and a first name with a comma between them.
       const alone = pieces.slice(0, 3).filter(piece => piece.length === 1).map(piece => piece[0]);
@@ -556,9 +577,89 @@ export function labelHoldsName(text: string, removed: string[], isPlainWord: (wo
     const given = /^mam/i.test(match[0]);
     // "Mam na imię Brajan, a na nazwisko Kowalski"
     if (given && /nazwisk/i.test(match[1])) return true;
-    if (holds({ kind: given ? 'first' : 'full', separated: true, value: value || after[0] || '', nextLine: !value, after: value ? after : after.slice(1), inRow: false })) return true;
+    if (holds({ kind: given ? 'first' : 'full', part: '', separated: true, value: value || after[0] || '', nextLine: !value, after: value ? after : after.slice(1), inRow: false })) return true;
   }
   return false;
+}
+
+const BORN = new RegExp(String.raw`(?<!\p{L})(?:ur\.|ur(?= ?:? ?\d)|urodz\p{L}*|born|data ur\p{L}*|date of birth|dob(?!\p{L}))|(?<!\d)(?:1[89]|[2-6]\d) ?(?:lat|lata|l\.|years old|y/o)\s*(?:$|[),;|])`, 'iu');
+const CELL_END = new RegExp(String.raw`[|•·;,\t/()]| [-–—]+ |(?<=\p{Ll}\p{Ll}) ?[:=]`, 'iu');
+/** First words of tools with a two-word name ("Spring Boot", "React Native"). */
+const TOOL = /^(?:spring|react|node|angular|vue|ruby|visual|power|google|amazon|apache|adobe|machine|data|big|deep)$/;
+/** Endings of surnames that few other words in small letters have, and the nouns that stand before such an adjective ("kuchnia włoska"). */
+const SURNAME_ENDING = /(?:(?:sk|ck|dzk)[iay]|wicz|czyk|czak|enko)$/;
+const ADJECTIVE_NOUN = /^(?:kuchni|branz|firm|szkol|obslug|prac|opiek|jednostk|sluzb|kancelari|uczelni|produkcj|sztuk|literatur|filologi|obywatelstw|narodowosc|rynek|przemysl|zaklad|jezyk|kurs|ksiegowosc|straz|kontrol|dzial|dokumentacj|prawo)/;
+const INITIAL_NAME = new RegExp(String.raw`^\s*(?:\p{Lu}\. ?(${WORD})|(${WORD}) \p{Lu}\.)(?=\s*(?:$|[^\p{L}\s.]|ur))`, 'u');
+const PLACE_LINE = /(?:^|[\s,(])(?:woj\.|wojew|pow\.|gm\.|ul\.|al\.|os\.|\d{2}-\d{3})/i;
+
+/** "Truck Driver", "Kierowca Autobusu": the shape of a name, but the words of a job title. A Polish job word in the second
+ * place ("Brajan Kucharz") is more often a surname. */
+export const isTitleName = (name: PersonName, isPlainWord: (word: string) => boolean) =>
+  isPlainWord(name.first) || TITLES.has(fold(name.first)) || ENGLISH_TITLE.test(fold(name.last.split(' ').pop() ?? ''));
+
+/** True when a header line starts with something like a name that is not being removed, next to other data ("Brajan Kowalski,
+ * ur. 1990", "Kucharz | Brajan Kowalski") or in small letters ("brajan kowalski"). Used only when no first name, label or
+ * e-mail address confirms the candidate. `name`: the header line taken for the name. Below a job title any two unknown
+ * words count; below a line that may well be the name, only those with a date of birth or the ending of a surname, because
+ * other words there are usually a town or a skill. */
+export function headerHidesName(head: string, name: PersonName | null, contact: boolean, removed: string[], isPlainWord: (word: string) => boolean): boolean {
+  const gone = new Set(removed.flatMap(part => fold(part).split(' ')));
+  const doubtful = !name || isTitleName(name, isPlainWord);
+  const unknown = (word: string) => { const f = fold(word); return f.length > 1 && !gone.has(f) && !isPlainWord(word) && !STOP.has(f) && !THING_WORDS.has(f) && !TOOL.test(f) && !FIRM_WORDS.has(f) && !CITIES.has(f) && !TITLES.has(f) && !ENGLISH_TITLE.test(f) && !/^(?:mezczyzna|kobieta)$/.test(f); };
+  /** "Brajan Kucharz": the surname is also a job. "Doświadczony Kucharz" is a job. */
+  const jobSurname = (list: string[]) => list.length === 2 && unknown(list[0]) && !ADJECTIVE.test(fold(list[0])) && JOB_SURNAME.test(fold(list[1]))
+    && (isPlainWord(list[1]) || TITLES.has(fold(list[1]))) && !ENGLISH_TITLE.test(fold(list[1]));
+  const lines = head.split('\n');
+  /** A line of one unknown word in small letters. */
+  const lonely = (line = '') => { const word = clean(line.slice(0, 200)); return LOWER.test(word) && word.length > 2 && ONLY_WORDS.test(word) && !word.includes(' ') && unknown(word) ? fold(word) : ''; };
+  const alone = (part: string) => { const word = clean(part.slice(0, 200)); return capital(word) && ONLY_WORDS.test(word) && !word.includes(' ') && unknown(word) ? word : ''; };
+  return lines.some((raw, index) => {
+    // "brajan" above "kowalski", below a job title.
+    const second = lonely(raw) && lonely(lines[index + 1]);
+    if (second && doubtful && (name || SURNAME_ENDING.test(second))) return true;
+    const line = withoutDegrees(withoutPatrons(raw.slice(0, 2000)));
+    const born = BORN.test(line), place = PLACE_LINE.test(line);
+    if (doubtful) {
+      // "BRAJAN" above "KOWALSKI", "Kowalski, Brajan, ur. 1990", "B. Kowalski, ur. 1990"
+      const pair = [alone(line), alone(withoutDegrees(lines[index + 1] ?? ''))];
+      if (pair.every(Boolean) && pair.some(looksLikeSurname)) return true;
+      const cells = line.split(',').slice(0, 2).map(alone);
+      if (cells.length > 1 && cells.every(Boolean) && (born || cells.some(looksLikeSurname))) return true;
+      const initial = raw.slice(0, 200).match(INITIAL_NAME), word = initial?.[1] ?? initial?.[2];
+      if (word && unknown(word) && (born || looksLikeSurname(word))) return true;
+    }
+    let before = '';
+    for (const cell of line.split(CELL_END).slice(0, 12)) {
+      const label = before;
+      before = fold(clean(cell));
+      // "Miasto: Nowa Dęba", "Firma: Zielone Pola"
+      if (FIELD_LABEL.test(label) || isThing(label)) continue;
+      let list = clean(cell).match(LEADING_WORDS)?.[0].split(' ') ?? [];
+      const stop = list.findIndex(word => STOP.has(fold(word)) || /^urodz/.test(fold(word)));
+      if (stop >= 0) list = list.slice(0, stop);
+      if (list.length < 2 || STREET.test(clean(cell)) || isHeading(clean(cell))) continue;
+      if (list.every(word => LOWER.test(word))) {
+        const whole = stop >= 0 || !ANY_LETTER.test(clean(cell).slice(list.join(' ').length));
+        const last = fold(list[list.length - 1]);
+        if (doubtful && !label && whole && jobSurname(list)) return true;
+        if (label || !whole || list.length > 3 || !list.every(word => word.length > 2 && unknown(word)) || isThing(list.join(' '))) { if (!born) continue; }
+        else if (born || (name && doubtful) || (doubtful && contact) || (SURNAME_ENDING.test(last) && !ADJECTIVE_NOUN.test(fold(list[0])))) return true;
+        if (born && list.length <= 3 && list.some(unknown)) return true;
+        continue;
+      }
+      const capitals = list.findIndex(word => !capital(word) && !isParticle(word));
+      if (capitals >= 0) list = list.slice(0, capitals);
+      list = list.filter(word => !isParticle(word));
+      const job = list.findIndex(word => !isPlainWord(word) && !TITLES.has(fold(word)));
+      const titled = job > 0;
+      if (titled && list.length - job > 1) list = list.slice(job);
+      if (list.length < 2 || list.length > 4 || isThing(list.join(' ')) || list.some(word => gone.has(fold(word)))) continue;
+      if (doubtful && jobSurname(list)) return true;
+      // "Mykhailo Kucharz, ur. 1990": with a date of birth one unknown word is enough.
+      if (born ? list.some(unknown) : list.every(unknown) && ((doubtful && !titled) || (!place && looksLikeSurname(list[list.length - 1])))) return true;
+    }
+    return false;
+  });
 }
 
 /** Names with a known first name, also in small letters or next to other data on the same line. After the first one the
@@ -633,6 +734,8 @@ export const partsOf = (name: PersonName) => {
   const list = name.last.split(' ');
   return [name.first, ...(list.some(isParticle) ? [name.last] : []), ...list.filter(word => !isParticle(word))];
 };
+/** "Informacje Osobiste" has the shape of a name, but it is the title of the personal data. */
+export const isDataTitle = (line: string) => CANDIDATE_DATA.test(fold(nameValue(line)));
 /** The first line that holds the name; the whole length when it is not there. */
 export const lineOf = (name: PersonName, lines: string[]) => {
   const [first, ...rest] = fold(`${name.first} ${name.last}`).split(' ');
@@ -694,8 +797,8 @@ export function mayHoldName(redacted: string, options: { found: boolean; sure: b
   if (!found && lines.length > 1 && lines.slice(0, 2).every(line => ONLY_WORDS.test(line) && !line.includes(' ') && line.length > 2 && capital(line)
     && !isPlainWord(line) && !isThing(line) && !isHeading(line))) return true;
   // The first line in small letters ("oleksandr przykładowy" outside the list) cannot be told from a name.
-  const start = (lines[0] ?? '').split('|')[0].trim();
-  if (LOWER.test(start) && /^\S+ \S+(?: \S+)?$/.test(start) && ONLY_WORDS.test(start)
+  const beforeCell = (lines[0] ?? '').split('|')[0], start = beforeCell.split(/[,;(]/)[0].trim();
+  if (LOWER.test(start) && !(start !== beforeCell.trim() && ADJECTIVE_NOUN.test(fold(start))) && /^\S+ \S+(?: \S+)?$/.test(start) && ONLY_WORDS.test(start)
     && !start.split(' ').some(word => isPlainWord(word) || STOP.has(word))) return true;
   return hasNamePair(text, isPlainWord);
 }
