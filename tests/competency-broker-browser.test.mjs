@@ -183,7 +183,7 @@ test('SC-014ah Chromium: leaving asks only while answer text is not saved',async
  await c.answer.pressSequentially(' i termin');
  assert.equal(await c.page.evaluate(()=>window.changes),1,'one announcement, not one per keystroke');
  assert.equal(await c.asks(),true,'typed again');
- await c.click('Wyślij odpowiedź ostateczną');
+ await c.click('Wyślij odpowiedź ostateczną');await c.click('Tak, wyślij');
  await c.page.getByText('Odpowiedź została przyjęta.').waitFor();
  assert.equal(await c.asks(),false,'submitted');
  assert.equal(await c.page.evaluate(()=>localStorage.length+sessionStorage.length),0);
@@ -220,11 +220,40 @@ for(const [name,other,text] of [
  await c.click('Rozpocznij zadanie');await c.answer.click();await c.answer.pressSequentially('Starszy plan');
  await c.click('Zapisz szkic');await c.page.getByText('Szkic zapisany.').waitFor();
  other(c.server);
- await c.click('Wyślij odpowiedź ostateczną');await c.page.getByText(text).waitFor();
+ await c.click('Wyślij odpowiedź ostateczną');await c.click('Tak, wyślij');await c.page.getByText(text).waitFor();
  assert.equal(c.server.submits,0);
  assert.equal(await c.page.getByText('Odpowiedź została przyjęta.').isVisible(),false);
  assert.equal(await c.page.getByLabel('Twoja zachowana odpowiedź').inputValue(),'Starszy plan');
  assert.equal(await c.asks(),true,'the older text is still only here');
  assert.ok(c.urls.every(url=>url===c.url||url==='https://candidate.test/api/competency/attempt'),'no answer in an address');
  assert.deepEqual(c.logs,[],'no script or CSP error and no answer in the console');
+});
+
+test('SC-014al Chromium: submitting needs a confirmation, and going back sends nothing',async t=>{
+ const c=await candidatePage(t),confirm=c.page.getByRole('button',{name:'Tak, wyślij'});
+ let calls=0;c.page.on('request',()=>calls++);
+ const focus=()=>c.page.evaluate(()=>document.activeElement.id);
+ await c.click('Rozpocznij zadanie');await c.answer.click();await c.answer.pressSequentially('Plan');
+ await c.click('Zapisz szkic');await c.page.getByText('Szkic zapisany. Odpowiedź nie jest jeszcze wysłana.').waitFor();
+ const before=calls,ask=c.page.getByRole('button',{name:'Wyślij odpowiedź ostateczną'});
+ assert.equal(await confirm.isVisible(),false);
+ await ask.dblclick();
+ assert.equal(await c.page.getByRole('group',{name:'Wysłać odpowiedź?'}).isVisible(),true);
+ assert.equal(await focus(),'confirmation');
+ await c.page.keyboard.press('Enter');
+ await c.click('Wróć do odpowiedzi');
+ assert.equal(await confirm.isVisible(),false);
+ assert.equal(await focus(),'answer');
+ assert.equal(await c.answer.inputValue(),'Plan');
+ // The keyboard: Enter on the submit button, repeated, still only asks.
+ await ask.focus();await c.page.keyboard.press('Enter');await c.page.keyboard.press('Enter');
+ assert.equal(await confirm.isVisible(),true);
+ await c.answer.press('End');await c.answer.pressSequentially(' i termin');
+ assert.equal(await confirm.isVisible(),false,'an edited answer needs a new confirmation');
+ assert.equal(calls,before,'nothing sent so far');
+ await ask.click();await confirm.dblclick();
+ await c.page.getByText('Odpowiedź została przyjęta.').waitFor();
+ assert.equal(c.server.submits,1);
+ assert.equal(await c.asks(),false);
+ assert.deepEqual(c.logs,[],'no script or CSP error');
 });
