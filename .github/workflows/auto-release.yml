@@ -99,10 +99,10 @@ jobs:
           APP_ID: ${{ secrets.AGENT_PIPELINE_APP_ID }}
           APP_INSTALLATION_ID: ${{ secrets.AGENT_PIPELINE_APP_INSTALLATION_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENT_PIPELINE_APP_PRIVATE_KEY }}
-          # #461: used only by the screening-worker deploy step, passed to the CLI process alone.
-          # Not set in agent-control yet: the step then fails closed (WORKER_DEPLOY_UNAVAILABLE).
-          # #491: also reads the backup list (backups.mjs, GET only); without it BACKUP_EVIDENCE_MISSING.
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          # #491 T1: separate the read-only backup operation from #461 worker deployment.
+          AUTO_MIGRATE_BACKUP_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          AUTO_RELEASE_WORKER_DEPLOY_ENABLED: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && 'true' || 'false' }}
+          AUTO_RELEASE_WORKER_DEPLOY_TOKEN: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && secrets.AUTO_RELEASE_WORKER_DEPLOY_TOKEN || '' }}
           AUTO_MIGRATE_EXECUTOR: ${{ needs.executor.outputs.ready == 'true' && 'true' || 'false' }}
 
   migrate:
@@ -162,7 +162,10 @@ jobs:
           APP_ID: ${{ secrets.AGENT_PIPELINE_APP_ID }}
           APP_INSTALLATION_ID: ${{ secrets.AGENT_PIPELINE_APP_INSTALLATION_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENT_PIPELINE_APP_PRIVATE_KEY }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          # #491 T1: separate the read-only backup operation from #461 worker deployment.
+          AUTO_MIGRATE_BACKUP_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          AUTO_RELEASE_WORKER_DEPLOY_ENABLED: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && 'true' || 'false' }}
+          AUTO_RELEASE_WORKER_DEPLOY_TOKEN: ${{ vars.AUTO_RELEASE_WORKER_DEPLOY_ENABLED == 'true' && secrets.AUTO_RELEASE_WORKER_DEPLOY_TOKEN || '' }}
           AUTO_MIGRATE_EXECUTOR: 'true'
           PUBLISHER_PHASE: finish
           MIGRATION_REQUEST: ${{ needs.publish.outputs.migration_request }}

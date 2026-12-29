@@ -4,7 +4,8 @@
 // - The code deployed is a detached worktree of that SHA, never the publisher's own checkout and
 //   never a PR branch; the SHA must already be on origin/main.
 // - Same command and project as `.github/workflows/deploy-screening-worker.yml`.
-// - The token comes from the environment only. Empty -> `unavailable` (the release fails closed
+// - An explicit opt-in and dedicated token are required; neither defaults from the environment.
+//   Disabled or empty -> `unavailable` (the release fails closed
 //   with WORKER_DEPLOY_UNAVAILABLE). It is passed to the CLI process alone and never printed.
 // - Success = exit code 0 AND the CLI's own confirmation line naming the project and function.
 import { spawnSync } from 'node:child_process';
@@ -18,11 +19,11 @@ const SHA = /^[0-9a-f]{40}$/;
 // Only what the CLI needs; the App private key and other job secrets stay out of the child.
 const PASS_ENV = ['PATH', 'HOME', 'TMPDIR', 'RUNNER_TEMP', 'DOCKER_HOST', 'XDG_CONFIG_HOME'];
 
-export function createWorkerDeployer({ git, env = process.env, spawn = spawnSync, projectRef = WORKER_PROJECT_REF, log = () => {} }) {
+export function createWorkerDeployer({ git, enabled = false, token: deployToken, env = process.env, spawn = spawnSync, projectRef = WORKER_PROJECT_REF, log = () => {} }) {
   return async function deployWorker({ sha } = {}) {
     if (!SHA.test(sha ?? '')) return { ok: false, code: 'WORKER_DEPLOY_SHA_INVALID' };
-    const token = typeof env.SUPABASE_ACCESS_TOKEN === 'string' ? env.SUPABASE_ACCESS_TOKEN.trim() : '';
-    if (!token) return { ok: false, unavailable: true, code: 'WORKER_DEPLOY_UNAVAILABLE' };
+    const token = typeof deployToken === 'string' ? deployToken.trim() : '';
+    if (enabled !== true || !token) return { ok: false, unavailable: true, code: 'WORKER_DEPLOY_UNAVAILABLE' };
     if (!git.ok('merge-base', '--is-ancestor', sha, 'origin/main')) return { ok: false, code: 'WORKER_DEPLOY_NOT_ON_MAIN' };
     const dir = mkdtempSync(join(tmpdir(), 'worker-deploy-'));
     try {

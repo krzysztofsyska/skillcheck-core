@@ -10,6 +10,12 @@ import { createWorkerDeployer } from './worker-deploy.mjs';
 import { readBackups } from './backups.mjs';
 import { classify } from '../../agent-pipeline/classify-pr.mjs';
 
+// Capture credentials before git can spawn a child inheriting this environment.
+const backupToken = process.env.AUTO_MIGRATE_BACKUP_TOKEN;
+const workerDeployToken = process.env.AUTO_RELEASE_WORKER_DEPLOY_TOKEN;
+delete process.env.AUTO_MIGRATE_BACKUP_TOKEN;
+delete process.env.AUTO_RELEASE_WORKER_DEPLOY_TOKEN;
+
 const config = JSON.parse(readFileSync(new URL('./config.json', import.meta.url), 'utf8'));
 const repository = process.env.GITHUB_REPOSITORY;
 const app = createAppTokenProvider({
@@ -38,7 +44,7 @@ function detectScope(files) {
 // (presence only). Without it everything stays as before: MIGRATION_EXECUTOR_UNAVAILABLE.
 const migrationExecutor = process.env.AUTO_MIGRATE_EXECUTOR === 'true';
 // Backup evidence (Supabase Management API, read only), needed only when migrations could run.
-const backups = migrationExecutor ? await readBackups({ token: process.env.SUPABASE_ACCESS_TOKEN }) : null;
+const backups = migrationExecutor ? await readBackups({ token: backupToken }) : null;
 // `finish` job: the outcome of the migrate job for the release the `publish` job left waiting.
 // Missing or unreadable means the migrate job died: its effect on the database is UNKNOWN.
 const finishPhase = process.env.PUBLISHER_PHASE === 'finish';
@@ -62,9 +68,12 @@ const result = await runPublisher({
   appBotLogin: `${appSlug}[bot]`,
   beforePush: refreshRemote,
   smoke: () => runSmoke({ baseUrl: config.production_url, checks: config.smoke, sleep }),
-  // #461: deploys screening-worker from the exact release SHA. Without SUPABASE_ACCESS_TOKEN in
-  // this job it answers `unavailable` and the release fails closed (WORKER_DEPLOY_UNAVAILABLE).
-  deployWorker: createWorkerDeployer({ git, log: line => console.log(line) }),
+  // #491 T1: the backup credential is never a worker credential. #461 remains opt-in;
+  // a required worker deploy with no capability still holds or freezes the release.
+  deployWorker: createWorkerDeployer({
+    git, enabled: process.env.AUTO_RELEASE_WORKER_DEPLOY_ENABLED === 'true',
+    token: workerDeployToken, log: line => console.log(line),
+  }),
   log: line => console.log(line),
   error: code => console.log(`::error::${code}`),
   migrationExecutor, backups, migrationOutcome, migrationRequest,
