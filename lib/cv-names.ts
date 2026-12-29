@@ -60,6 +60,8 @@ const KINDS = ['reversed', 'full', 'weak', 'first', 'last'] as const;
 const OWN_WORD = /kandydat|aplik|uczestni|pracownik|wnioskodawc|zglaszaj|ubiega|candidate|applicant/;
 const OWN_SUFFIX = new RegExp(String.raw`^ (?:kandydat|aplik|uczestni|pracownik|wnioskodawc|zgłaszaj)\p{L}*(?:/\p{L}+)?`, 'iu');
 const OTHER_WORD = /ojc|matk|rodzic|opiekun|przelozon|referent|referencj|osoby|polecaj|kierownik|promotor|malzon|panienski|rodow/;
+// Without a separator, consume only complete, explicit qualifier forms, never a surname merely containing a role stem.
+const ROLE_QUALIFIER_WORD = /^(?:ojca|matki|rodzica|rodzicow|opiekuna|opiekunki|opiekunow|przelozonego|przelozonej|przelozonych|referenta|referentki|referentow|referencji|osoby|osob|polecajacego|polecajacej|polecajacych|kierownika|kierownikow|promotora|promotorki|promotorow|malzonka|malzonki|malzonkow|panienskie|panienskiego|rodowe|rodowego|kandydata|kandydatki|kandydatow|aplikanta|aplikantki|aplikantow|uczestnika|uczestniczki|uczestnikow|pracownika|pracownicy|pracownikow|wnioskodawcy|wnioskodawcow|zglaszajacego|zglaszajacej|ubiegajacego|ubiegajacej|candidate|applicant)$/;
 /** "Name and address of employer", "Name and type of organisation": a field of a company, with or without a colon. */
 const COMPANY_FIELD = new RegExp(String.raw`^ (?:(?:and|&) \p{L}+ )?of (?:the |your |current |previous )?(?:employer|company|firm|business|organi[sz]ation|institution|school|university)(?!\p{L})`, 'iu');
 /** Labels of other fields: in a table they are headers, not values. */
@@ -277,6 +279,8 @@ const looksLikeSurname = (word: string) => /(?:sk|ck|dzk)[iay]$|(?:wicz|czyk|cza
  * a surname ("Kowalski Jan", "van der Testowa Anna"). */
 const person = (found: string[], reversed = false): PersonName | null => {
   if (found.length < 2) return null;
+  // An explicit surname-first label decides the order of two words, even when only the surname is a known first name.
+  if (reversed && found.length === 2) return { first: titleCase(found[1]), last: titleCase(found[0]) };
   const known1 = isFirstName(found[0]), known2 = isFirstName(found[found.length - 1]);
   const surnameFirst = reversed ? !(known1 && !known2) : !known1 && known2 && (isParticle(found[0]) || looksLikeSurname(found[0]));
   // "van der Testowa Anna", "Testowa Przykładowa Anna": everything before the first name is the surname.
@@ -336,6 +340,8 @@ const spacedSurname = (value: string, isPlainWord: (word: string) => boolean) =>
 type Label = {
   kind: typeof KINDS[number]; part: string; own: boolean; separated: boolean; section: Section;
   value: string;
+  /** Line index in the nonempty lines, for associating a role with its continuation. */
+  valueLine: number;
   /** The value stands below the label, or in the next cell, not directly after it. */
   nextLine: boolean;
   /** The cells or the lines after the value. */
@@ -362,7 +368,8 @@ function labelsIn(text: string): Label[] {
       const part = clean(cells[column].replace(NUMBERING, ''));
       let kind = part ? labelOf(part) : undefined;
       if (!kind) continue;
-      let rest = part.match(LABELS[kind])![1].replace(PAREN_SUFFIX, '');
+      let rest = part.match(LABELS[kind])![1].replace(PAREN_SUFFIX, suffix =>
+        OTHER_WORD.test(fold(suffix)) ? ' ' + suffix.replace(/[()]/g, '').trim() : '');
       if (kind === 'full' && COMPANY_FIELD.test(rest)) continue;
       let own = true;
       const colon = rest.slice(0, 45).search(/[:=]| [-–—] /);
@@ -372,11 +379,21 @@ function labelsIn(text: string): Label[] {
         && (OWN_WORD.test(folded) || OTHER_WORD.test(folded) || (LOWER_QUALIFIER.test(qualifier) && qualifier.split(' ').length <= 4))) {
         // "Name of company: ..." is not about a person.
         if (/^of /.test(folded) && !OWN_WORD.test(folded)) continue;
-        own = OWN_WORD.test(folded);
+        // A third-party role belongs to the other person even when it mentions the candidate (e.g. "opiekuna kandydata").
+        own = OWN_WORD.test(folded) && !OTHER_WORD.test(folded);
         // Another way to write "Imię i nazwisko".
         if (kind === 'first' && folded.includes('nazwisk')) { kind = 'full'; own = !OTHER_WORD.test(folded); }
         rest = rest.slice(colon);
-      } else rest = rest.replace(OWN_SUFFIX, '');
+      } else {
+        // Without a colon, only a bounded prefix of role words may qualify a name label.
+        const prefix = rest.trimStart().split(' ').slice(0, 4);
+        const roles = prefix.findIndex(word => !ROLE_QUALIFIER_WORD.test(fold(word)));
+        const qualifier = prefix.slice(0, roles < 0 ? prefix.length : roles);
+        if (kind !== 'weak' && qualifier.length && OTHER_WORD.test(fold(qualifier.join(' ')))) {
+          own = false;
+          rest = rest.trimStart().slice(qualifier.join(' ').length);
+        } else rest = rest.replace(OWN_SUFFIX, '');
+      }
       const separated = /^\s*[:=*.…\-–—]/.test(rest);
       // A table: the value is the next cell, or the same column of the next rows.
       const right = cells.slice(column + 1, column + 6).map(clean).filter(Boolean);
@@ -391,7 +408,7 @@ function labelsIn(text: string): Label[] {
       const inRow = next.length > 0 && !isLabel(next[0]) && (beside || !nextLine);
       const list = beside ? [right[0], ...(inRow ? next : below)] : inRow ? next : nextLine || !right.length ? below : [];
       const after = nextLine ? list.slice(1) : list;
-      found.push({ kind, part, own, separated, section, value: nextLine ? clean(list[0] ?? '') : value, nextLine, after, inRow });
+      found.push({ kind, part, own, separated, section, value: nextLine ? clean(list[0] ?? '') : value, valueLine: nextLine && !beside ? index + 1 : index, nextLine, after, inRow });
     }
   }
   return found;
@@ -755,12 +772,26 @@ export function headerHidesName(head: string, name: PersonName | null, contact: 
  * `address`: "Stanisława Staszica 12" is more likely a street and "Maria Cosmetics" a company; removed, but never the candidate. */
 export function headerNames(text: string, isPlainWord: (word: string) => boolean) {
   const names: PersonName[] = [], inline: PersonName[] = [], role: PersonName[] = [], address: PersonName[] = [], parts: string[] = [];
-  const lines = text.split('\n').filter(value => value.trim()).slice(0, 15).map(line => withoutDegrees(withoutPatrons(line.slice(0, 2000).replace(INTRO_WORDS, ''))));
+  const rawLines = text.split('\n').filter(value => value.trim()).slice(0, 15).map(line => line.slice(0, 2000));
+  const lines = rawLines.map(line => withoutDegrees(withoutPatrons(line.replace(INTRO_WORDS, ''))));
+  // Match explicit third-party labels to their own value line only, not a later standalone occurrence of the same name.
+  const labelledRoles = new Map<number, PersonName[]>();
+  const bounded = rawLines.join('\n');
+  const roleLabels = labelsIn(bounded).filter(label => !label.own && (label.kind === 'full' || label.kind === 'reversed') && OTHER_WORD.test(fold(label.part)));
+  const otherNames = roleLabels.length ? labelledNames(bounded, isPlainWord).others : [];
+  for (const label of roleLabels) {
+    const value = person(withoutTitle(words(nameValue(label.value)), isPlainWord), label.kind === 'reversed');
+    if (!value || !otherNames.some(name => sameName(value, name))) continue;
+    const list = labelledRoles.get(label.valueLine) ?? [];
+    list.push(value); labelledRoles.set(label.valueLine, list);
+  }
   const single = (line = '') => { const word = clean(line).replace(/[\s,.-]+$/, ''); return ONLY_WORDS.test(word) && !word.includes(' ') ? word : ''; };
   const surname = (line?: string) => { const word = single(line); return word && capital(word) && !isPlainWord(word) && !isHeading(word) && !LABEL_WORD.test(word) && !isThing(word) ? word : ''; };
   for (let index = 0; index < lines.length; index++) {
     if (names.length && isHeading(lines[index])) break;
     const line = lines[index];
+    const roleValues = labelledRoles.get(index) ?? [];
+    const lineNamesStart = names.length;
     // The name on two lines: "JAN" and "PRZYKŁADOWY".
     if (single(line) && isFirstName(single(line)) && !names.length) {
       const other = surname(lines[index + 1]) || surname(lines[index - 1]);
@@ -783,14 +814,22 @@ export function headerNames(text: string, isPlainWord: (word: string) => boolean
         if (list.some(word => FIRM_WORDS.has(fold(word)))) address.push(person(list)!);
         else if (isGenitive(list[at > 0 && at < list.length ? at : 0]) && /ego$/i.test(list[list.length - 1]) || isGenitive(list[0]) && /^\d{1,4} ?[a-z]?(?:\/\d{1,4})?(?:\s*,|\s+m\.|\s*$|\s+\d{2}-\d{3})/i.test(after)) address.push(person(list)!);
         else {
-          names.push(person(list)!);
-          if (ANY_LETTER.test(before) && !isHeading(before)) {
-            inline.push(names[names.length - 1]);
-            if (/:\s*$/.test(line.slice(0, match.index)) || OTHER_WORD.test(before)) role.push(names[names.length - 1]);
+          const name = person(list)!;
+          names.push(name);
+          const labelledRole = roleValues.some(value => sameName(value, name));
+          if (labelledRole || (ANY_LETTER.test(before) && !isHeading(before))) {
+            inline.push(name);
+            if (labelledRole || /:\s*$/.test(line.slice(0, match.index)) || OTHER_WORD.test(before)) role.push(name);
           }
           parts.push(...spacedSurname(line, isPlainWord));
           if (/-\s*$/.test(line) && surname(lines[index + 1])) parts.push(surname(lines[index + 1]));
         }
+      }
+    }
+    // A name after a qualifier without a colon need not be recognised as a header cell; it is still a role, never an own line.
+    for (const value of roleValues) {
+      if (!names.slice(lineNamesStart).some(name => sameName(name, value))) {
+        names.push(value); inline.push(value); role.push(value);
       }
     }
   }

@@ -46,6 +46,8 @@ const recognised = [
   ['Nazwisko i imię: Garcia Marquez Gabriel', 'Gabriel', 'Garcia Marquez'],
   ['Nazwisko i imię: Testowa Anna Maria', 'Anna', 'Maria Testowa'],
   ['Nazwisko i imię: van der Testowa Anna', 'Anna', 'van der Testowa'],
+  ['NAZWISKO I IMIĘ RODOWICZ JAN', 'Jan', 'Rodowicz'],
+  ['Imię i nazwisko Jan Kierownikowski', 'Jan', 'Kierownikowski'],
   ['Name: Anna Testowa', 'Anna', 'Testowa'],
   ['Dane osobowe: Jan Przykładowy, ur. 1990', 'Jan', 'Przykładowy'],
   ['Kandydat: Xymena Qwerty', 'Xymena', 'Qwerty'],
@@ -178,6 +180,18 @@ for (const [text, candidate] of [
   ['Opiekun kandydata: Anna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie\nSQL', 'Jan Nowak'],
   ['Opiekun kandydata: Anna Nowak\njan nowak\njan.nowak@example.com\nDoświadczenie\nSQL', 'Jan Nowak'],
   ['Opiekun kandydata: Anna Nowak\nXymena Nowak\nx.nowak@example.com\nDoświadczenie\nSQL', 'Xymena Nowak'],
+  ['Jan Nowak\njan.nowak@example.com\nImię i nazwisko opiekuna kandydata: Anna Nowak\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko opiekuna kandydata: Anna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Jan Nowak\nImię i nazwisko rodzica kandydata: Anna Nowak\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko opiekuna kandydata:\nAnna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko rodzica kandydata:\nAnna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko opiekuna kandydata Anna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko opiekuna kandydata\nAnna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['IMIĘ I NAZWISKO OPIEKUNA KANDYDATA\nAnna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['IMIĘ I NAZWISKO OPIEKUNA KANDYDATA ANNA NOWAK\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  ['Imię i nazwisko (opiekuna kandydata): Anna Nowak\nJan Nowak\njan.nowak@example.com\nDoświadczenie: SQL', 'Jan Nowak'],
+  // A separate line with the same full name is still a distinct candidate signal.
+  ['Imię i nazwisko opiekuna kandydata:\nAnna Nowak\nAnna Nowak\nanna.nowak@example.com\nDoświadczenie: SQL', 'Anna Nowak'],
   ['Opiekun klienta: Anna Nowak\nanna.nowak@example.com\nDoświadczenie\nSQL', 'Anna Nowak'],
 ]) {
   test(`opiekun nie zastępuje kandydata: ${JSON.stringify(text)}`, () => {
@@ -187,6 +201,23 @@ for (const [text, candidate] of [
   });
 }
 
+test('samo imię i nazwisko opiekuna kandydata nie wystarcza do ustalenia kandydata', () => {
+  for (const label of [
+    'Imię i nazwisko opiekuna kandydata: Anna Nowak',
+    'Imię i nazwisko opiekuna kandydata:\nAnna Nowak',
+    'Imię i nazwisko opiekuna kandydata Anna Nowak',
+    'Imię i nazwisko opiekuna kandydata\nAnna Nowak',
+    'IMIĘ I NAZWISKO OPIEKUNA KANDYDATA\nAnna Nowak',
+    'IMIĘ I NAZWISKO OPIEKUNA KANDYDATA ANNA NOWAK',
+    'Imię i nazwisko (opiekuna kandydata): Anna Nowak',
+    'Imię i nazwisko rodzica kandydata:\nAnna Nowak',
+  ]) {
+    for (const contact of ['', '\nanna.nowak@example.com']) {
+      assert.throws(() => extract(`${label}${contact}\nDoświadczenie: SQL`), held);
+    }
+  }
+});
+
 // Nazwisko, które jest też znanym imieniem, nie odwraca kolejności wskazanej etykietą albo adresem (uwaga Codex w PR #1100).
 for (const [text, first, last] of [
   ['First name and last name: Jean Martin\nDoświadczenie: SQL', 'Jean', 'Martin'],
@@ -195,6 +226,9 @@ for (const [text, first, last] of [
   ['Imię i nazwisko: Kowalski Jan\nDoświadczenie: SQL', 'Jan', 'Kowalski'],
   ['Kowalski Jan\nkowalski.jan@example.com\nDoświadczenie: SQL', 'Jan', 'Kowalski'],
   ['Nazwisko i imię: Jean Martin\nDoświadczenie: SQL', 'Martin', 'Jean'],
+  ['Nazwisko i imię: Martin Jean\njean.martin@example.com\nDoświadczenie: SQL', 'Jean', 'Martin'],
+  ['Nazwisko i imię: Martin Jean\nDoświadczenie: SQL', 'Jean', 'Martin'],
+  ['Last name and first name: Martin Jean\nDoświadczenie: SQL', 'Jean', 'Martin'],
 ]) {
   test(`kolejność imienia i nazwiska: ${JSON.stringify(text)}`, () => {
     const saved = extract(text);

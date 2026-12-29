@@ -351,6 +351,12 @@ export function buildExtraction(text: string, position: number, ocrUsed: boolean
   // A name on its own line below the sections (two-column CVs) counts when the header holds nothing that could be one.
   const column = next?.names.find(n => startsWithFirstName(n) && (!next.inline.includes(n) || labelled.uncertain.some(other => sameName(n, other)))) ?? null;
   const name = strong ?? (plain && !headline ? plain : null) ?? column ?? labelled.uncertain[0] ?? plain;
+  // An explicit third-party name label must not become the only candidate identity via the inline-header fallback.
+  // The same person on a standalone line or in an own label may still be the candidate.
+  if (name && labelled.others.some(n => sameName(n, name)) && known.role.some(n => sameName(n, name))
+    && !labelled.own.some(n => sameName(n, name)) && !known.names.some(n => !known.role.includes(n) && sameName(n, name))) {
+    throw new BulkIntakeError('bad_format');
+  }
   const found = !!strong || (!!plain && !headline) || (!!column && !hasUnexplainedLine(head, isPlainWord));
   const sure = !!strong;
   // The name we would save reads like a job title ("Truck Driver") and nothing confirms it.
