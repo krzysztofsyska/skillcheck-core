@@ -21,6 +21,11 @@ const checkoutFailed=(code:string)=>
   `Nie udało się otworzyć płatności. Ponów próbę — serwer sprawdzi istniejące zamówienie. Jeśli to się powtarza, napisz na pomoc@skillcheck.pl i podaj kod: ${code}.`;
 const reconciliationRequired='Tego zamówienia nie można już otworzyć ani potwierdzić automatycznie. Ponawianie nie pomoże. Napisz na pomoc@skillcheck.pl, podaj nazwę firmy — odblokujemy zamówienie i będziesz mógł złożyć nowe.';
 const sessionExpired='Sesja płatności wygasła. Zamówienie zamknęliśmy bez żadnej opłaty i bez przyznania pakietu. Kliknij ponownie, aby rozpocząć nowy zakup.';
+// SC-019v: back from Stripe through its cancel link while the server still says "unpaid".
+// It may have been paid in another tab a moment ago, so the text also says not to pay twice.
+const paymentCancelled=(order:string,canBuy:boolean)=>`Płatność nie została dokończona, a pakiet nie został przyznany. ${canBuy
+  ?`Aby wrócić do tego samego zamówienia, wybierz ten sam pakiet${order}, zaakceptuj warunki i kliknij „Zamawiam i płacę”.`
+  :'Jeśli chcesz dokończyć to zamówienie, napisz na pomoc@skillcheck.pl.'} Jeśli jednak płatność została wykonana, nie płać ponownie — kliknij „Sprawdź status zamówienia”.`;
 // R7: the Stripe hosted page. Methods offered there depend on the Stripe account;
 // the list names what the account is set up for, not a promise of each one.
 const stripeText='Płatność online obsługuje Stripe (karta, BLIK, Przelewy24, Apple Pay, Google Pay). Na stronie płatności podasz dane firmy do faktury, w tym NIP. Pakiet przyznajemy automatycznie po potwierdzeniu płatności przez Stripe, zwykle w ciągu kilku minut. Zasady reklamacji i odstąpienia opisuje Regulamin (§ 10–11).';
@@ -136,6 +141,16 @@ export default function Checkout({companyId,recruitmentId,statusOnly=false,testM
     } else try { setOrderId(sessionStorage.getItem(`sc19:order:${companyId}`) ?? ''); } catch { /* unavailable storage: status can be retried in this session */ }
     return ()=>abort.abort();
   },[companyId,statusOnly]);
+  /** SC-019v: the server never reopens an expired order by its old request id, so the
+   * next click needs a new one. A request id last answered with ANOTHER order (a newer
+   * purchase, seen after going back to an old address) is kept: it still leads to it. */
+  function forgetExpiredRequest(key:string,expiredOrder:string) {
+    let order=requestIds.get(`${key}:order`);
+    try {order ??= sessionStorage.getItem(`${key}:order`) ?? undefined;} catch { /* optional */ }
+    if(order&&order!==expiredOrder)return;
+    requestIds.delete(key);requestIds.delete(`${key}:order`);
+    try {sessionStorage.removeItem(key);sessionStorage.removeItem(`${key}:order`);} catch { /* optional */ }
+  }
   async function status(id=orderId) {
     if(!id)return;
     setBusy(true);
@@ -148,9 +163,14 @@ export default function Checkout({companyId,recruitmentId,statusOnly=false,testM
       const paidPackages=Number.isSafeInteger(data.credits/STRIPE_CATALOG[paidCode].cvCredits)
         ?data.credits/STRIPE_CATALOG[paidCode].cvCredits:null;
       const paidPool=cvPoolEnabled&&paidCode!=='PRESELEKCJA'&&!!STRIPE_CATALOG[paidCode].overage&&Number.isSafeInteger(data.credits)?data.credits:null;
-      setPaidOrder(data.status==='paid'?{offerId:data.offerId,termsRevision:data.termsRevision,
-        part:requestPart(paidPool===null?paidPackages:1,paidPool)}:null);
-      setMessage(data.status==='expired' ? sessionExpired : data.status==='paid' ? (paidCode==='PRESELEKCJA' ? `Płatność potwierdzona. Przyznano ${data.credits} analiz CV.`
+      const part=requestPart(paidPool===null?paidPackages:1,paidPool);
+      setPaidOrder(data.status==='paid'?{offerId:data.offerId,termsRevision:data.termsRevision,part}:null);
+      if(data.status==='expired')forgetExpiredRequest(`sc19:request:${companyId}:${data.offerId}:${data.termsRevision}:${part}`,id);
+      // SC-019v: the address only explains an unpaid order; the server status always wins.
+      const query=new URLSearchParams(window.location.search);
+      const cancelled=data.status==='awaiting_payment'&&query.get('cancelled')==='1'&&query.get(returnParam)===id;
+      setMessage(cancelled ? paymentCancelled(Number.isSafeInteger(data.credits)
+        ?` (${STRIPE_CATALOG[paidCode].name}, ${data.credits} analiz CV)`:'',!statusOnly) : data.status==='expired' ? sessionExpired : data.status==='paid' ? (paidCode==='PRESELEKCJA' ? `Płatność potwierdzona. Przyznano ${data.credits} analiz CV.`
         : `Płatność potwierdzona. Przyznano pakiet ${STRIPE_CATALOG[paidCode].name} i ${data.credits} analiz CV.`) :
         'Czekamy na potwierdzenie płatności. Kredyty zostaną przyznane po jej weryfikacji.');
     } catch {setMessage('Nie udało się sprawdzić statusu. Spróbuj ponownie.');}
@@ -228,7 +248,8 @@ export default function Checkout({companyId,recruitmentId,statusOnly=false,testM
         const code=typeof data.error==='string'?data.error:`HTTP ${response.status}`;
         setMessage(checkoutFailed(code));return;
       }
-      setOrderId(data.orderId);
+      setOrderId(data.orderId);requestIds.set(`${key}:order`,data.orderId);
+      try {sessionStorage.setItem(`${key}:order`,data.orderId);} catch { /* optional */ }
       if (uuid(companyId) && uuid(data.orderId) && uuid(recruitmentId)) try {
         sessionStorage.setItem(contextKey(companyId, data.orderId), recruitmentId.toLowerCase());
       } catch { /* Navigation may fall back to the company panel; checkout still works. */ }
