@@ -87,8 +87,23 @@ osobny koszt), wysyłki e-mail, harmonogramu w tle.
    (`.github/workflows/cv-bulk-pump.yml`, tylko `main`) woła `/api/internal/cv-bulk`.
    Nie Vercel Cron: zadania co minutę wymagają płatnego planu Vercel i na planie Hobby blokują wdrożenie.
 4. E-mail do operatora po zakończeniu paczki — włączany przy wdrożeniu produkcyjnym.
-5. Jednorazowy test z prawdziwą analizą AI na bazie testowej: `.github/workflows/preview-ai-smoke.yml`
-   (gałąź `preview-ai/**`, maks. 10 analiz, tylko firmy „Firma Testowa…”).
+5. Jednorazowy test z prawdziwą analizą CV: `.github/workflows/preview-ai-smoke.yml`.
+   Ręczne uruchomienie wyłącznie z chronionej gałęzi `integration`. Test i polityka zamrożenia
+   używają tego samego commita. GitHub udostępni ręczne uruchomienie dopiero gdy zatwierdzona
+   definicja z workflow_dispatch znajdzie się na domyślnym main. Samo scalenie do integration
+   nie wystarcza; promocja workflow to osobny krok według reguł wydania.
+   Podaj 1–10 identyfikatorów prób z konkretnej syntetycznej paczki. Skrypt nie szuka innych
+   prób; wymaga kompletu oczekujących wpisów firm „Firma Testowa…” i zatrzymuje się, gdy
+   którakolwiek wskazana próba nie zakończy się sukcesem. To test CV, nie pełna Weryfikacja.
+   Przed podaniem jakichkolwiek sekretów ustaw w GitHub dla dedykowanego środowiska
+   `preview-ai-smoke` regułę wdrożenia: tylko gałąź `integration`, bez tagów i wzorców
+   dopuszczających inne gałęzie. Sam warunek w YAML nie jest ochroną środowiska. Dopiero wtedy
+   skonfiguruj sekret bazy testowej `PREVIEW_DATABASE_URL`, osobny klucz AI `OPENAI_API_KEY`
+   i certyfikat w zmiennej `PREVIEW_DATABASE_CA_CERT`. Nie konfiguruj tego klucza we współdzielonym
+   środowisku `preview-db` ani na poziomie repozytorium lub organizacji. Jeśli poprzedni wariant
+   używał tam klucza AI, wycofaj go przed pierwszym uruchomieniem nowego testu.
+   Punkt końcowy bazy musi wskazywać wprost instancję testową albo jej pooler sesyjny (port
+   5432, konto przypisane do projektu testowego); certyfikat jest obowiązkowy.
 6. Osobne zadanie: produkt „dokup 5 CV” w SC-019.
 
 ## Lista kroków przy wdrożeniu produkcyjnym (po osobnym TAK na produkcję)
