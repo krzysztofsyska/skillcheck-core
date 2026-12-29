@@ -16,6 +16,7 @@ import * as screeningClosed from '../lib/screening-closed.ts';
 import * as writeResult from '../lib/write-result.ts';
 
 const company = 'aaaaaaaa-1111-4222-8333-444444444444', id = 'bbbbbbbb-1111-4222-8333-444444444444';
+const STAMP = '2026-12-28T10:00:00.123456+00:00';
 const TEMPORARY = 'Nie zapisano z powodu chwilowego błędu. Wpisana treść pozostaje w formularzu. Spróbuj ponownie.';
 const READ_ONLY = 'Masz dostęp tylko do odczytu.';
 const RAW = 'synthetic raw database message';
@@ -42,7 +43,7 @@ const rows = {
   candidate_documents: { id },
   recruitments: { id, status: 'open', position_id: id },
   positions: { id, status: 'active' },
-  company_profiles: { company_id: company },
+  company_profiles: { company_id: company, updated_at: STAMP },
 };
 
 // `reads` nadpisuje odczyt tabeli (funkcja może rzucić); każdy zapis i każde RPC są rejestrowane.
@@ -84,10 +85,10 @@ const cv = run => run.actions('candidates/[candidateId]/cv/actions.ts', '../../.
 const position = { title: 'Analityk', description: 'Raporty', tasks: 'Analiza', kpis: 'Terminowość', autonomy_level: '3',
   required_competencies: 'SQL', ...Object.fromEntries(positionFields.behaviorAreas.map(([key]) => [key, 'Standardowy'])) };
 
-// [akcja, wywołanie, zapis przy sukcesie, czy sukces kończy się przekierowaniem]
+// [akcja, wywołanie, zapis przy sukcesie, czy sukces kończy się przekierowaniem, dodatkowe pola wyniku]
 const saves = [
   ['savePosition', run => panel(run).savePosition(company, null, {}, form(position)), 'positions', true],
-  ['saveProfile', run => panel(run).saveProfile(company, {}, form({ industry: 'IT' })), 'company_profiles', false],
+  ['saveProfile', run => panel(run).saveProfile(company, STAMP, {}, form({ industry: 'IT' })), 'company_profiles', false, { updatedAt: STAMP }],
   ['createRecruitment', run => panel(run).createRecruitment(company, {}, form({ name: 'Nabór', position_id: id })), 'recruitments', true],
   ['addCandidate', run => candidates(run).addCandidate(company, {}, form({ first_name: 'Testowy', last_name: 'Kandydat' })), 'candidates', true],
   ['assignCandidate', run => candidates(run).assignCandidate(company, id, {}, form({ recruitment_id: id })), 'applications', false],
@@ -103,7 +104,7 @@ const failures = [
   ['zerwane połączenie', { companies: () => { throw new TypeError('fetch failed'); } }],
 ];
 
-for (const [name, save, write, redirects] of saves) {
+for (const [name, save, write, redirects, extra] of saves) {
   for (const [label, reads] of failures) test(`${name}: ${label} — zdanie zamiast wyjątku, nic nie zapisano`, async t => {
     const log = t.mock.method(console, 'error', () => {});
     const run = setup(reads);
@@ -130,7 +131,7 @@ for (const [name, save, write, redirects] of saves) {
   test(`${name}: udany zapis bez zmian`, async () => {
     const run = setup();
     if (redirects) await assert.rejects(save(run), error => /^NEXT_REDIRECT;.*\/dashboard\//.test(error.digest));
-    else assert.deepEqual(await save(run), { saved: true });
+    else assert.deepEqual(await save(run), { saved: true, ...extra });
     assert.deepEqual(run.writes, [write]);
   });
 }
