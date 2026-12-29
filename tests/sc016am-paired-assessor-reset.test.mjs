@@ -34,6 +34,7 @@ function browserBundle() {
     ['scheduler', 'scheduler', 'scheduler.development.js'],
   ]) modules[name] = readFileSync(join(dirname(require.resolve(packageName)), 'cjs', file), 'utf8');
   modules['../../../../../lib/behavior-assessment'] = 'exports.behaviorRatings=[];';
+  modules['../../../../../lib/unsaved-changes'] = compile('lib/unsaved-changes.ts');
   modules.form = compile(component);
   return `(() => {
   const process={env:{NODE_ENV:'development'}},cache={};

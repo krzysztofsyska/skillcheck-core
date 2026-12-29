@@ -132,7 +132,7 @@ async function render({ pair = noPair, read = { data: null, error: null }, names
   const context = { client: fakeClient({ pair, read, teamRows: team, names }, calls), user: { id: user },
     company: { id: ids.company, owner_id: ids.owner }, canEdit: true,
     application: { status: 'new' }, recruitment: { status: 'open' }, position: { status: 'active' } };
-  const form = load(R + 'paired-assessor-form.tsx', { [up + 'behavior-assessment']: behavior });
+  const form = load(R + 'paired-assessor-form.tsx', { [up + 'behavior-assessment']: behavior, [up + 'unsaved-changes']: { useUnsavedChangesWarning() {} } });
   const sheets = load(R + 'paired-assessor-sheets.tsx', {
     [up + 'behavior-context']: { loadBehaviorContext: async () => context },
     [up + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => true, assessmentCenterScreensMode: () => 'preview' },

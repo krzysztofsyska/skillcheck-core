@@ -1,6 +1,7 @@
 'use client';
 import { useActionState, useRef, useState } from 'react';
 import { behaviorRatings } from '../../../../../lib/behavior-assessment';
+import { useUnsavedChangesWarning } from '../../../../../lib/unsaved-changes';
 import type { ExerciseDefinition } from '../../../../../lib/exercise-definition';
 import type { PairedAssessorActionState } from './paired-assessor-actions';
 
@@ -27,12 +28,16 @@ export function PairedAssessorAssignmentForm({ action, options }: { action: Acti
 export function PairedAssessorForm({ action, definition }: { action: Action; definition: ExerciseDefinition }) {
   const [state, submit, pending] = useActionState(action, {});
   const [rows, setRows] = useState(definition.criteria.map(() => ({ rating: 'insufficient_data', evidence: '', context: '' })));
+  const [untouched] = useState(() => JSON.stringify(rows));
+  // A refused save or one with an unknown result leaves the typed text unsaved.
+  useUnsavedChangesWarning(pending || (!state.saved && JSON.stringify(rows) !== untouched));
   function update(index: number, field: 'rating' | 'evidence' | 'context', value: string) {
     setRows(current => current.map((row, i) => i === index ? { ...row, [field]: value } : row));
   }
   return <form action={submit} onReset={event => event.preventDefault()}>
     {state.error && <p role="alert">{state.error}</p>}
     {state.saved && <p role="status">Arkusz został oddany. Porównanie pojawi się po oddaniu obu arkuszy.</p>}
+    {!state.saved && <p>Arkusz nie zapisuje się sam. Dopóki go nie oddasz, odświeżenie lub zamknięcie strony usunie wpisaną treść.</p>}
     <fieldset disabled={pending || state.saved}><legend>Twój niezależny arkusz</legend>
       {definition.criteria.map((criterion, index) => <fieldset key={index}><legend>{criterion.competency}</legend>
         <p>Poniżej wymagań: {criterion.below}</p><p>Zgodnie z wymaganiami: {criterion.meets}</p><p>Powyżej wymagań: {criterion.above}</p>

@@ -13,6 +13,7 @@ import * as acPairs from '../lib/assessment-center-pair.ts';
 import * as acSession from '../lib/assessment-center-session.ts';
 import * as acExport from '../lib/assessment-center-session-export.ts';
 import * as behavior from '../lib/behavior-assessment.ts';
+import * as unsaved from '../lib/unsaved-changes.ts';
 import * as paidScreens from '../lib/paid-package-screens.ts';
 import * as polishDateTime from '../lib/polish-date-time.ts';
 import * as closed from '../lib/screening-closed.ts';
@@ -69,7 +70,7 @@ function load(file, mocks) {
 }
 
 let context, calls, packageState;
-const form = load(R + 'paired-assessor-form.tsx', { [UP + 'behavior-assessment']: behavior });
+const form = load(R + 'paired-assessor-form.tsx', { [UP + 'behavior-assessment']: behavior, [UP + 'unsaved-changes']: unsaved });
 const { PairedAssessorSheets } = load(R + 'paired-assessor-sheets.tsx', {
   [UP + 'behavior-context']: { loadBehaviorContext: async () => context },
   [UP + 'behavior-assessment']: behavior,
