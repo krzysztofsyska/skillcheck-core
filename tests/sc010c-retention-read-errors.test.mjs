@@ -121,7 +121,7 @@ test('udany odczyt: ekran jak dotąd, z nazwiskiem i formularzami, bez alertu', 
   }));
   assert.equal(page, `<main class="workspace"><section><a href="${back(candidateId)}">← Kandydat</a>`
     + '<h1>Retencja i podgląd usunięcia</h1><p>Fikcyjna Osoba</p>'
-    + `<p>Ten etap pozwala ustalić zasady i sprawdzić zakres danych. Wykonanie usunięcia nie jest dostępne.</p>${workspace}</section></main>`);
+    + `<p>Ten ekran pozwala ustalić zasady przechowywania i sprawdzić zakres danych. Zatwierdzenie żądania usunięcia wstrzymuje zmiany tych danych. Na tym ekranie nie uruchamia się wykonanie usunięcia.</p>${workspace}</section></main>`);
   assert.deepEqual(calls, [
     ['get_candidate_retention_policy', { target_company: companyId }],
     ['get_erasure_subject_resolution', { target_candidate: candidateId }],

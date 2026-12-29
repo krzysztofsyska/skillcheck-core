@@ -13,6 +13,19 @@ export function PolicyForm({companyId,candidateId,revision,rules,onSaved}:{compa
  {Object.entries(retentionClasses).map(([key,label])=>{const rule=rules.find(r=>r.data_class===key);return <fieldset key={key}><legend>{label}</legend><label><input type="checkbox" name={`enabled_${key}`} defaultChecked={!!rule}/>Uwzględnij kategorię</label><label>Początek okresu<select name={`trigger_${key}`} defaultValue={rule?.trigger_event??''}><option value="">Wybierz zdarzenie</option>{Object.entries(retentionTriggers).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Okres przechowywania (dni)<input type="number" name={`duration_${key}`} min="1" max="999999" defaultValue={rule?.duration_days}/></label><label>Przegląd wstrzymania usunięcia co (dni)<input type="number" name={`hold_${key}`} min="1" max="999999" defaultValue={rule?.hold_review_days}/></label></fieldset>})}<button disabled={pending}>{pending?'Zapisywanie…':'Zapisz zasady'}</button></form>
 }
 type CandidateOption={id:string;first_name:string;last_name:string};
+// SC-010m (#1126): trzy różne wyniki szukania: nikt nie pasuje, pasuje tylko bieżący rekord, albo są inne rekordy.
+type SearchOutcome={query:string;state:'nobody'|'self'|'found'};
+function outcomeOf(rows:CandidateOption[],candidateId:string,query:string):SearchOutcome{
+ const others=rows.some(c=>c.id!==candidateId);
+ return {query:query.trim(),state:others?'found':rows.length?'self':'nobody'};
+}
+function outcomeText({query,state}:SearchOutcome){
+ const for_=query?` dla „${query}”`:'';
+ // Szukanie porównuje tylko początek nazwiska w rekordach tej firmy, więc brak wyniku nie dowodzi, że innych rekordów nie ma.
+ // Bez wpisanego tekstu lista nie jest filtrowana, więc zakres to wszyscy kandydaci firmy.
+ const scope=(query?'Szukanie dotyczy tylko początku nazwiska, bez względu na wielkość liter. ':'')+'Wynik nie dowodzi, że inne rekordy tej osoby nie istnieją.';
+ return state==='self'?`Jedynym pasującym rekordem jest bieżący rekord kandydata${for_}. ${scope}`:`Nie znaleziono innych rekordów kandydatów w tej firmie${for_}. ${scope}`;
+}
 function useKeyedAction(serverAction:(state:RetentionState,form:FormData)=>Promise<RetentionState>,unknown:string){
  const previous=useRef<{payload:string;key:string}|null>(null);
  return useActionState(async(state:RetentionState,form:FormData)=>{
@@ -28,14 +41,16 @@ export function SubjectForm({companyId,candidateId,revision,candidates=[],select
  const [filter,setFilter]=useState(''),[rows,setRows]=useState(candidates),[next,setNext]=useState<string|null>(null),[activeQuery,setActiveQuery]=useState('');
  const [selected,setSelected]=useState(()=>selectedIds.filter(id=>id!==candidateId));
  const [names,setNames]=useState<Record<string,string>>(()=>Object.fromEntries(candidates.map(c=>[c.id,`${c.first_name} ${c.last_name}`])));
- const [loading,setLoading]=useState(false),[listError,setListError]=useState('');
+ const [loading,setLoading]=useState(false),[listError,setListError]=useState(''),[outcome,setOutcome]=useState<SearchOutcome|null>(null);
  const [state,action,pending]=useKeyedAction(confirmSubject.bind(null,companyId,candidateId),unknownSubject);
  useEffect(()=>{if(state.saved)onSaved?.()},[state,onSaved]);
- async function search(after:string|null){setLoading(true);setListError('');try{const query=after?activeQuery:filter;const result=await searchSubjectCandidates(companyId,candidateId,query,after);if(result.error){setListError(result.error);return;}setRows(result.candidates);setNext(result.next);setActiveQuery(query);setNames(old=>({...old,...Object.fromEntries(result.candidates.map(c=>[c.id,`${c.first_name} ${c.last_name}`]))}));}catch{setListError('Nie udało się wczytać listy. Spróbuj ponownie.')}finally{setLoading(false)}}
+ // Nowe szukanie (albo błąd) kasuje poprzedni wynik, żeby nie został po nim stary stan listy.
+ async function search(after:string|null){setLoading(true);setListError('');setRows([]);setNext(null);setOutcome(null);try{const query=after?activeQuery:filter;const result=await searchSubjectCandidates(companyId,candidateId,query,after);if(result.error){setListError(result.error);return;}setRows(result.candidates);setNext(result.next);setActiveQuery(query);setOutcome(outcomeOf(result.candidates,candidateId,query));setNames(old=>({...old,...Object.fromEntries(result.candidates.map(c=>[c.id,`${c.first_name} ${c.last_name}`]))}));}catch{setListError('Nie udało się wczytać listy. Spróbuj ponownie.')}finally{setLoading(false)}}
  function details(id:string){return <a href={`/dashboard/${companyId}/candidates/${id}`} target="_blank" rel="noreferrer">Sprawdź rekord {id}</a>}
  return <form action={action} onReset={event=>event.preventDefault()}><h2>Zakres jednej osoby</h2><p>Bieżący rekord jest zawsze uwzględniony. Wybierz dodatkowe rekordy tylko po samodzielnym sprawdzeniu tożsamości. Zgodność nazwiska nie stanowi potwierdzenia.</p><Status state={state}/><input type="hidden" name="revision" value={state.revision??revision}/><input type="hidden" name="request_key"/>
  <h3>Wybrane dodatkowe rekordy ({selected.length})</h3><ul>{selected.map(id=><li key={id}><input type="hidden" name="candidate_ids" value={id}/>{names[id]??'Zapisany rekord'} — {details(id)} <button type="button" disabled={pending} onClick={()=>setSelected(ids=>ids.filter(v=>v!==id))}>Odznacz</button></li>)}</ul>
  <label>Wyszukaj po początku nazwiska<input type="search" value={filter} onChange={e=>setFilter(e.target.value)} maxLength={100}/></label><button type="button" disabled={loading} onClick={()=>search(null)}>Wyszukaj / pierwsza strona</button>{listError&&<p role="alert">{listError}</p>}
+ {outcome&&outcome.state!=='found'&&<p role="status">{outcomeText(outcome)}</p>}{outcome?.state==='found'&&next&&<p>Pokazano część wyników. Są kolejne strony.</p>}
  {rows.filter(c=>c.id!==candidateId).map(c=><div key={c.id}><label><input type="checkbox" checked={selected.includes(c.id)} disabled={pending||(!selected.includes(c.id)&&selected.length>=99)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,c.id]:ids.filter(id=>id!==c.id))}/>{c.first_name} {c.last_name} — {c.id.slice(-12)}</label>{details(c.id)}</div>)}{next&&<button type="button" disabled={loading} onClick={()=>search(next)}>Następna strona</button>}
  <label><input type="checkbox" name="confirmed" required/>Potwierdzam, że wszystkie wybrane rekordy dotyczą tej samej osoby.</label><button disabled={pending}>{pending?'Zapisywanie…':'Potwierdź zakres osoby'}</button></form>
 }
