@@ -104,6 +104,7 @@ SC-014af: gdy rekruter poprawia zapisaną ocenę testu, formularz otwiera się z
 SC-014ai: ekran zadań kandydata mówi rekruterowi, do kiedy kandydat musi rozpocząć wydany test, odróżnia test nierozpoczęty w terminie od rozpoczętego i niewysłanego, a termin stoi też obok jednorazowego linku — ZROBIONE (issue #1110, PR #1117; `tests/sc014ai-start-by.test.mjs`).
 SC-014aj: gdy wydanie dostępu do testu zostanie odrzucone albo nie wiadomo, czy się udało, wpisana przez rekrutera liczba godzin na rozpoczęcie zostaje w polu i ponowienie wysyła właśnie ją, zamiast po cichu wrócić do 24 — W TOKU (issue #1115, PR #1132; `tests/sc014aj-start-window-reset.test.mjs`).
 SC-014ak: gdy kandydat ma test otwarty w dwóch kartach i w jednej zapisał nowszy szkic albo już wysłał odpowiedź, druga karta nie wyśle po cichu starszego tekstu: mówi, że nic nie wysłała, zostawia tekst do skopiowania i podpowiada, co zrobić — W TOKU (issue #1128, PR #1133; `tests/competency-candidate-document.test.mjs`, `tests/competency-broker-browser.test.mjs`, `tests/competency-candidate-journey.test.mjs`).
+SC-014al: „Wyślij odpowiedź ostateczną” najpierw pyta na stronie, czy wysłać, i mówi, że odpowiedzi nie da się potem zmienić; powrót nic nie wysyła i zostawia tekst, a po zapisie szkicu strona mówi, że odpowiedź nie jest jeszcze wysłana — ZROBIONE (issue #1129, PR #1140; `tests/competency-candidate-document.test.mjs`, `tests/competency-broker-browser.test.mjs`).
 
 | Krok | Status | Dowód |
 |---|---|---|
