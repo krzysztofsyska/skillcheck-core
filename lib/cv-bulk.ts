@@ -1,5 +1,7 @@
 // SC-BULK-001: shared bulk CV intake rules (browser + server, no secrets).
-import { normalizeForRedaction } from './cv-normalize.ts';
+import { hasKnownFirstName, hasUnexplainedLine, headerHidesName, headerNames, isDataTitle, isThing, isTitleName, joinBrokenSurnames, LABEL_WORD, labelHoldsName, labelledNames, leavesTitleSurname, lineOf, mayHoldName, partsOf, restOfSurname, sameName, splitHeader, startsWithFirstName,
+  orderByEmail, withoutDegrees, withoutParticles, withParticles, type PersonName } from './cv-names.ts';
+import { normalizeForRedaction, withoutMarkers } from './cv-normalize.ts';
 
 /** Max files per batch (ZIP contents count individually). */
 export const BULK_MAX_FILES = 100;
@@ -108,7 +110,8 @@ export const errorLabel: Record<BulkErrorReason, string> = {
   over_limit: 'poza limitem pakietu — nie przetworzono',
   unreadable_scan: 'nieczytelny skan',
   protected_pdf: 'zabezpieczony lub uszkodzony PDF',
-  bad_format: 'zły format pliku',
+  // One stored reason covers both cases (a separate one needs a database change), so the text names both.
+  bad_format: 'nie udało się odczytać pliku albo upewnić się, że usunęliśmy imię i nazwisko — nic nie wysłaliśmy do analizy AI, a miejsce wróciło do pakietu. Jeśli plik otwiera się poprawnie, dodaj kandydata i jego CV ręcznie i sprawdź tekst przed analizą',
   too_large: 'plik, obraz lub tekst CV za duży (max 4 MB, 25 mln pikseli, 100 000 znaków)',
   ocr_timeout: 'odczyt skanu trwał za długo — wgraj CV jako tekstowy PDF lub DOCX',
   no_text: 'brak tekstu w pliku',
@@ -227,14 +230,14 @@ export function detectPhone(text: string) {
   return null;
 }
 
-/** First line that looks like "Imię Nazwisko" (2-3 capitalised words) in the top of the CV. */
-export function detectName(text: string): { first: string; last: string } | null {
+/** First line that looks like "Imię Nazwisko" (2-3 capitalised words) in the top of the CV; `skip` drops lines that are something else. */
+export function detectName(text: string, skip?: (line: string) => boolean): { first: string; last: string } | null {
   const lines = text.split('\n').map(l => l.replace(/[|•·,;:]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 15);
   // A name-like line that is not a headline wins; a headline is used only when no other name-like
   // line exists (e.g. a first name that is also a job word, such as Junior).
   let fallback: { first: string; last: string } | null = null;
   for (const line of lines) {
-    if (HEADING.test(line) || /\d|@/.test(line)) continue;
+    if (HEADING.test(line) || /\d|@/.test(line) || skip?.(line)) continue;
     const words = line.split(' ');
     if (words.length < 2 || words.length > 3) continue;
     const normalized = words.every(w => UPPER_WORD.test(w)) ? words.map(titleCase) : words;
@@ -257,32 +260,134 @@ export type BulkExtraction = {
  * block unattended bulk intake before any text is sent to an AI provider.
  */
 function unredactedCandidateName(redacted: string, candidate: { first: string; last: string }) {
-  const fragments = [candidate.first, candidate.last, ...candidate.last.split(/[\s\-’']+/).filter(part => part.length >= 3)];
+  const fragments = [...partsOf(candidate), candidate.last, ...partsOf(candidate).slice(1).flatMap(part => part.includes(' ') ? [] : part.split(/[\-’']+/)).filter(part => part.length >= 3)];
   return fragments.some(fragment => {
     const escaped = fragment.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
     return new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'iu').test(redacted);
   });
 }
 
+const OTHER_DATA = new RegExp("[^\\p{L}\\p{M} .'’-]| [-–—] ", 'u');
+const MAX_NAME_PARTS = 60;
+
 /** Candidate identity for the database; no name -> neutral placeholder with the file position. */
 export function buildExtraction(text: string, position: number, ocrUsed: boolean,
   redact: (text: string, names: string[]) => string): BulkExtraction {
   // Same normalisation as the redactor: digits or names split by invisible characters, Unicode
   // hyphens or non-breaking spaces must be found and redacted.
-  text = normalizeForRedaction(text);
-  const name = detectName(text);
+  // The normalisation drops a soft hyphen, but at the end or the start of a line it says that a word is broken.
+  text = normalizeForRedaction(text.replace(/\u00AD(?=[ \t]*\n)|(?<=\n[ \t]{0,20})\u00AD/g, '-')).replace(/[\u2010\u2212]/g, '-');
   const email = detectEmail(text);
   const phone = detectPhone(text);
-  const first = name?.first ?? 'Kandydat';
-  const last = name?.last ?? `nr ${position}`;
-  const names = name ? [name.first, ...name.last.split(' ')] : [];
+  const isPlainWord = (word: string) => isJobWord(word) || HEADING.test(word);
+  const wordsOf = (n: PersonName) => [n.first, ...n.last.split(' ')];
+  const inEmail = (n: PersonName) => !!email && n.last.toLowerCase().split(/[\s-]+/).some(part => {
+    const ascii = part.replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return ascii.length >= 3 && email.split('@')[0].includes(ascii);
+  });
+  // What the CV says above its first section describes the candidate. A later section may name a referee, an employer or a
+  // skill: such a name is removed from the text, but it is not the candidate's when the header has one.
+  const joined = joinBrokenSurnames(text, isPlainWord);
+  const { head, later, references } = splitHeader(joined.text);
+  const labelled = labelledNames(joined.text, isPlainWord);
+  const known = headerNames(head, isPlainWord);
+  // "Xymena Qwerty Specjalista ds. sprzedaży": the words before the job title.
+  const startOf = (line: string) => {
+    const list = line.split(OTHER_DATA)[0].trim().split(/\s+/);
+    const title = list.findIndex(isPlainWord);
+    return title < 0 ? list.join(' ') : title < 2 ? '' : list.slice(0, title).join(' ');
+  };
+  const plainIn = (part: string, skipped: PersonName[] = known.role) => {
+    // "Opiekun: Anna Testowa" is not a line with the candidate's name.
+    const lines = part.split('\n').filter(line => !skipped.some(n => lineOf(n, [line]) === 0 && wordsOf(n).every(word => line.toLowerCase().includes(word.toLowerCase())))).map(line => withoutParticles(withoutDegrees(line)));
+    const notName = (line: string) => isThing(line) || isDataTitle(line);
+    const whole = detectName(lines.join('\n'), notName);
+    // "Xymena Qwerty, ul. Polna 5": other data or a job title follow the name in the first line. It wins with a job
+    // headline below it ("Team Leader"), which would otherwise be taken for the name.
+    const header = whole && !isHeadline(wordsOf(whole)) ? whole
+      : detectName(startOf(lines.find(line => line.trim() && !HEADING.test(line)) ?? ''), notName) ?? whole;
+    if (!header || wordsOf(header).some(word => LABEL_WORD.test(word))) return null;
+    const names = [...labelled.own, ...known.names];
+    // A job headline is only a fallback name: with a real name elsewhere it must not be cut out of the CV.
+    if (names.length && isHeadline(wordsOf(header))) return null;
+    // "Programista Jan Przykładowy" repeats a known name with a job title.
+    if (names.some(n => wordsOf(header).every(word => wordsOf(n).includes(word) || isPlainWord(word)) && wordsOf(n).every(word => wordsOf(header).includes(word)))) return null;
+    return withParticles(header, part.split('\n').map(withoutDegrees));
+  };
+  const firstLine = plainIn(head);
+  // Another line of the header with the shape of a name; job titles, streets and institutions do not count.
+  const other = firstLine && !isHeadline(wordsOf(firstLine)) && !isPlainWord(firstLine.first) ? plainIn(head, [...known.role, ...known.address, firstLine]) : null;
+  const second = other && !wordsOf(other).some(word => isPlainWord(word) || wordsOf(firstLine!).includes(word)) ? other : null;
+  const plain = firstLine && second && inEmail(second) && !inEmail(firstLine) ? second : firstLine;
+  const headline = !!plain && isHeadline(wordsOf(plain));
+  // With a sure name in the header, words of the later sections stay in the CV.
+  const inHead = known.names.length > 0 || labelled.own.length > 0;
+  const next = inHead ? null : headerNames(later, isPlainWord);
+  const referees = inHead ? null : headerNames(references, isPlainWord);
+  const below = inHead || (plain && !headline) || next?.names.length ? null : plainIn(later);
+  const plainLater = below && !isHeadline(wordsOf(below)) ? below : null;
+  const laterNames = [...(next?.names ?? []), ...(plainLater ? [plainLater] : [])];
+  const candidates = [...labelled.own, ...(plain ? [plain] : []), ...known.names, ...known.address, ...labelled.others,
+    ...laterNames, ...(next?.address ?? []), ...(referees?.names ?? []), ...(referees?.address ?? [])];
+  // Identity: the name confirmed by the e-mail address, then a header line with a known first name (a label further down
+  // may name somebody else), then the labelled name, then the header line with an unknown first name. A header that repeats
+  // the labelled name leaves the word order to the label. Never a name from the references.
+  const repeated = labelled.own[0] && known.names[0] && sameName(known.names[0], labelled.own[0]) ? labelled.own[0] : null;
+  const inHeader = [...known.names, ...(plain && !headline ? [plain] : [])].filter(n => !labelled.own.some(other => sameName(n, other)));
+  // "Opiekun kandydata: Anna Nowak" above "Jan Nowak" may share the surname in the e-mail, so such a person comes last.
+  const confirmed = labelled.own.find(inEmail) ?? inHeader.find(n => !known.role.includes(n) && inEmail(n))
+    ?? laterNames.find(n => inEmail(n) && !hasKnownFirstName({ first: '', last: n.last })) ?? inHeader.find(inEmail) ?? null;
+  // "Opiekun: Anna Testowa" gives way to the candidate's own line or label.
+  const ownLine = known.names.find(n => !known.inline.includes(n)) ?? null;
+  const inlineOnly = (plain && !headline) || hasUnexplainedLine(head, isPlainWord) ? null : known.names[0];
+  // "Xymena Qwerty" above "Maria Testowa": the first line has the shape of a name too, but so has "Obróbka Skrawaniem".
+  // Neither an e-mail address nor a label decides, so a person has to: a wrong candidate must not be saved.
+  const rival = known.names.find(n => !known.role.includes(n));
+  if (!confirmed && !labelled.own.length && plain && !headline && rival && !sameName(plain, rival) && !isPlainWord(plain.first)
+    && lineOf(plain, head.split('\n')) < lineOf(rival, head.split('\n'))) throw new BulkIntakeError('bad_format');
+  // The same with two lines nobody recognised.
+  if (!confirmed && !labelled.own.length && !rival && second) throw new BulkIntakeError('bad_format');
+  const strong = confirmed ?? repeated ?? ownLine ?? labelled.own[0] ?? inlineOnly ?? null;
+  // A name on its own line below the sections (two-column CVs) counts when the header holds nothing that could be one.
+  const column = next?.names.find(n => startsWithFirstName(n) && (!next.inline.includes(n) || labelled.uncertain.some(other => sameName(n, other)))) ?? null;
+  const name = strong ?? (plain && !headline ? plain : null) ?? column ?? labelled.uncertain[0] ?? plain;
+  // An explicit third-party name label must not become the only candidate identity via the inline-header fallback.
+  // The same person on a standalone line or in an own label may still be the candidate.
+  if (name && labelled.others.some(n => sameName(n, name)) && known.role.some(n => sameName(n, name))
+    && !labelled.own.some(n => sameName(n, name)) && !known.names.some(n => !known.role.includes(n) && sameName(n, name))) {
+    throw new BulkIntakeError('bad_format');
+  }
+  const found = !!strong || (!!plain && !headline) || (!!column && !hasUnexplainedLine(head, isPlainWord));
+  const sure = !!strong;
+  // The name we would save reads like a job title ("Truck Driver") and nothing confirms it.
+  const titled = !confirmed && !!name && !hasKnownFirstName(name) && isTitleName(name, isPlainWord);
+  // A labelled name already has its order; otherwise the e-mail address may confirm it.
+  const ordered = name && !labelled.own.includes(name) ? orderByEmail(name, email) : name;
+  const first = ordered?.first ?? 'Kandydat';
+  const last = ordered?.last ?? `nr ${position}`;
+  // Every possible name is removed, not only the one used as the identity.
+  const all = [...candidates.flatMap(partsOf), ...labelled.parts, ...known.parts, ...(plain ? restOfSurname(head, plain, isPlainWord) : []), ...(next?.parts ?? []), ...(referees?.parts ?? [])];
+  const names = Array.from(new Set([...all, ...joined.halvesOf(all)]));
+  // Every name is searched for in the whole text; no real CV has this many, so a crafted file stops here.
+  if (names.length > MAX_NAME_PARTS || labelHoldsName(joined.text, names, isPlainWord)
+    || leavesTitleSurname(joined.text, names, email, isPlainWord)
+    // The header line taken for the name may be a job title, with the real name next to other data in another line.
+    || ((!sure || titled) && headerHidesName(head, strong ?? (plain && !headline ? plain : null), !!(email || phone), names, isPlainWord))
+    // "Kandydat: Truck Driver" above "Brajan Kowalski": a job title must not be saved as the candidate.
+    || (titled && !!strong && !!plain && !headline && !sameName(plain, strong))
+    // Something was read as a name, but it is not the candidate we would save.
+    || (!name && (known.names.length || labelled.own.length))
+    || (labelled.nameless && !(name && wordsOf(name).some(word => labelled.parts.some(part => part.toLowerCase() === word.toLowerCase()))))) throw new BulkIntakeError('bad_format');
   const redacted = redact(text, names);
   // Detection and redaction must never drift apart: the approved text goes to the AI provider without
-  // a human check, so a phone or e-mail still visible after redaction stops the file.
+  // a human check, so a phone, an e-mail or a possible name still visible after redaction stops the file.
   // Normalise provider-bound text again: invisible characters introduced by
   // a failed redactor must not hide a residual name, telephone or e-mail.
   const inspected = normalizeForRedaction(redacted);
-  if (detectPhone(inspected) || detectEmail(inspected) || (name && unredactedCandidateName(inspected, name))) {
+  // Our own markers are not a leftover name, even when the name is "Dane".
+  const words = withoutMarkers(inspected, ' [#] ');
+  if (detectPhone(inspected) || detectEmail(inspected) || candidates.some(n => unredactedCandidateName(words, n)) || labelled.parts.some(part => unredactedCandidateName(words, { first: part, last: part }))
+    || mayHoldName(inspected, { found, sure, contact: !!(email || phone), isPlainWord })) {
     throw new BulkIntakeError('bad_format');
   }
   return {

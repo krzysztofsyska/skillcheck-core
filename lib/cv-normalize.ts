@@ -12,3 +12,8 @@ export function normalizeForRedaction(text: string) {
     .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
     .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ");
 }
+
+/** What the redactor puts in place of personal data. These words are ours, not the candidate's. */
+export const MARKERS = { name: '[DANE OSOBOWE]', email: '[E-MAIL]', link: '[LINK]', number: '[TELEFON / IDENTYFIKATOR]' } as const;
+/** The text without the markers, for a check that looks for leftover names: a candidate called "Dane" is not in "[DANE OSOBOWE]". */
+export const withoutMarkers = (text: string, by: string) => text.replace(/\[(?:DANE OSOBOWE|E-MAIL|LINK|TELEFON \/ IDENTYFIKATOR)\]/g, by);

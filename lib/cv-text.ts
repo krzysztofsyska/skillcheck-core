@@ -1,4 +1,4 @@
-import { normalizeForRedaction } from "./cv-normalize.ts";
+import { MARKERS, normalizeForRedaction } from "./cv-normalize.ts";
 export { normalizeForRedaction };
 export const MAX_CV_LENGTH = 100000;
 export const MAX_CV_BYTES = 200000;
@@ -178,7 +178,7 @@ export async function readDocxText(file: File) {
 
 // Suggestions only: addresses, dates, inflections and indirect identifiers need human review.
 
-const NUMBER_TAG = "[TELEFON / IDENTYFIKATOR]";
+const NUMBER_TAG = MARKERS.number;
 /**
  * A run of digits and separators: 9–15 digits is a phone or identifier. A longer run can be several
  * numbers side by side (columns separated by a tab or wide spacing): each part is judged on its own,
@@ -212,16 +212,19 @@ export function suggestRedaction(text: string, names: string[]) {
   // Word/PDF exports often separate phone digits with non-breaking spaces; without this the number
   // would not match and would stay unredacted.
   // Normalise first, then validate: compatibility forms can make the text longer than the limit.
-  let output = validateCvText(normalizeForRedaction(text));
-  output = output.replace(/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,256}@[A-Z0-9.-]{1,253}\.[A-Z]{2,24}\b/gi, "[E-MAIL]");
-  output = output.replace(/\b(?:https?:\/\/|www\.)[^\s<>]+/gi, "[LINK]");
-  output = output.replace(/(?<!\d)\+?\d[\d \t().\-\u2010-\u2015\u2212]{7,}\d(?!\d)/g, redactNumberRun);
+  // The markers stand as single characters until every name is replaced, so a name like "Dane" or "Link" never changes them.
+  const kinds = Object.keys(MARKERS) as (keyof typeof MARKERS)[];
+  const sign = (kind: keyof typeof MARKERS) => String.fromCharCode(0xfdd0 + kinds.indexOf(kind));
+  let output = validateCvText(normalizeForRedaction(text).replace(/[\ufdd0-\ufddf]/g, " "));
+  output = output.replace(/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,256}@[A-Z0-9.-]{1,253}\.[A-Z]{2,24}\b/gi, sign("email"));
+  output = output.replace(/\b(?:https?:\/\/|www\.)[^\s<>]+/gi, sign("link"));
+  output = output.replace(/(?<!\d)\+?\d[\d \t().\-\u2010-\u2015\u2212]{7,}\d(?!\d)/g, run => redactNumberRun(run).replaceAll(MARKERS.number, sign("number")));
   // Names are normalised the same way as the text, or "Anna\u00A0Maria" from the record would not match.
   for (const name of Array.from(new Set(names.map(n => normalizeForRedaction(n).trim()).filter(Boolean))).sort((a,b)=>b.length-a.length)) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    output = output.replace(new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "giu"), "[DANE OSOBOWE]");
+    output = output.replace(new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "giu"), sign("name"));
   }
-  return output;
+  return output.replace(/[\ufdd0-\ufddf]/g, char => MARKERS[kinds[char.charCodeAt(0) - 0xfdd0]]);
 }
 
 class PdfIntakeError extends Error {}
