@@ -156,3 +156,5 @@
 20261223090000_r1_withdrawal_final_status.sql
 # R1 SC-014l (#787): private.competency_marker_guard refuses a status change away from `withdrawn` on public.applications (PT412); other columns, a repeated `withdrawn`, statuses without a withdrawal, inserts, erasure deletes and confirmed_subject unchanged. Trigger function body only, same owner, security invoker, search_path and grants, triggers unchanged, erasure signature unchanged, no data change, nothing sent.
 20261227220000_r1_withdrawal_is_final.sql
+# R1 SC-014ag (#1090): NEW read-only function public.list_recruitment_competency_test_states(recruitment): for the people on the shortlist now only application id and the state of the competency test. STABLE, security definer, empty search_path, EXECUTE only for authenticated; the body allows only the company owner and its recruiters (PT404 otherwise). No table, policy, data or existing function change, erasure signature unchanged, nothing sent.
+20261228180000_r1_shortlist_test_states.sql

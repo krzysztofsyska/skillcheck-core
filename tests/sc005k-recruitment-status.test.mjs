@@ -11,6 +11,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 
 const { recruitmentStatuses, recruitmentStatusLabel } = recruitmentStatus;
@@ -97,6 +98,7 @@ async function renderRecruitment({ canEdit = true, status = 'open' } = {}) {
     './assessment-forms': { StageForm: () => null, StageControls: () => null },
     './recruitment-forms': { RecruitmentNameForm: () => null, RecruitmentStatusForm: () => null },
     './bulk/groups': { PreselectionGroups: () => null },
+    '../../../../../lib/shortlist-test-states': shortlistTestStates,
     '../../../../../lib/preselection-currency': {
       loadCurrentRanking: async () => new Map(),
       withGroupCurrency: rows => rows,

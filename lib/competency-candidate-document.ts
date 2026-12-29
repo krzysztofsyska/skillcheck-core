@@ -76,8 +76,13 @@ export function candidateDocument(nonce:string) {
     if((op==='save'||op==='submit')&&status==='404') return 'Zadanie nie jest teraz dostępne i tej zmiany nie zapisano. Skopiuj swoją odpowiedź i napisz do osoby, która przysłała link.';
     return null;
   }
+  // Closes an open confirmation. Nothing has been sent, and the message says so.
+  function reconsider() {
+    if(el('confirmation').hidden!==false)return;
+    el('confirmation').hidden=true;el('message').textContent='Odpowiedź nie została wysłana. Możesz ją dalej zmieniać.';
+  }
   async function run(action) {
-    if(busy)return; busy=true; el('controls').disabled=true;
+    if(busy)return; busy=true; el('controls').disabled=true;el('confirmation').hidden=true;
     try {await action();}catch(e) {
       el('message').textContent=refusal(e)||(e.message==='409'?'Stan zadania zmienił się lub czas minął. Zachowaj swoją odpowiedź i odśwież stronę.':
         'Nie udało się potwierdzić operacji. Zachowaj treść i odśwież stronę, aby sprawdzić stan.');
@@ -89,18 +94,26 @@ export function candidateDocument(nonce:string) {
     el('controls').disabled=false;
   }
   document.addEventListener('DOMContentLoaded',()=>{
-    el('answer').oninput=mark;
+    el('answer').oninput=()=>{reconsider();mark();};
     // The browser shows its own question; returnValue is for browsers that ignore preventDefault here.
     globalThis.onbeforeunload=event=>{if(unsaved()){event.preventDefault();event.returnValue=true;}};
     el('begin').onclick=()=>run(async()=>show(await call('start',{requestKey:crypto.randomUUID()})));
     el('save').onclick=()=>run(async()=>{
       const draft=el('answer').value;
       const result=await send('save',{draft,expectedVersion:version,requestKey:crypto.randomUUID()});
-      version=result.version;confirmed=draft;el('message').textContent='Szkic zapisany.';
+      version=result.version;confirmed=draft;el('message').textContent='Szkic zapisany. Odpowiedź nie jest jeszcze wysłana.';
     });
-    el('submit').onclick=()=>run(async()=>{
+    // In the page, not window.confirm: a mail app's browser may suppress dialogs and nobody could submit.
+    el('submit').onclick=()=>{
+      if(busy)return;
+      if(!el('answer').value.trim()){el('message').textContent='Wpisz odpowiedź przed wysłaniem.';return;}
+      el('confirmation').hidden=false;el('message').textContent='Odpowiedź nie jest jeszcze wysłana. Potwierdź wysłanie pod polem odpowiedzi.';
+      // The section, not its button: a held or repeated Enter must not confirm.
+      el('confirmation').focus();
+    };
+    el('cancel').onclick=()=>{reconsider();el('answer').focus();};
+    el('confirm').onclick=()=>run(async()=>{
       const workSample=el('answer').value;
-      if(!workSample.trim()){el('message').textContent='Wpisz odpowiedź przed wysłaniem.';return;}
       await check();
       show(await send('submit',{answer:{workSample},requestKey:crypto.randomUUID()}));
     });
@@ -119,7 +132,10 @@ export function candidateDocument(nonce:string) {
 <section hidden id="work"><h2>Instrukcja</h2><p id="instructions"></p><h3>Oczekiwany rezultat</h3><p id="output"></p>
 <p>Termin: <time id="until"></time></p><label>Twoja odpowiedź <textarea maxlength="20000" id="answer" rows="12"></textarea></label>
 <p role="status" id="unsaved"></p>
-<button id="save">Zapisz szkic</button><button id="submit">Wyślij odpowiedź ostateczną</button></section>
+<button id="save">Zapisz szkic</button><button id="submit">Wyślij odpowiedź ostateczną</button>
+<section hidden id="confirmation" role="group" tabindex="-1" aria-labelledby="confirmation-title" aria-describedby="confirmation-text"><h3 id="confirmation-title">Wysłać odpowiedź?</h3>
+<p id="confirmation-text">Po wysłaniu nie można już zmienić odpowiedzi ani wysłać jej drugi raz.</p>
+<button id="confirm">Tak, wyślij</button> <button id="cancel">Wróć do odpowiedzi</button></section></section>
 <p id="receipt" hidden>Możesz zamknąć tę stronę.</p></fieldset>
 <section id="recovery" hidden><h2>Kopia odpowiedzi do skopiowania</h2>
 <p>Skopiuj poniższy tekst przed odświeżeniem. Przeglądarka może zapytać, czy opuścić stronę: potwierdź dopiero po skopiowaniu. Nie wysyłaj go ponownie bez sprawdzenia stanu zadania.</p>
