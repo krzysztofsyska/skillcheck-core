@@ -25,6 +25,10 @@ export function authorLabel(updatedBy: string | null, currentUserId?: string) {
   return updatedBy === currentUserId ? 'Ty' : 'Inna osoba z zespołu';
 }
 
+/** The saved human decision without the note, to tell whether two revisions of a row differ. */
+const decisionOf = (row: ScreeningCriterionResult) => JSON.stringify([row.human_status, row.human_verdict,
+  row.human_missing_info, row.human_suggested_question, row.human_evidence]);
+
 function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, documentVersion, editable, currentUserId }: {
   criterion: ScreeningCriterionResult; updatedLabel?: string; route: ScreeningRoute; analysisId: string;
   documentId: string; documentVersion: number; editable: boolean; currentUserId?: string;
@@ -41,6 +45,7 @@ function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, doc
   // The optimistic-lock timestamp belongs to the revision the draft started from, so
   // another recruiter's newer save makes this submit fail instead of overwriting it.
   const fromRow = () => ({
+    row: criterion,
     updatedAt: criterion.updated_at ?? '',
     verdict: criterion.human_verdict ?? criterion.verdict ?? 'missing',
     missingInfo: criterion.human_missing_info ?? criterion.missing_info ?? '',
@@ -52,12 +57,25 @@ function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, doc
   // Only this recruiter's own successful save restarts the draft from the saved row;
   // someone else's later change never replaces what is being typed.
   const refreshAfterSave = useRef(false);
-  useEffect(() => { if (state.saved) refreshAfterSave.current = true; }, [state]);
+  useEffect(() => { if (state.saved && state.savedNote === undefined) refreshAfterSave.current = true; }, [state]);
   useEffect(() => {
     if (!refreshAfterSave.current) return;
     refreshAfterSave.current = false;
     setDraft(fromRow());
   }, [state, criterion.updated_at]);
+  // SC-005bf (#1114): a saved note keeps the typed correction and only moves the lock forward, and only onto
+  // this recruiter's own save. The delivered row may already hold someone else's later change: then the old
+  // timestamp stays, so the next save is refused instead of overwriting it.
+  useEffect(() => {
+    if (state.savedNote === undefined || !currentUserId || criterion.updated_by !== currentUserId
+      || (criterion.human_note ?? '') !== state.savedNote) return;
+    setDraft(current => decisionOf(criterion) === decisionOf(current.row)
+      ? { ...current, row: criterion, updatedAt: criterion.updated_at ?? '' } : current);
+  }, [state, criterion.updated_at]);
+  const unsavedCorrection = draft.verdict !== (draft.row.human_verdict ?? draft.row.verdict ?? 'missing')
+    || draft.missingInfo !== (draft.row.human_missing_info ?? draft.row.missing_info ?? '')
+    || draft.question !== (draft.row.human_suggested_question ?? draft.row.suggested_question ?? '')
+    || draft.quotes.some((quote, i) => quote !== ((draft.row.human_evidence ?? draft.row.evidence)[i]?.quote ?? ''));
   const set = (patch: Partial<typeof draft>) => setDraft(current => ({ ...current, ...patch }));
   return <tr>
     <th scope="row"><small>{criterion.criterion_kind} · {criterion.criterion_id}</small><br />{criterion.criterion_text_snapshot}</th>
@@ -93,7 +111,8 @@ function MatrixRow({ criterion, updatedLabel, route, analysisId, documentId, doc
         <button name="intent" value="note" disabled={pending}>Zapisz notatkę</button>
       </div>
       {state.error && <p role="alert">{state.error}</p>}
-      {state.message && <p role="status">{state.message}</p>}
+      {state.message && <p role="status">{state.message}{state.savedNote !== undefined && unsavedCorrection
+        && ' Korekta wpisana w formularzu nie jest jeszcze zapisana.'}</p>}
     </form>}</td>
   </tr>;
 }

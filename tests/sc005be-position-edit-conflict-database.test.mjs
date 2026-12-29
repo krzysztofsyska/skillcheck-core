@@ -39,18 +39,20 @@ function load(file, mocks) {
 // Tylko select/update z filtrami eq, czyli to, czego używa ta droga. Wiersze jako JSON, jak z API (updated_at co do mikrosekundy).
 function client(db, userId, beforeWrite) {
   const from = table => {
-    const filters = [];
+    const filters = [], nulls = [], lists = [];
     let fields = '*', change = null, single = false, exact = false;
     const query = {
       select(value) { fields = value; return query; }, update(row) { change = row; return query; },
       eq(key, value) { filters.push([key, value]); return query; }, maybeSingle() { single = true; return query; },
       single() { single = exact = true; return query; },
+      // SC-005bd: odczyt aktualnych analiz CV przed zapisem.
+      is(key) { nulls.push(key); return query; }, in(key, value) { lists.push([key, value]); return query; }, limit() { return query; },
       then: (ok, no) => execute().then(ok, no),
     };
     async function execute() {
       const values = [], p = value => `$${values.push(value)}`;
       const set = change && Object.entries(change).map(([key, value]) => `${key}=${p(value)}`).join(',');
-      const where = filters.map(([key, value]) => `${key}=${p(value)}`).join(' and ');
+      const where = [...filters.map(([key, value]) => `${key}=${p(value)}`), ...nulls.map(key => `${key} is null`), ...lists.map(([key, value]) => `${key}=any(${p(value)})`)].join(' and ');
       if (change) await beforeWrite?.();
       try {
         const { rows } = await db.query(change

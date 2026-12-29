@@ -56,17 +56,18 @@ function setup({ role = 'owner', signedIn = true, errors = {} } = {}) {
   const rows = {
     companies: [{ id: companyId, owner_id: ownerId }],
     company_members: role === 'owner' ? [] : [{ company_id: companyId, user_id: memberId, role }],
-    candidates: [{ id: candidateId, company_id: companyId }, { id: foreignCandidateId, company_id: otherCompanyId }],
+    candidates: [{ id: candidateId, company_id: companyId, last_name: 'Fikcyjna' }, { id: foreignCandidateId, company_id: otherCompanyId, last_name: 'Obca' }],
   };
   const calls = [], reads = [];
   const client = {
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: userId } : null } }) },
     from(table) {
       const filters = [];
-      const found = () => rows[table].filter(row => filters.every(([c, v]) => row[c] === v));
+      const found = () => rows[table].filter(row => filters.every(([c, v, after]) => (after ? row[c] > v : row[c] === v)));
       const query = {
         select: () => query,
         eq: (column, value) => { filters.push([column, value]); return query; },
+        gt: (column, value) => { filters.push([column, value, true]); return query; },
         order: () => query,
         limit: () => query,
         maybeSingle: async () => { reads.push(table); return errors[table] ?? { data: found()[0] ?? null, error: null }; },

@@ -1,5 +1,6 @@
 'use server';
 import { unstable_rethrow } from 'next/navigation';
+import { readMatching,surnameMatcher } from '../../../../../../lib/candidate-search.ts';
 import { companyAccess } from '../../../../../../lib/company-access';
 import { checkPolicy,checkSubject,companyReadFailed,parseRules,parseSubject,parsePreview,revision,safeFailure,requestKey,unknownPolicy,unknownSubject,type RetentionState } from '../../../../../../lib/erasure-preview';
 import { afterUnknown,retryRefused,writeRejected } from '../../../../../../lib/write-result.ts';
@@ -71,12 +72,13 @@ export async function previewErasure(companyId:string,candidateId:string,_state:
 export async function searchSubjectCandidates(companyId:string,candidateId:string,query:string,after:string|null){
  let client;try{client=await access(companyId,candidateId)}catch(e){unstable_rethrow(e);return {error:'Nie udało się sprawdzić uprawnień.',candidates:[],next:null}};
  if(typeof query!=='string'||query.length>100||(after!==null&&!/^[0-9a-f-]{36}$/i.test(after)))return {error:'Nieprawidłowe wyszukiwanie.',candidates:[],next:null};
- let q=client.from('candidates').select('id,first_name,last_name').eq('company_id',companyId).order('id').limit(26);
- // Only literal surname prefix; no PostgREST expression assembled from user input.
- if(query.trim())q=q.ilike('last_name',query.trim().replace(/[\\%_]/g,'\\$&')+'%');
- if(after)q=q.gt('id',after);
- const result=await q;
- if(result.error)return {error:'Nie udało się wczytać listy. Spróbuj ponownie.',candidates:[],next:null};
- const candidates=result.data.slice(0,25);
- return {candidates,next:result.data.length>25?candidates[candidates.length-1].id:null,error:undefined};
+ // SC-010l (#1101): nazwisko porównujemy tutaj, bo filtr PostgREST trafiłby do adresu zapytania, czyli do logów API bazy.
+ const batch=query.trim()?1000:26;
+ const read=await readMatching((last:string|null)=>{
+  const q=client.from('candidates').select('id,first_name,last_name').eq('company_id',companyId);
+  return (last?q.gt('id',last):q).order('id').limit(batch);
+ },surnameMatcher(query),after,26);
+ if(!read)return {error:'Nie udało się wczytać listy. Spróbuj ponownie.',candidates:[],next:null};
+ const candidates=read.found.slice(0,25);
+ return {candidates,next:read.found.length>25?candidates[24].id:null,error:undefined};
 }
