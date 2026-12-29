@@ -41,9 +41,11 @@ const rows = {
   companies: { id: ids.company, owner_id: ids.owner },
   company_members: { role: 'recruiter' },
   recruitments: { id: ids.recruitment },
-  applications: { id: ids.application },
+  applications: { id: ids.application, current_stage_id: null, human_decision: null, human_decision_reason: null },
   assessment_stages: { id: ids.stage },
   candidate_assessments: null,
+  application_stage_events: null,
+  application_decision_events: null,
 };
 
 // `reads` nadpisuje wynik odczytu tabeli; `user: null` to brak sesji. Każdy zapis (insert, update, delete, RPC) jest rejestrowany.
@@ -56,7 +58,7 @@ async function perform(call, { reads = {}, user = { id: ids.user } } = {}) {
       let written = false;
       const write = kind => () => { written = true; run.writes.push(`${kind} ${table}`); return query; };
       const query = {
-        select() { return query; }, eq() { return query; },
+        select() { return query; }, eq() { return query; }, order() { return query; }, limit() { return query; },
         insert: write('insert'), update: write('update'), delete: write('delete'),
         maybeSingle: async () => written
           ? { data: { id: ids.stage, updated_at: NEXT_STAMP }, error: null }
@@ -100,9 +102,9 @@ const actions = [
   { name: 'removeUnusedRecruitmentStage', write: 'delete assessment_stages',
     call: a => a.removeUnusedRecruitmentStage(company, recruitment, stage, {}, form()) },
   { name: 'moveCandidateStage', write: 'rpc move_application_stage',
-    call: a => a.moveCandidateStage(company, recruitment, application, {}, form({ stageId: stage })) },
+    call: a => a.moveCandidateStage(company, recruitment, application, { stageId: null, eventId: null }, {}, form({ stageId: stage })) },
   { name: 'saveHumanDecision', write: 'rpc set_application_human_decision',
-    call: a => a.saveHumanDecision(company, recruitment, application, {},
+    call: a => a.saveHumanDecision(company, recruitment, application, { decision: null, reason: null, eventId: null }, {},
       form({ decision: 'on_hold', reason: 'Syntetyczne uzasadnienie.' })) },
   { name: NOTE, write: 'insert candidate_assessments', saved: { saved: true, updatedAt: NEXT_STAMP },
     call: a => a.autosaveInterviewNote(company, recruitment, application, stage, 'Syntetyczna notatka.', null) },

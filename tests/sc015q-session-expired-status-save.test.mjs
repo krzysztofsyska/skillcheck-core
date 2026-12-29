@@ -174,6 +174,8 @@ function browserBundle() {
   modules['../../../../components/submit-button'] = compile('app/components/submit-button.tsx');
   modules['../../../../../lib/assessment-fields'] = compile('lib/assessment-fields.ts');
   modules['../../../../../lib/interview-decision'] = compile('lib/interview-decision.ts');
+  modules['../../../../../lib/write-result'] = compile('lib/write-result.ts');
+  modules['next/navigation'] = 'exports.unstable_rethrow=()=>{};';
   modules['./assessment-actions'] = 'exports.saveAssessmentProgress=(c,r,a,s,previous,form)=>window.server("status",Object.fromEntries(form));'
     + 'exports.addAssessmentStage=()=>({});';
   // Autozapis notatki działa w tle; w tym teście jego odpowiedź nie jest przedmiotem sprawdzenia.

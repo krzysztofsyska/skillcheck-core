@@ -69,12 +69,12 @@ const actions = [
     check: 'Odśwież stronę i sprawdź, czy etap jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy etap został usunięty. Odśwież stronę i sprawdź, czy jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.' },
   { name: 'przesunięcie kandydata', write: 'POST rpc/move_application_stage', path: CANDIDATE,
-    call: (a, state) => a.moveCandidateStage(company, recruitment, application, state, form({ stageId: stage })),
+    call: (a, state) => a.moveCandidateStage(company, recruitment, application, { stageId: null, eventId: null }, state, form({ stageId: stage })),
     refusal: 'Przesunięcie kandydata nie powiodło się.',
     check: 'Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.',
     unknown: 'Nie wiemy, czy kandydat został przesunięty. Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.' },
   { name: 'decyzja człowieka', write: 'POST rpc/set_application_human_decision', path: CANDIDATE,
-    call: (a, state) => a.saveHumanDecision(company, recruitment, application, state,
+    call: (a, state) => a.saveHumanDecision(company, recruitment, application, { decision: null, reason: null, eventId: null }, state,
       form({ decision: 'on_hold', reason: 'Syntetyczne uzasadnienie.' })),
     refusal: 'Nie zapisano decyzji. Sprawdź dane i uprawnienia.',
     check: 'Skopiuj uzasadnienie, bo odświeżenie strony je usunie. Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.',
@@ -104,6 +104,9 @@ async function run(call, { state = {}, write, recruitments, usage, access, canEd
       if (method === 'GET' && target === 'recruitments') return (recruitments ?? json(200, [{ id: recruitment }]))();
       if (method === 'HEAD' && target === 'candidate_assessments')
         return usage ? usage() : new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
+      // SC-015aa (#1130): etap, decyzja i ostatni wpis historii przed zapisem, takie same jak na stronie.
+      if (method === 'GET' && target === 'applications') return json(200, [{ current_stage_id: null, human_decision: null, human_decision_reason: null }])();
+      if (method === 'GET' && ['application_stage_events', 'application_decision_events'].includes(target)) return json(200, [])();
       writes.push(`${method} ${target}`);
       if (write) return write();
       return target.startsWith('rpc/') ? new Response(null, { status: 204 }) : json(200, [{ id: stage }])();
@@ -198,8 +201,8 @@ test('walidacja: pierwsza próba bez zmian, po wyniku nieznanym mówi też o wcz
   const used = async () => new Response(null, { status: 200, headers: { 'content-range': '*/2' } });
   for (const [action, call, text, options] of [
     [rename, (a, s) => a.renameRecruitmentStage(company, recruitment, stage, s, form({ name: ' ' })), 'Podaj nazwę etapu do 200 znaków.'],
-    [move, (a, s) => a.moveCandidateStage(company, recruitment, application, s, form()), 'Wybierz etap.'],
-    [decision, (a, s) => a.saveHumanDecision(company, recruitment, application, s, form({ decision: 'on_hold', reason: 'krótko' })),
+    [move, (a, s) => a.moveCandidateStage(company, recruitment, application, { stageId: null, eventId: null }, s, form()), 'Wybierz etap.'],
+    [decision, (a, s) => a.saveHumanDecision(company, recruitment, application, { decision: null, reason: null, eventId: null }, s, form({ decision: 'on_hold', reason: 'krótko' })),
       'Uzasadnienie musi mieć od 10 do 5000 znaków.'],
     [remove, remove.call, 'Nie można usunąć etapu używanego w ocenach.', { usage: used }],
   ]) {

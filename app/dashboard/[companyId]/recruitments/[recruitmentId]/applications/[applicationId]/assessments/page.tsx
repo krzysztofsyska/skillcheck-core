@@ -50,7 +50,7 @@ export default async function Assessments({ params }: { params: Promise<{ compan
     <h2>Aktualny etap</h2>
     <p><strong>{stageName(application.data.current_stage_id)}</strong></p>
     {canEdit && <CandidateStageForm companyId={companyId} recruitmentId={recruitmentId} applicationId={applicationId}
-      currentStageId={application.data.current_stage_id} stages={stages.data}/>}
+      current={{ stageId: application.data.current_stage_id, eventId: stageHistory.data[0]?.id ?? null }} stages={stages.data}/>}
     <details><summary>Historia zmian etapu ({stageHistory.data.length})</summary>
       {stageHistory.data.length ? <ol>{stageHistory.data.map(event => <li key={event.id}>
         {stageName(event.from_stage_id)} → {stageName(event.to_stage_id)}; {polishDateTime(event.created_at)}; autor: {author(event.actor_id)}
@@ -82,7 +82,8 @@ export default async function Assessments({ params }: { params: Promise<{ compan
     <h2>Decyzja człowieka</h2>
     <p>Aktualna decyzja: <strong>{decisionName(application.data.human_decision)}</strong>.</p>
     {application.data.human_decision_reason && <p className="cv-text">Uzasadnienie: {application.data.human_decision_reason}</p>}
-    {canEdit && <HumanDecisionForm companyId={companyId} recruitmentId={recruitmentId} applicationId={applicationId}/>}
+    {canEdit && <HumanDecisionForm companyId={companyId} recruitmentId={recruitmentId} applicationId={applicationId}
+      current={{ decision: application.data.human_decision, reason: application.data.human_decision_reason, eventId: decisionHistory.data[0]?.id ?? null }}/>}
     <details><summary>Historia decyzji ({decisionHistory.data.length})</summary>
       {decisionHistory.data.length ? <ol>{decisionHistory.data.map(event => <li key={event.id}>
         {decisionName(event.previous_decision)} → {decisionName(event.new_decision)};

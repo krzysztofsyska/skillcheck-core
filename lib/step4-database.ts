@@ -14,6 +14,12 @@ export type Step4ApplicationFields = {
   human_decision_reason: string | null;
 };
 
+// SC-015aa (#1130): co pokazywała strona, gdy zaczął się formularz; eventId to ostatni wpis w historii.
+export type OpenedStage = { stageId: string | null; eventId: string | null };
+export type OpenedDecision = {
+  decision: Step4ApplicationFields['human_decision']; reason: string | null; eventId: string | null;
+};
+
 type StageEvent = {
   id: string; company_id: string; recruitment_id: string; application_id: string;
   from_stage_id: string | null; to_stage_id: string | null;

@@ -174,8 +174,9 @@ function browserBundle() {
     ['scheduler', 'scheduler', 'scheduler.development.js'],
   ]) modules[name] = readFileSync(join(dirname(require.resolve(packageName)), 'cjs', file), 'utf8');
   modules['../../../../components/submit-button'] = compile('app/components/submit-button.tsx', jsx);
-  for (const name of ['assessment-fields', 'interview-decision', 'behavior-assessment']) modules[lib + name] = compile(`lib/${name}.ts`);
+  for (const name of ['assessment-fields', 'interview-decision', 'behavior-assessment', 'write-result']) modules[lib + name] = compile(`lib/${name}.ts`);
   const action = name => `exports.${name}=(...args)=>window.server(Object.fromEntries(args.at(-1)));`;
+  modules['next/navigation'] = 'exports.unstable_rethrow=()=>{};';
   modules['./assessment-actions'] = action('addAssessmentStage') + action('saveAssessmentProgress');
   modules['./behavior-actions'] = action('saveBehaviorAssessment');
   // Autozapis notatki to osobna akcja (interview-actions.ts, poza zakresem): tutaj nigdy nie odpowiada.

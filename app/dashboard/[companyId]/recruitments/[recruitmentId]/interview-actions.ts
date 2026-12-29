@@ -5,8 +5,8 @@ import { unstable_rethrow } from 'next/navigation';
 import { accessForSave, isLoginRedirect } from '../../../../../lib/action-access';
 import { companyAccess } from '../../../../../lib/company-access';
 import { noteUnknownResult, parseHumanDecision, parseInterviewNote, parseStageDirection } from '../../../../../lib/interview-decision';
-import { step4Client } from '../../../../../lib/step4-database';
-import { afterUnknown, readOnly, retryRefused, writeRejected, type EditorState } from '../../../../../lib/write-result';
+import { step4Client, type OpenedDecision, type OpenedStage } from '../../../../../lib/step4-database';
+import { afterUnknown, checkDecision, checkMove, readOnly, retryRefused, unknownDecision, unknownMove, writeRejected, type EditorState, type VersionedEditorState } from '../../../../../lib/write-result';
 
 const route = (company: string, recruitment: string) => `/dashboard/${company}/recruitments/${recruitment}`;
 // SC-015p (#881): przekierowanie do logowania i notFound() to wyjątki Next.js, więc idą dalej zamiast na formularz.
@@ -31,12 +31,6 @@ const checkRemove = 'Odśwież stronę i sprawdź, czy etap jest na liście „P
 const unknownRemove = 'Nie wiemy, czy etap został usunięty. Odśwież stronę i sprawdź, czy jest na liście „Plan etapów oceny”, zanim spróbujesz ponownie.';
 // Brak wiersza przy ponowieniu może znaczyć, że etap usunęła pierwsza próba.
 const retryNotRemoved = 'Ta ponowna próba nie usunęła etapu.';
-const checkMove = 'Odśwież stronę i sprawdź „Aktualny etap”, zanim spróbujesz ponownie.';
-const unknownMove = `Nie wiemy, czy kandydat został przesunięty. ${checkMove}`;
-// Baza dopisuje każdą decyzję do historii, także taką samą, więc ponowienie dałoby drugi wpis.
-const checkDecision = 'Skopiuj uzasadnienie, bo odświeżenie strony je usunie. '
-  + 'Potem odśwież stronę i sprawdź „Historia decyzji”, zanim spróbujesz ponownie.';
-const unknownDecision = `Nie wiemy, czy decyzja została zapisana. ${checkDecision}`;
 const viewerOnly = 'Masz dostęp tylko do odczytu.';
 // Po wyniku nieznanym stan niesie `unknown` aż do udanego zapisu, a błąd odczytu przed zapisem nie może mówić, że nic nie zapisano.
 const failure = (error: unknown, state: EditorState, unknown: string, check: string): EditorState => {
@@ -50,7 +44,7 @@ const noteNoAccess = 'Nie masz już dostępu do tej firmy. Notatka nie jest zapi
   + 'Skopiuj ją, zanim opuścisz stronę.';
 const digest = (error: unknown) => String((error as { digest?: unknown } | null)?.digest);
 
-async function editor(companyId: string, recruitmentId: string) {
+async function editorAccess(companyId: string, recruitmentId: string) {
   const access = await accessForSave(companyAccess(companyId));
   if (!access) throw new Error(readFailed);
   if (!access.canEdit) throw new Error(viewerOnly);
@@ -58,8 +52,9 @@ async function editor(companyId: string, recruitmentId: string) {
     .eq('company_id', companyId).eq('id', recruitmentId).maybeSingle();
   if (temporary(error)) throw new Error(readFailed);
   if (error || !data) throw new Error('Nie znaleziono rekrutacji w tej firmie.');
-  return access.client;
+  return access;
 }
+const editor = async (companyId: string, recruitmentId: string) => (await editorAccess(companyId, recruitmentId)).client;
 
 export async function renameRecruitmentStage(companyId: string, recruitmentId: string, stageId: string,
   state: EditorState, form: FormData): Promise<EditorState> {
@@ -110,38 +105,112 @@ export async function removeUnusedRecruitmentStage(companyId: string, recruitmen
   } catch (error) { return failure(error, state, unknownRemove, checkRemove); }
 }
 
+// SC-015aa (#1130): `opened` to etap albo decyzja oraz ostatni wpis historii, które pokazywała strona, gdy zaczął się formularz.
+// Jeśli od tego czasu coś się zmieniło, nic nie zapisujemy. Ponowienie po zgubionej odpowiedzi rozpoznajemy po ostatnim
+// wpisie: ta sama osoba i dokładnie ta sama treść to jej własny zapis, więc nie dopisujemy go drugi raz.
+// Między tym odczytem a zapisem zostaje krótka chwila, w której zmiana z innego okna nie zostanie zauważona: funkcje bazy
+// nie przyjmują oczekiwanej wersji. Historia zachowuje wtedy oba wpisy.
+const applicationMissing = 'Nie znaleziono zgłoszenia w tej rekrutacji. Nic nie zapisano.';
+
+// The RPC succeeded, so failure to read back its history must not be reported as a failed write.
+// Advance the form only if the matching own event immediately follows the previously observed one.
+// In particular, if another event intervened (even an identical decision from the same account),
+// this evidence is insufficient; leave the form's opened version frozen.
+async function confirmedWrittenEvent<T extends { id: string }>(
+  read: () => PromiseLike<{ data: T[] | null; error: unknown }>, previousId: string | null, matches: (event: T) => boolean,
+): Promise<T | undefined> {
+  try {
+    const { data, error } = await read();
+    if (error || !data?.length) return;
+    const [event, previous] = data;
+    if (event.id !== previousId && (previous?.id ?? null) === previousId && matches(event)) return event;
+  } catch { /* The write is confirmed; only its history version is unavailable. */ }
+}
+
+
 export async function moveCandidateStage(companyId: string, recruitmentId: string, applicationId: string,
-  state: EditorState, form: FormData): Promise<EditorState> {
+  opened: OpenedStage, state: EditorState, form: FormData): Promise<VersionedEditorState<OpenedStage>> {
   try {
     const stage = form.get('stageId');
     if (typeof stage !== 'string') throw new Error('Wybierz etap.');
-    const client = step4Client(await editor(companyId, recruitmentId));
+    const access = await editorAccess(companyId, recruitmentId), client = step4Client(access.client);
+    const history = () => client.from('application_stage_events').select('id,to_stage_id,actor_id')
+      .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId)
+      .order('created_at', { ascending: false });
+    const [application, latest] = await Promise.all([
+      client.from('applications').select('current_stage_id')
+        .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
+      history().limit(1).maybeSingle(),
+    ]);
+    if (temporary(application.error) || temporary(latest.error)) throw new Error(readFailed);
+    if (application.error || latest.error || !application.data) throw new Error(applicationMissing);
+    const current = application.data.current_stage_id ?? null, event = latest.data;
+    if (current !== opened?.stageId || (event?.id ?? null) !== opened.eventId) {
+      const own = !!event && event.id !== opened?.eventId && event.actor_id === access.user.id;
+      if (own && event.to_stage_id === (stage || null) && current === event.to_stage_id) {
+        revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
+        return { saved: true, savedVersion: { stageId: event.to_stage_id, eventId: event.id } };
+      }
+      throw new Error(`${own ? 'Po otwarciu tej strony etap kandydata zmieniono z Twojego konta.' : 'Etap kandydata zmienił się po otwarciu tej strony.'} `
+        + `${state.unknown ? retryRefused : 'Kandydat nie został przesunięty.'} Twój wybór pozostał w formularzu. `
+        + 'Otwórz tę stronę w nowej karcie, porównaj „Aktualny etap” ze swoim wyborem i w nowej karcie przesuń kandydata, jeśli nadal trzeba.');
+    }
     const { error } = await client.rpc('move_application_stage', {
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, target_stage: stage || null,
     });
     if (error && !refused(error)) return { error: unknownMove, unknown: true };
     if (error) throw new Error(state.unknown ? retryRefused : 'Przesunięcie kandydata nie powiodło się.');
+    // Selecting the current stage does not create an audit event.
+    const written = current !== (stage || null) ? await confirmedWrittenEvent(
+      () => history().limit(2), event?.id ?? null,
+      item => item.actor_id === access.user.id && item.to_stage_id === (stage || null),
+    ) : undefined;
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
-    return { saved: true };
+    return written ? { saved: true, savedVersion: { stageId: written.to_stage_id, eventId: written.id } } : { saved: true };
   } catch (error) { return failure(error, state, unknownMove, checkMove); }
 }
 
 export async function saveHumanDecision(companyId: string, recruitmentId: string, applicationId: string,
-  state: EditorState, form: FormData): Promise<EditorState> {
+  opened: OpenedDecision, state: EditorState, form: FormData): Promise<VersionedEditorState<OpenedDecision>> {
   try {
     // Never invoked by AI, automatic transitions, the page loader or a default.
     // Only the explicit, user-submitted decision form calls this server action.
     const { decision, reason } = parseHumanDecision(form.get('decision'), form.get('reason'));
-    const client = step4Client(await editor(companyId, recruitmentId));
+    const access = await editorAccess(companyId, recruitmentId), client = step4Client(access.client);
+    const history = () => client.from('application_decision_events').select('id,new_decision,reason,actor_id')
+      .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('application_id', applicationId)
+      .order('created_at', { ascending: false });
+    const [application, latest] = await Promise.all([
+      client.from('applications').select('human_decision,human_decision_reason')
+        .eq('company_id', companyId).eq('recruitment_id', recruitmentId).eq('id', applicationId).maybeSingle(),
+      history().limit(1).maybeSingle(),
+    ]);
+    if (temporary(application.error) || temporary(latest.error)) throw new Error(readFailed);
+    if (application.error || latest.error || !application.data) throw new Error(applicationMissing);
+    const current = application.data.human_decision ?? null, currentReason = application.data.human_decision_reason ?? null, event = latest.data;
+    if (current !== opened?.decision || currentReason !== opened.reason || (event?.id ?? null) !== opened.eventId) {
+      const own = !!event && event.id !== opened?.eventId && event.actor_id === access.user.id;
+      if (own && event.new_decision === decision && event.reason === reason && current === decision && currentReason === reason) {
+        revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
+        return { saved: true, savedVersion: { decision: event.new_decision, reason: event.reason, eventId: event.id } };
+      }
+      throw new Error(`${own ? 'Po otwarciu tej strony zapisano już decyzję z Twojego konta.' : 'Decyzja o tym kandydacie zmieniła się po otwarciu tej strony.'} `
+        + `${state.unknown ? retryRefused : 'Twoja decyzja nie została zapisana.'} Wybór i uzasadnienie pozostały w formularzu. `
+        + 'Otwórz tę stronę w nowej karcie, porównaj aktualną decyzję i „Historia decyzji” ze swoim tekstem i w nowej karcie zapisz decyzję, jeśli nadal trzeba.');
+    }
     const { error } = await client.rpc('set_application_human_decision', {
       target_company: companyId, target_recruitment: recruitmentId,
       target_application: applicationId, requested_decision: decision, justification: reason,
     });
     if (error && !refused(error)) return { error: unknownDecision, unknown: true };
     if (error) throw new Error(state.unknown ? retryRefused : 'Nie zapisano decyzji. Sprawdź dane i uprawnienia.');
+    const written = await confirmedWrittenEvent(
+      () => history().limit(2), event?.id ?? null,
+      item => item.actor_id === access.user.id && item.new_decision === decision && item.reason === reason,
+    );
     revalidatePath(route(companyId, recruitmentId) + `/applications/${applicationId}/assessments`);
-    return { saved: true };
+    return written ? { saved: true, savedVersion: { decision: written.new_decision, reason: written.reason, eventId: written.id } } : { saved: true };
   } catch (error) { return failure(error, state, unknownDecision, checkDecision); }
 }
 

@@ -42,9 +42,11 @@ const realAccess = load({ 'next/navigation': createRequire(import.meta.url)('nex
 
 const rows = {
   recruitments: { id: ids.recruitment },
-  applications: { id: ids.application },
+  applications: { id: ids.application, current_stage_id: null, human_decision: null, human_decision_reason: null },
   assessment_stages: { id: ids.stage },
   candidate_assessments: null,
+  application_stage_events: null,
+  application_decision_events: null,
 };
 
 // `reads` nadpisuje wynik odczytu wybranej tabeli; każdy zapis (insert, update, delete, RPC) jest rejestrowany.
@@ -56,7 +58,7 @@ async function run(action, reads = {}) {
       let written = false;
       const write = kind => () => { written = true; writes.push(`${kind} ${table}`); return query; };
       const query = {
-        select() { return query; }, eq() { return query; },
+        select() { return query; }, eq() { return query; }, order() { return query; }, limit() { return query; },
         insert: write('insert'), update: write('update'), delete: write('delete'),
         maybeSingle: async () => written
           ? { data: { id: ids.stage, updated_at: NEXT_STAMP }, error: null }
@@ -97,17 +99,20 @@ const actions = [
   { name: 'usunięcie etapu', write: 'delete assessment_stages',
     call: a => a.removeUnusedRecruitmentStage(company, recruitment, stage, {}, form()) },
   { name: 'przesunięcie kandydata', write: 'rpc move_application_stage',
-    call: a => a.moveCandidateStage(company, recruitment, application, {}, form({ stageId: stage })) },
+    call: a => a.moveCandidateStage(company, recruitment, application, { stageId: null, eventId: null }, {}, form({ stageId: stage })) },
   { name: 'decyzja człowieka', write: 'rpc set_application_human_decision',
-    call: a => a.saveHumanDecision(company, recruitment, application, {},
+    call: a => a.saveHumanDecision(company, recruitment, application, { decision: null, reason: null, eventId: null }, {},
       form({ decision: 'on_hold', reason: 'Syntetyczne uzasadnienie.' })) },
   { name: 'autozapis notatki', write: 'insert candidate_assessments', call: note(),
     result: { saved: true, updatedAt: NEXT_STAMP } },
 ];
 
+const APPLICATION_MISSING = 'Nie znaleziono zgłoszenia w tej rekrutacji. Nic nie zapisano.';
 const reads = [
   ...actions.map(({ name, call }) => ({ name: 'rekrutacja, ' + name, table: 'recruitments', call, missing: RECRUITMENT_MISSING })),
   { name: 'zgłoszenie, autozapis notatki', table: 'applications', call: note(), missing: NOTE_MISSING },
+  // SC-015aa (#1130): odczyt etapu albo decyzji przed zapisem.
+  ...actions.slice(3, 5).map(({ name, call }) => ({ name: 'zgłoszenie, ' + name, table: 'applications', call, missing: APPLICATION_MISSING })),
   { name: 'etap, autozapis notatki', table: 'assessment_stages', call: note(), missing: NOTE_MISSING },
 ];
 

@@ -1,10 +1,11 @@
 'use client';
 import { useActionState, useEffect, useRef, useState } from 'react';
+import { unstable_rethrow } from 'next/navigation';
 import { SubmitButton } from '../../../../components/submit-button';
 import { assessmentStatuses } from '../../../../../lib/assessment-fields';
 import { humanDecisions, noteUnknownResult } from '../../../../../lib/interview-decision';
-import type { Step4CandidateAssessment } from '../../../../../lib/step4-database';
-import type { EditorState } from '../../../../../lib/position-fields';
+import type { OpenedDecision, OpenedStage, Step4CandidateAssessment } from '../../../../../lib/step4-database';
+import { unknownDecision, unknownMove, type EditorState, type VersionedEditorState } from '../../../../../lib/write-result';
 import { addAssessmentStage, saveAssessmentProgress, type AssessmentProgressState, type AssessmentStageState } from './assessment-actions';
 import { autosaveInterviewNote, moveCandidateStage, saveHumanDecision,
   renameRecruitmentStage, reorderRecruitmentStage, removeUnusedRecruitmentStage } from './interview-actions';
@@ -54,22 +55,35 @@ export function StageControls({ companyId, recruitmentId, stageId, name, first, 
   </details>;
 }
 
-export function CandidateStageForm({ companyId, recruitmentId, applicationId, currentStageId, stages }: {
-  companyId: string; recruitmentId: string; applicationId: string; currentStageId: string | null;
-  stages: { id: string; name: string }[];
-}) {
-  // React resets the select after every form action, including a refused one.
-  // Keep the chosen stage after a failed save; let the reset happen after a successful one.
+// SC-015aa (#1130): keep the initial version even if another form refreshes the page.
+// Only the history version confirmed by this form's successful server action may advance it;
+// refreshed page data may already include somebody else's subsequent write.
+function useOpenedSave<T extends { eventId: string | null }>(current: T, unknown: string,
+  save: (opened: T, previous: EditorState, form: FormData) => Promise<VersionedEditorState<T>>) {
+  const [opened, setOpened] = useState(current);
+  // React resets the fields after every form action, including a refused one.
+  // Keep the choice and the text after a failed save; let the reset happen after a successful one.
   const saved = useRef(false);
-  const move = moveCandidateStage.bind(null, companyId, recruitmentId, applicationId);
-  const [state, action] = useActionState(async (previous: EditorState, form: FormData) => {
-    const next = await move(previous, form);
+  const [state, action] = useActionState(async (previous: VersionedEditorState<T>, form: FormData): Promise<VersionedEditorState<T>> => {
+    let next: VersionedEditorState<T>;
+    try { next = await save(opened, previous, form); }
+    catch (error) { unstable_rethrow(error); next = { error: unknown, unknown: true }; } // e.g. a lost connection
     saved.current = !next.error;
+    if (next.saved && next.savedVersion) setOpened(next.savedVersion);
     return next;
   }, {});
+  return { opened, state, action, saved };
+}
+
+export function CandidateStageForm({ companyId, recruitmentId, applicationId, current, stages }: {
+  companyId: string; recruitmentId: string; applicationId: string; current: OpenedStage;
+  stages: { id: string; name: string }[];
+}) {
+  const { opened, state, action, saved } = useOpenedSave(current, unknownMove,
+    moveCandidateStage.bind(null, companyId, recruitmentId, applicationId));
   return <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}><Feedback state={state}/>
     <label>Aktualny etap kandydata
-      <select name="stageId" key={currentStageId ?? 'unassigned'} defaultValue={currentStageId ?? ''}>
+      <select name="stageId" key={opened.stageId ?? 'unassigned'} defaultValue={opened.stageId ?? ''}>
         <option value="">Nieprzypisany</option>
         {stages.map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
       </select></label>
@@ -77,18 +91,11 @@ export function CandidateStageForm({ companyId, recruitmentId, applicationId, cu
   </form>;
 }
 
-export function HumanDecisionForm({ companyId, recruitmentId, applicationId }: {
-  companyId: string; recruitmentId: string; applicationId: string;
+export function HumanDecisionForm({ companyId, recruitmentId, applicationId, current }: {
+  companyId: string; recruitmentId: string; applicationId: string; current: OpenedDecision;
 }) {
-  // React clears uncontrolled fields after every form action, including a validation error.
-  // Keep what was typed after a failed save; let the reset happen after a successful one.
-  const saved = useRef(false);
-  const decide = saveHumanDecision.bind(null, companyId, recruitmentId, applicationId);
-  const [state, action] = useActionState(async (previous: EditorState, form: FormData) => {
-    const next = await decide(previous, form);
-    saved.current = !next.error;
-    return next;
-  }, {});
+  const { state, action, saved } = useOpenedSave(current, unknownDecision,
+    saveHumanDecision.bind(null, companyId, recruitmentId, applicationId));
   return <form action={action} onReset={event => { if (!saved.current) event.preventDefault(); }}><Feedback state={state}/>
     <label>Decyzja człowieka
       <select name="decision" required defaultValue="">
