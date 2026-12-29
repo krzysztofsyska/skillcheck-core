@@ -16,7 +16,7 @@ const DIR = 'app/dashboard/[companyId]/candidates/[candidateId]/retention/';
 const LIB = '../../../../../../lib/';
 const companyId = '90000000-0000-4000-8000-0000000000c1';
 const candidateId = '90000000-0000-4000-8000-0000000000a1';
-const INTRO = 'Ten ekran pozwala ustalić zasady przechowywania i sprawdzić zakres danych. Zatwierdzenie żądania usunięcia wstrzymuje zmiany tych danych. Na tym ekranie nie uruchamia się wykonanie usunięcia.';
+const INTRO = 'Tu ustalisz zasady przechowywania, sprawdzisz zakres danych i zatwierdzisz żądanie usunięcia. Zatwierdzenie wstrzymuje zmiany i ukrywa rekordy, ale samo niczego nie usuwa.';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 function load(file, mocks) {

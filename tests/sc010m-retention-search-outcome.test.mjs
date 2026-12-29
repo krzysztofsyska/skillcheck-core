@@ -56,8 +56,8 @@ const self = {id: candidateId, first_name: 'Ewa', last_name: 'Nowak'};
 const ok = (candidates, next = null) => () => Promise.resolve({candidates, next, error: undefined});
 const fail = () => Promise.resolve({error: 'Nie udało się wczytać listy. Spróbuj ponownie.', candidates: [], next: null});
 
-const NOBODY = 'Nie znaleziono innych rekordów kandydatów w tej firmie dla „Nowak”. Szukanie dotyczy tylko początku nazwiska, bez względu na wielkość liter. Wynik nie dowodzi, że inne rekordy tej osoby nie istnieją.';
-const SELF = 'Jedynym pasującym rekordem jest bieżący rekord kandydata dla „Nowak”. Szukanie dotyczy tylko początku nazwiska, bez względu na wielkość liter. Wynik nie dowodzi, że inne rekordy tej osoby nie istnieją.';
+const NOBODY = 'Nie znaleziono kandydata z nazwiskiem zaczynającym się od „Nowak”. Szukanie nie sprawdza imion ani adresów e-mail, więc ta osoba może mieć inny rekord.';
+const SELF = 'Do „Nowak” pasuje tylko bieżący rekord. Szukanie nie sprawdza imion ani adresów e-mail, więc ta osoba może mieć inny rekord.';
 
 function mount() {
   let renderer;
@@ -110,19 +110,30 @@ test('są inne rekordy: nie ma komunikatu o braku, a rekordy są na liście', as
   assert.ok(!text(renderer).includes('Ewa Nowak'), 'bieżący rekord nie trafia na listę wyboru');
 });
 
-test('pusta fraza: komunikat mówi o wszystkich kandydatach firmy, bez pustego „dla” i bez zakresu początku nazwiska', async () => {
-  replies.push(ok([]));
+test('pusta fraza: komunikat mówi o wszystkich kandydatach firmy, bez pustego cudzysłowu', async () => {
+  replies.push(ok([self]));
   const renderer = mount();
   await search(renderer, '   ');
-  assert.deepEqual(statusTexts(renderer), ['Nie znaleziono innych rekordów kandydatów w tej firmie. Wynik nie dowodzi, że inne rekordy tej osoby nie istnieją.']);
+  assert.deepEqual(statusTexts(renderer), ['W tej firmie nie znaleziono innych rekordów kandydatów.']);
 });
 
-test('inne wyniki na kolejnej stronie: mówi, że są kolejne strony', async () => {
-  replies.push(ok(others, uuid(10)));
+const nextPage = renderer => act(async () => { button(renderer, 'Następna strona').props.onClick(); });
+
+test('ostatnia strona tylko z bieżącym rekordem: nie mówi, że to jedyny pasujący rekord', async () => {
+  replies.push(ok(others, uuid(11)), ok([self]));
   const renderer = mount();
   await search(renderer, 'Nowak');
-  assert.ok(text(renderer).includes('Pokazano część wyników. Są kolejne strony.'));
-  assert.deepEqual(statusTexts(renderer), []);
+  await nextPage(renderer);
+  assert.deepEqual(statusTexts(renderer), ['Na tej stronie nie ma innych rekordów. Wcześniejsze strony pokażesz, szukając ponownie.']);
+});
+
+test('nieudana następna strona zostawia bieżącą stronę i pozwala ponowić', async () => {
+  replies.push(ok(others, uuid(11)), fail);
+  const renderer = mount();
+  await search(renderer, 'Nowak');
+  await nextPage(renderer);
+  assert.deepEqual(alerts(renderer), ['Nie udało się wczytać listy. Spróbuj ponownie.']);
+  assert.ok(text(renderer).includes('Anna Nowak'));
   assert.ok(button(renderer, 'Następna strona'));
 });
 
