@@ -42,7 +42,9 @@ export function CompetencyGrantForm({route,definitionId,grant,canIssue}:GrantPro
  const {state,action,pending,requestKey}=useGrantAction(grant?rotate:issue,setVisibleLink);
  const {state:revoked,action:revokeAction,pending:revoking,requestKey:revokeKey}=useGrantAction(revoke,setVisibleLink);
  const stopped=grant&&!competencyAccessRevocable(grant);
- return <div>{!stopped&&canIssue&&<form action={action}>
+ // SC-014aj (#1115): React resetuje formularz po każdej akcji, także odmownej; bez blokady wpisane godziny wracały do 24.
+ // Po sukcesie pole znika razem z pojawieniem się grantu, więc wartości nie trzeba czyścić.
+ return <div>{!stopped&&canIssue&&<form action={action} onReset={event=>event.preventDefault()}>
   <input type="hidden" name="requestKey" value={requestKey}/>
   {!grant&&<label>Rozpoczęcie w ciągu (godzin)<input type="number" name="hours" min={1} max={168} defaultValue={24} required/></label>}
   <button disabled={pending||revoking||!requestKey}>{grant?'Rotuj link i unieważnij poprzedni':'Wydaj dostęp do tej wersji'}</button>
