@@ -3,7 +3,7 @@ import { useActionState, useState, type ChangeEvent } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { savePosition, saveProfile, createRecruitment } from "./actions";
 import { behaviorAreas, requirementLevels } from "../../../lib/position-fields";
-import { unknownPositionEdit, type EditorState } from "../../../lib/write-result";
+import { unknownPositionEdit, unknownProfile, type EditorState } from "../../../lib/write-result";
 import type { Position, CompanyProfile } from "../../../lib/supabase/database.types";
 import { SubmitButton } from "../../components/submit-button";
 function Feedback({state}: {state: EditorState}) {
@@ -53,9 +53,19 @@ export function PositionForm({companyId, position: current}: {companyId:string;p
     <SubmitButton>{position ? "Zapisz zmiany" : "Zapisz profil stanowiska"}</SubmitButton>
   </form>;
 }
-export function ProfileForm({companyId, profile}: {companyId:string;profile:CompanyProfile|null}) {
+// SC-005bg (#1125): pola i wersja profilu (updated_at) pochodzą z tego samego odczytu, jak w PositionForm; po własnym zapisie
+// formularz bierze wersję z odpowiedzi, więc kolejna poprawka nie jest fałszywym konfliktem.
+export function ProfileForm({companyId, profile: current}: {companyId:string;profile:CompanyProfile|null}) {
   const field = useFields();
-  const [state,action] = useActionState(saveProfile.bind(null,companyId),{});
+  const [profile] = useState(current);
+  const [updatedAt, setUpdatedAt] = useState(current?.updated_at ?? null);
+  const [state, action] = useActionState(async (previous: EditorState, form: FormData): Promise<EditorState> => {
+    try {
+      const result = await saveProfile(companyId, updatedAt, previous, form);
+      if (result.updatedAt) setUpdatedAt(result.updatedAt);
+      return result;
+    } catch (error) { unstable_rethrow(error); return unknownProfile; }
+  }, {});
   return <form action={action}><Feedback state={state}/>
     <label>Branża<input {...field("industry",profile?.industry ?? "")} maxLength={200}/></label>
     <label>Czym zajmuje się firma?<textarea {...field("description",profile?.description ?? "")} rows={3} maxLength={10000}/></label>

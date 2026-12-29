@@ -5,14 +5,12 @@ import { accessForSave, accessReadFailed } from "../../../lib/action-access";
 import { companyAccess } from "../../../lib/company-access";
 import { parsePosition } from "../../../lib/position-fields";
 import { requirementFlags } from "../../../lib/requirement-flags";
-import { afterUnknown, readOnly, retryRefused, unknownPositionEdit, writeRejected, type EditorState } from "../../../lib/write-result";
+import { afterUnknown, checkProfile, readOnly, retryRefused, unknownPositionEdit, unknownProfile, writeRejected, type EditorState } from "../../../lib/write-result";
 
 const unknownPosition = "Nie wiemy, czy stanowisko zostało zapisane. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Stanowiska, czy stanowisko jest już na liście.";
 const unknownRecruitment = "Nie wiemy, czy rekrutacja została utworzona. Dane pozostały w formularzu. Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Rekrutacje, czy rekrutacja jest już na liście.";
-// SC-005ap (#1015): profil i oznaczenie można zapisać drugi raz bez szkody. Nowa karta, bo odświeżenie tej strony
+// SC-005ap (#1015): oznaczenie można zapisać drugi raz bez szkody. Nowa karta, bo odświeżenie tej strony
 // usuwa niezapisany tekst z jej formularzy.
-const checkProfile = "Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Profil firmy, czy zmiany są zapisane.";
-const unknownProfile: EditorState = { error: `Nie wiemy, czy profil firmy został zapisany. Dane pozostały w formularzu. ${checkProfile}`, unknown: true };
 const checkFlag = "Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie tego stanowiska, w kolumnie „Teraz” przy tym wymaganiu, czy oznaczenie jest zapisane.";
 const unknownFlag: EditorState = { error: `Nie wiemy, czy oznaczenie zostało zapisane. ${checkFlag}`, unknown: true };
 // Odmowa to też wycofana transakcja (40001, 40P01), brak funkcji w bazie (PGRST202) i zapis, który nie trafił w żaden
@@ -112,7 +110,10 @@ export async function savePosition(companyId: string, opened: { id: string; upda
   if (error || !data) return { error: unknown, unknown: true };
   return saved(data.id, opened ? data.updated_at : undefined);
 }
-export async function saveProfile(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
+
+// SC-005bg (#1125): zapis przechodzi tylko dla wersji profilu, od której zaczął się formularz (updatedAt; null, gdy strona
+// nie znalazła profilu), więc zmiana z innego okna nie ginie po cichu. To tekst z bazy, jak w savePosition.
+export async function saveProfile(companyId: string, updatedAt: string | null, state: EditorState, form: FormData): Promise<EditorState & { updatedAt?: string }> {
   const access = await accessForSave(companyAccess(companyId));
   if (!access) return state.unknown ? unknownProfile : { error: accessReadFailed };
   const { client, canEdit } = access;
@@ -121,11 +122,32 @@ export async function saveProfile(companyId: string, state: EditorState, form: F
   const industry = text("industry"), description = text("description"), work_environment = text("work_environment");
   const company_values = text("company_values").split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   if (industry.length > 200 || description.length > 10000 || work_environment.length > 5000 || company_values.length > 30 || company_values.some(s=>s.length>500)) return afterUnknown(state, "Skróć opis lub listę wartości firmy.", checkProfile);
-  const { data, error } = await client.from("company_profiles").update({industry,description,work_environment,company_values}).eq("company_id",companyId).select("company_id").single();
+  const input = { industry, description, work_environment, company_values };
+  const saved = (stamp: string) => {
+    revalidatePath("/dashboard/" + companyId);
+    return { saved: true, updatedAt: stamp };
+  };
+  // Wiersz profilu tworzy wyłącznie create_company, więc bez wersji nie ma czego zapisać: decyduje sam odczyt poniżej.
+  const { data, error } = updatedAt === null
+    ? { data: null, error: { code: "PGRST116" } }
+    : await client.from("company_profiles").update(input).eq("company_id", companyId).eq("updated_at", updatedAt).select("updated_at").single();
+  // Zero wierszy: ta próba na pewno nic nie zapisała, a odczyt mówi tylko dlaczego.
+  if (error?.code === "PGRST116") {
+    const notSaved = state.unknown ? retryRefused : "Zmiany nie zostały zapisane.";
+    const current = await client.from("company_profiles").select("industry,description,work_environment,company_values,updated_at").eq("company_id", companyId).maybeSingle();
+    if (current.error) return afterUnknown(state, `Nie udało się sprawdzić aktualnych danych profilu firmy. ${notSaved}`, checkProfile);
+    if (current.data) {
+      const { updated_at, ...row } = current.data;
+      // Wiersz jest widoczny i niezmieniony, więc zapis zatrzymało prawo edycji odebrane po sprawdzeniu dostępu.
+      if (updated_at === updatedAt) return readOnly(state);
+      // Zgubiona odpowiedź: wcześniejsza próba zapisała dokładnie te dane.
+      if ((Object.keys(row) as (keyof typeof row)[]).every(key => stored(row[key] ?? "") === stored(input[key]))) return saved(updated_at);
+      return afterUnknown(state, `Profil firmy zmienił się po otwarciu tej strony. ${notSaved} Otwórz stronę firmy w nowej karcie, porównaj sekcję Profil firmy z tekstem wpisanym tutaj i w nowej karcie wprowadź swoje poprawki.`, checkProfile);
+    }
+  }
   if (error && refused(error)) return afterUnknown(state, state.unknown ? retryRefused : "Nie udało się zapisać profilu.", checkProfile);
   if (error || !data) return unknownProfile;
-  revalidatePath("/dashboard/" + companyId);
-  return { saved: true };
+  return saved(data.updated_at);
 }
 export async function createRecruitment(companyId: string, state: EditorState, form: FormData): Promise<EditorState> {
   const access = await accessForSave(companyAccess(companyId));

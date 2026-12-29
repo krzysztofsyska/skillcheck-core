@@ -19,6 +19,7 @@ import * as writeResult from '../lib/write-result.ts';
 
 const id = letter => `${letter.repeat(8)}-1111-4222-8333-444444444444`;
 const company = id('a'), candidate = id('b'), recruitment = id('c'), position = id('d');
+const OLD = '2026-12-28T10:00:00.123456+00:00', NEW = '2026-12-28T10:05:00.654321+00:00';
 const RAW = 'synthetic raw database message';
 const DIR = 'app/dashboard/[companyId]/';
 const navigation = createRequire(import.meta.url)('next/navigation');
@@ -59,8 +60,8 @@ const commands = {
     paths: [`/dashboard/${company}/candidates/${candidate}`, `/dashboard/${company}/recruitments/${recruitment}`],
   },
   saveProfile: {
-    file: 'actions.ts', up: '../../../', write: 'PATCH company_profiles', saved: json(200, { company_id: company }),
-    act: (a, state, values) => a.saveProfile(company, state, form({ industry: 'IT', description: 'Opis', work_environment: 'Biuro', company_values: 'Jakość', ...values })),
+    file: 'actions.ts', up: '../../../', write: 'PATCH company_profiles', saved: json(200, { updated_at: NEW }), extra: { updatedAt: NEW },
+    act: (a, state, values) => a.saveProfile(company, OLD, state, form({ industry: 'IT', description: 'Opis', work_environment: 'Biuro', company_values: 'Jakość', ...values })),
     what: 'Nie wiemy, czy profil firmy został zapisany. Dane pozostały w formularzu.',
     check: 'Zanim spróbujesz ponownie, sprawdź w nowej karcie na stronie firmy, w sekcji Profil firmy, czy zmiany są zapisane.',
     failed: 'Nie udało się zapisać profilu.',
@@ -107,7 +108,7 @@ function form(values) {
 // `write` i `reads` podmieniają odpowiedź bazy; `access` zastępuje sprawdzenie dostępu. Rejestrujemy każdy zapis.
 async function run(c, { state = {}, write = c.saved, reads = {}, access, canEdit = true, values = {} } = {}) {
   const writes = [], bodies = [], revalidated = [];
-  const rows = { candidates: [{ id: candidate }], recruitments: [{ id: recruitment, status: 'open', position_id: position }], positions: [{ status: 'active' }] };
+  const rows = { candidates: [{ id: candidate }], recruitments: [{ id: recruitment, status: 'open', position_id: position }], positions: [{ status: 'active' }], company_profiles: [] };
   const client = createClient('http://supabase.invalid', 'test-only-public-key', {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: async (input, init) => {
@@ -202,7 +203,7 @@ for (const [name, c] of Object.entries(commands)) {
 
   test(`${name}: sukces, także po wyniku nieznanym: jeden zapis i czysty stan`, async () => {
     for (const state of [{}, beforeOf(c)])
-      assert.deepEqual(await run(c, { state }), { result: { saved: true }, writes: [c.write], bodies: [c.body], revalidated: c.paths });
+      assert.deepEqual(await run(c, { state }), { result: { saved: true, ...c.extra }, writes: [c.write], bodies: [c.body], revalidated: c.paths });
   });
 }
 
@@ -223,7 +224,7 @@ function capture(file, name, actionsPath, props) {
 }
 const forms = {
   assignCandidate: ['candidates/forms.tsx', './actions', { companyId: company, candidateId: candidate, recruitments: [{ id: recruitment, name: 'Nabór' }] }],
-  saveProfile: ['forms.tsx', './actions', { companyId: company, profile: null }],
+  saveProfile: ['forms.tsx', './actions', { companyId: company, profile: { industry: null, description: null, work_environment: null, company_values: [], updated_at: OLD } }],
   setRequirementFlag: ['positions/[positionId]/requirement-marks.tsx', '../../actions', { companyId: company, positionId: position, marks: {}, canEdit: true,
     requirements: [{ id: 'task:1', kind: 'task', text: 'Analiza', order: 0 }] }],
 };
@@ -232,7 +233,7 @@ for (const [name, [file, actionsPath, props]] of Object.entries(forms)) {
     const c = commands[name], refusal = { write: rejected('57014', 500) };
     const states = await capture(file, name, actionsPath, props).submit([{ write: throws }, { canEdit: false }, refusal, {}, refusal]);
     assert.deepEqual(states, [beforeOf(c), { error: READ_ONLY, unknown: true }, { error: later(c, REFUSED_RETRY), unknown: true },
-      { saved: true }, { error: c.failed }]);
+      { saved: true, ...c.extra }, { error: c.failed }]);
   });
 }
 
