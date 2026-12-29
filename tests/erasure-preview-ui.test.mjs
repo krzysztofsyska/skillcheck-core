@@ -52,8 +52,8 @@ test('saved offpage selection has hidden submitted IDs and links distinguish nam
 });
 test('candidate search is bounded tenant-filtered keyset pagination and owner-only',async()=>{
  const f=actionFixture(),queries=[];f.client.from=()=>{const calls=[];const q={select(v){calls.push(['select',v]);return this},eq(k,v){calls.push(['eq',k,v]);return this},order(v){calls.push(['order',v]);return this},limit(v){calls.push(['limit',v]);return this},ilike(k,v){calls.push(['ilike',k,v]);return this},gt(k,v){calls.push(['gt',k,v]);return this},async maybeSingle(){return {data:{id:uuid(2)},error:null}},then(resolve){queries.push(calls);return Promise.resolve({data:Array.from({length:26},(_,i)=>({id:uuid(i+10),first_name:'Jan',last_name:'Kowalski'})),error:null}).then(resolve)}};return q};
- const result=await f.actions.searchSubjectCandidates(uuid(1),uuid(2),'Kow%',uuid(8));
- assert.equal(result.candidates.length,25);assert.equal(result.next,uuid(34));assert.ok(queries[0].some(x=>x[0]==='limit'&&x[1]===26));assert.ok(queries[0].some(x=>x[0]==='eq'&&x[1]==='company_id'&&x[2]===uuid(1)));assert.ok(queries[0].some(x=>x[0]==='gt'&&x[2]===uuid(8)));assert.ok(queries[0].some(x=>x[0]==='ilike'&&x[2]==='Kow\\%%'));
+ const result=await f.actions.searchSubjectCandidates(uuid(1),uuid(2),'Kow',uuid(8));
+ assert.equal(result.candidates.length,25);assert.equal(result.next,uuid(34));assert.ok(queries[0].some(x=>x[0]==='limit'&&x[1]===1000));assert.ok(queries[0].some(x=>x[0]==='eq'&&x[1]==='company_id'&&x[2]===uuid(1)));assert.ok(queries[0].some(x=>x[0]==='gt'&&x[2]===uuid(8)));assert.equal(queries.length,1);assert.ok(!queries[0].some(x=>x[0]==='ilike'));
  const denied=actionFixture(false);assert.ok((await denied.actions.searchSubjectCandidates(uuid(1),uuid(2),'',null)).error);
 });
 test('client action wrapper passes stable key in actual FormData before server serialization',async()=>{

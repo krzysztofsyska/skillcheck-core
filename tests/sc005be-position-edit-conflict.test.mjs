@@ -59,15 +59,18 @@ function load(file, mocks) {
 const realAccess = load('lib/action-access.ts', { 'next/navigation': navigation });
 const redirectUrl = error => { assert.match(String(error.digest), /^NEXT_REDIRECT;/, error); return error.digest.split(';').slice(2, -2).join(';'); };
 
-async function run({ state = {}, write = json(200, { id: position, updated_at: NEW }), read = () => assert.fail('niepotrzebny odczyt'), canEdit = true, values = typed, opened = { id: position, updatedAt: OLD } } = {}) {
+// SC-005bd: przed zapisem akcja czyta stanowisko (first) i, gdy coś się zmienia, aktualne analizy CV (tu: brak).
+async function run({ first = row(before, OLD), state = {}, write = json(200, { id: position, updated_at: NEW }), read = () => assert.fail('niepotrzebny odczyt'), canEdit = true, values = typed, opened = { id: position, updatedAt: OLD } } = {}) {
   const requests = [], revalidated = [];
   const client = createClient('http://supabase.invalid', 'test-only-public-key', {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: async (target, init) => {
       const url = new URL(String(target)), method = init?.method ?? 'GET';
       requests.push({ method, url, body: init?.body ? JSON.parse(init.body) : null });
+      if (url.pathname === '/rest/v1/screening_analysis_versions') { assert.equal(method, 'GET'); return json(200, [])(); }
       assert.equal(url.pathname, '/rest/v1/positions');
-      return method === 'GET' ? read() : write();
+      if (method !== 'GET') return write();
+      return requests.length === 1 ? first() : read();
     } },
   });
   const actions = load(DIR + 'actions.ts', {
@@ -83,8 +86,8 @@ async function run({ state = {}, write = json(200, { id: position, updated_at: N
 test('zapis: filtr firmy, stanowiska i wersji co do mikrosekundy, a po zapisie strona dostaje nową wersję', async () => {
   const { result, requests, revalidated } = await run();
   assert.deepEqual(result, { redirect: savedUrl(NEW) });
-  assert.equal(requests.length, 1);
-  const [{ method, url, body }] = requests;
+  assert.equal(requests.length, 3);
+  const { method, url, body } = requests[2];
   assert.equal(method, 'PATCH');
   assert.deepEqual(body, input);
   assert.deepEqual(Object.fromEntries(url.searchParams), { company_id: `eq.${company}`, id: `eq.${position}`, updated_at: `eq.${OLD}`, select: 'id,updated_at' });
@@ -102,7 +105,8 @@ test('nowe stanowisko: bez zmian, także gdy baza odpowie zerem wierszy', async 
 
 test('odczyt po zapisie bez wiersza filtruje firmę i stanowisko', async () => {
   const { requests } = await run({ write: zeroRows, read: row(before, NEW) });
-  assert.deepEqual(Object.fromEntries(requests[1].url.searchParams), {
+  assert.equal(requests.length, 4);
+  for (const { url } of [requests[0], requests[3]]) assert.deepEqual(Object.fromEntries(url.searchParams), {
     select: 'title,description,tasks,kpis,autonomy_level,required_competencies,required_behaviors,updated_at', company_id: `eq.${company}`, id: `eq.${position}` });
 });
 
