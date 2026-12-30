@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localConfig } from '../scripts/ci-preview-fixture.mjs';
+import { localConfig } from './helpers/ci-preview-fixture.mjs';
 
 const env = { GITHUB_ACTIONS: 'true', CI_DISPOSABLE_PREVIEW: 'yes', SMOKE_BASE_URL: 'http://127.0.0.1:3000' };
 const local = {

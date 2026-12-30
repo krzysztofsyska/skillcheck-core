@@ -6,6 +6,8 @@ Issue #1156. Zgoda właściciela z 30.12.2026 w docs/DECYZJE.md. Obecne środowi
 
 Nowy workflow Ephemeral Preview pilot: osobny, 30 min limit, uruchamiany wyłącznie na PR do integration zmieniającym pliki pilota. Standardowy Checks bez zmian. GitHub-hosted runner, jawna konfiguracja wyłącznie loopback, Supabase CLI v3.8.0 (SHA256 release), świeży lokalny Postgres/Auth/PostgREST/Storage/mail catcher. Brak environment/secrets i realnych dostawców. Pełny łańcuch migracji; syntetyczne konto i firma tworzone od zera, bez kopii danych. Istniejące smoke:preview i e2e:step4, rzeczywisty zbudowany Next i Chromium. Nie osłabiamy istniejących asercji CSP, testów czy bramek. Jeśli bootstrap lub test nie przejdzie, nie zmieniamy środowiska współdzielonego. Do etapu B Edge Functions nie są w środowisku pilota A.
 
+Pierwszy przebieg [52829215925](https://github.com/krzysztofsyska/skillcheck-core/actions/runs/52829215925) na SHA `7034ac925e935646c1e623bb32ba113d2fbd7133`: instalacja, testy guardów 3/3, typecheck, CLI, start lokalnego Supabase/migracje i syntetyczny fixture PASS. Playwright 1.57.0 nie obsługiwał Ubuntu 26.04, testy browser NOT RUN. Standardowy Checks odrzucił skrypt fixture w scripts/ jako generator plików (mimo że zapisuje wyłącznie $GITHUB_ENV). Przeniesiono pomocnik do tests/helpers, przypięto Ubuntu 24.04 i Playwright 1.66.1; wymagane świeże CI. Samo uruchomienie Storage nie dowodzi upload/download/odmowy między firmami: zostaje jawny test Storage API z izolacją.
+
 ## Macierz przejścia (stan na otwarcie pilota)
 
 | Powierzchnia | Istniejący dowód | Wymagany dowód przed odłączeniem | Status |

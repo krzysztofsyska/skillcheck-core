@@ -52,7 +52,7 @@ async function setup() {
     await db.query("insert into public.candidates(id,company_id,first_name,last_name) values($1,$2,'Jan','Testowy')", [candidate, company]);
     await db.query("insert into public.applications(id,company_id,recruitment_id,candidate_id,status) values($1,$2,$3,$4,'in_progress')", [application, company, recruitment, candidate]);
     // Synthetic entitlement using the already-tested local fixture pattern; no provider, charge or offer publication.
-    const { seedSyntheticPolicy } = await import('../tests/helpers/sc19-migration-fixture.mjs');
+    const { seedSyntheticPolicy } = await import('./sc19-migration-fixture.mjs');
     await seedSyntheticPolicy(db);
     await db.query('select private.sc19_grant_paid($1,$2)', [company, 'ci-fixture-' + randomUUID()]);
     await db.query('commit');

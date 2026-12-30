@@ -5,7 +5,7 @@ on:
     branches: [integration]
     paths:
       - '.github/workflows/ephemeral-preview-pilot.yml'
-      - 'scripts/ci-preview-fixture.mjs'
+      - 'tests/helpers/ci-preview-fixture.mjs'
       - 'tests/ci-preview-fixture.test.mjs'
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CI_DISPOSABLE_PREVIEW: 'yes'
@@ -50,11 +50,11 @@ jobs:
           # The worker and other services are covered in later pilot stages.
           supabase start -x studio,logflare,vector,supavisor,realtime,imgproxy,postgres-meta,edge-runtime > "$RUNNER_TEMP/sc-preview-start.log" 2>&1 || { echo "::error::Local Supabase start or migration failed"; tail -n 40 "$RUNNER_TEMP/sc-preview-start.log"; exit 1; }
           supabase status -o json > "$RUNNER_TEMP/sc-preview-status.json"
-          node scripts/ci-preview-fixture.mjs "$RUNNER_TEMP/sc-preview-status.json"
+          node tests/helpers/ci-preview-fixture.mjs "$RUNNER_TEMP/sc-preview-status.json"
           rm -f "$RUNNER_TEMP/sc-preview-status.json" "$RUNNER_TEMP/sc-preview-start.log"
       - name: Install browser outside application lockfile
         run: |
-          npm install --prefix "$RUNNER_TEMP/sc-browser" --no-save --ignore-scripts playwright@1.57.0
+          npm install --prefix "$RUNNER_TEMP/sc-browser" --no-save --ignore-scripts playwright@1.66.1
           "$RUNNER_TEMP/sc-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/sc-browser/node_modules/playwright" >> "$GITHUB_ENV"
       - run: npm run build
