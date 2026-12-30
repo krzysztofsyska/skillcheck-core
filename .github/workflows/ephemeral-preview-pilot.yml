@@ -1,0 +1,80 @@
+# Pilot only: never deploy, never use GitHub environments or hosted databases.
+name: Ephemeral Preview pilot
+on:
+  pull_request:
+    branches: [integration]
+    paths:
+      - '.github/workflows/ephemeral-preview-pilot.yml'
+      - 'scripts/ci-preview-fixture.mjs'
+      - 'tests/ci-preview-fixture.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: ephemeral-preview-pilot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI_DISPOSABLE_PREVIEW: 'yes'
+      NEXT_TELEMETRY_DISABLED: '1'
+      SCREENING_AI_ENABLED: 'false'
+      COMPETENCY_BROKER_ENABLED: 'false'
+      SMOKE_BASE_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/ci-preview-fixture.test.mjs
+      - run: npm run typecheck
+      - name: Install pinned Supabase CLI
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/supabase_3.8.0_linux_amd64.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 'https://github.com/supabase/cli/releases/download/v3.8.0/supabase_3.8.0_linux_amd64.tar.gz' -o "$archive"
+          echo "2400039a779e802bd6b347e153162b6bc22e9961d160e3fabe14d032a9dffc96  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/sc-supabase-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/sc-supabase-bin" supabase
+          echo "$RUNNER_TEMP/sc-supabase-bin" >> "$GITHUB_PATH"
+      - name: Start disposable Supabase and migrate full chain
+        run: |
+          set -euo pipefail
+          # Auth, PostgREST, Storage, PostgreSQL and mail catcher stay real.
+          # The worker and other services are covered in later pilot stages.
+          supabase start -x studio,logflare,vector,supavisor,realtime,imgproxy,postgres-meta,edge-runtime > "$RUNNER_TEMP/sc-preview-start.log" 2>&1 || { echo "::error::Local Supabase start or migration failed"; tail -n 40 "$RUNNER_TEMP/sc-preview-start.log"; exit 1; }
+          supabase status -o json > "$RUNNER_TEMP/sc-preview-status.json"
+          node scripts/ci-preview-fixture.mjs "$RUNNER_TEMP/sc-preview-status.json"
+          rm -f "$RUNNER_TEMP/sc-preview-status.json" "$RUNNER_TEMP/sc-preview-start.log"
+      - name: Install browser outside application lockfile
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sc-browser" --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/sc-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/sc-browser/node_modules/playwright" >> "$GITHUB_ENV"
+      - run: npm run build
+      - name: Run existing browser smoke and Step 4 against local Auth/REST/Storage
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/sc-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:3000/login; then ready=1; break; fi
+            kill -0 "$app_pid"
+            sleep 2
+          done
+          test "$ready" = 1
+          npm run smoke:preview
+          npm run e2e:step4
+      - name: Stop disposable stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null; then supabase stop --no-backup; fi
+          rm -f "$RUNNER_TEMP/sc-preview-status.json" "$RUNNER_TEMP/sc-preview-start.log" "$RUNNER_TEMP/sc-next.log"

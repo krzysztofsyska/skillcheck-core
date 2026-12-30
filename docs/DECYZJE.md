@@ -13,6 +13,12 @@
 4. Decyzje sprzed 16.11.2026 są w historii git plików `AGENTS.md` i `CLAUDE.md` (stan sprzed
    17.11.2026) oraz w `docs/BACKLOG.md` (archiwum).
 
+## 30.12.2026
+
+**Przeniesienie testów SkillCheck Core do GitHub Actions i warunkowe wstrzymanie Preview (issue [#1156](https://github.com/krzysztofsyska/skillcheck-core/issues/1156)).**
+
+> Zatwierdzam. Przenieś testy SkillCheck Core do GitHub Actions i po pozytywnej weryfikacji wstrzymaj Preview, bez zatrzymywania bieżących prac.
+
 ## 27.12.2026
 
 **Wydanie #707 na produkcję przed wdrożeniem programu analizującego CV (bramka workera, issue [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461), PR [#707](https://github.com/krzysztofsyska/skillcheck-core/pull/707)).** Czat sesji recenzenta https://claude.ai/code/session_01TVLzgLaedJad27nhfFiV7oq, 27.12.2026, przed 21:59 (dokładna minuta niezapisana). Odpowiedź właściciela: „Tak wydać”. Dosłownego brzmienia pytania w repozytorium nie ma; recenzent zapisał je tak: „czy wydać #707 przed wdrożeniem workera #461”. Cytat przeniesiony z [komentarza recenzenta w #707](https://github.com/krzysztofsyska/skillcheck-core/pull/707#issuecomment-8130335882).

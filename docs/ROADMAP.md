@@ -320,6 +320,7 @@ Tylko otwarte zadania, bez których gotowa funkcja nie może wejść na produkcj
 
 | Zadanie | Status | Dowód |
 |---|---|---|
+| [#1156](https://github.com/krzysztofsyska/skillcheck-core/issues/1156) — przeniesienie testów z płatnego Preview do izolowanego GitHub Actions | W TOKU (pilot A; obecne bramki i Preview pozostają aktywne do pozytywnej weryfikacji pełnego zakresu) | `docs/checks/ephemeral-preview-cutover.md` |
 | [#369](https://github.com/krzysztofsyska/skillcheck-core/issues/369) — polityka wydań i automatyczny publikator | W TOKU (publikator działa, issue otwarte) | `.github/workflows/auto-release.yml`; wstrzymanie #681: [`docs/checks/auto-release-hold-681-2026-12-19.md`](checks/auto-release-hold-681-2026-12-19.md) (PR #682) |
 | [#461](https://github.com/krzysztofsyska/skillcheck-core/issues/461) — wdrożenie screening-worker razem z wydaniem; do końca obowiązuje bramka `WORKER_DEPLOY_REQUIRED` | W TOKU (etap 1 scalony) | PR #465 |
 | [#491](https://github.com/krzysztofsyska/skillcheck-core/issues/491) — publikator sam wgrywa bezpieczne migracje (droga B) | W TOKU (publikator scalony; reguła 1 w `AGENTS.md` uzgodniona z drogą B 05.12.2026; nieaktywne: brak sekretu `auto-migrate` i tokenu Supabase w `agent-control`; token dopiero po zadaniu T1, bo dziś włączyłby też wdrożenie workera) | PR #499; `docs/sc-ops-420-491-produkcja-i-droga-b.md` |
