@@ -20,13 +20,14 @@ their own subject, those files win; on gates, this file wins.
 
 ## Roles
 
-- **Builder** — a Claude Code builder session. Picks the next step from `docs/ROADMAP.md`, writes the
+- **Builder** — a Codex builder session using the existing subscription (no paid API or fallback). Picks the next step from `docs/ROADMAP.md`, writes the
   code and tests on a task branch, opens and updates the PR to `integration`.
-- **Independent reviewer** — a separate Claude Code session with fresh context that wrote none of
+- **Independent reviewer** — a separate Codex session with fresh context that wrote none of
   the change. Reviews architecture, security, correctness, tests and scope against the exact PR head
   SHA and returns PASS / PASS WITH FIXES / FAIL. Merges into `integration`, and merges promotions
   into `main` under „Production loop”.
 - **CI** — deterministic checks.
+- Transition (owner decision 01.01.2027, `docs/DECYZJE.md` and #367): no new Claude sessions or paid API calls. The existing #367 queue and automatic publisher remain; no new controller, no new secrets, no changes to required checks or branch protection. Preserve existing independent verdicts only where they still satisfy all exact-revision gates.
 - **`chatgpt-codex-connector` bot** — comments on PRs automatically. Do not wait for it; handle its
   findings if it has posted (see „Review loop”).
 - **Owner (Krzysztof)** — approves production database migrations in `production-approval` (all
@@ -47,7 +48,7 @@ The owner is not technical and works mostly from his phone.
 - When something truly needs him (a key, a credential, an approval listed above): a direct link and
   exactly what to click. If a check needs something the agent lacks, report it as a blocker with a
   proposal that removes the need for the owner next time.
-- In the release path (CI, review, merge into `integration`, the automatic publisher #369, promotions), do not add gates or steps that need an owner click or a proof issuer that does not exist. This does not remove any owner decision listed in `CLAUDE.md` or the prohibitions below: production migrations through `production-approval`, new costs, secrets and settings, data deletion and external or irreversible actions still need the owner.
+- In the release path (CI, review, merge into `integration`, the automatic publisher #369, promotions), do not add gates or steps that need an owner click or a proof issuer that does not exist. This does not remove any owner decision listed in `CLAUDE.md` (historical agent instructions; owner-decision restrictions remain binding) or the prohibitions below: production migrations through `production-approval`, new costs, secrets and settings, data deletion and external or irreversible actions still need the owner.
 
 ## Commands
 
@@ -102,6 +103,7 @@ never ask the owner to carry a handoff.
 2. The independent reviewer reads the whole diff and returns PASS / PASS WITH FIXES / FAIL on the
    exact head SHA, as a PR comment (never a GitHub „Approve”), naming its own session and ending with
    the marker `<!-- sc-review-verdict:v1 {"verdict":"PASS","head_sha":"<full SHA>","reviewer":"session_<reviewer>","builder":"session_<builder>"} -->`.
+   For Codex, use the actual execution/session identifier in the existing `session_` format, or `session_` followed by the lowercase SHA-256 digest of the actual unique execution/session identifier when its native format is incompatible. Record its origin and separately identify builder and reviewer in the PR handoff; never fabricate or reuse an identifier, and never imply that a Codex session was Claude. Only a separate reviewer session that actually read and assessed the exact revision may publish its verdict; no self-review or self-merge. The existing publisher's marker, trusted association, current SHA and distinct identity checks remain unchanged.
 3. Fixes are applied by the builder on the same branch; CI reruns; repeat until PASS. Any push after
    a verdict needs a new review.
 4. Before merging, every `chatgpt-codex-connector` finding on any commit of the PR that the current
