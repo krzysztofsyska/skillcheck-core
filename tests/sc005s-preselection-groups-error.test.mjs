@@ -14,6 +14,7 @@ import * as cvBulk from '../lib/cv-bulk.ts';
 import * as currency from '../lib/preselection-currency.ts';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 
 const DIR = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/';
@@ -108,6 +109,7 @@ async function render({ role = 'owner', groups = { data: groupRows, error: null 
     [LIB + 'application-withdrawal']: withdrawal,
     [LIB + 'recruitment-status']: recruitmentStatus,
     [LIB + 'screening-closed']: screeningClosed,
+    [LIB + 'shortlist-test-states']: shortlistTestStates,
     [LIB + 'preselection-currency']: currency,
     [LIB + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => false },
     './assessment-forms': { StageForm: () => null, StageControls: () => null },

@@ -5,12 +5,6 @@ on:
       - 'lib/voice/retell-agent.ts'
       - 'tests/retell-agent-readonly.test.mjs'
       - '.github/workflows/retell-readonly-tests.yml'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'lib/voice/retell-agent.ts'
-      - 'tests/retell-agent-readonly.test.mjs'
-      - '.github/workflows/retell-readonly-tests.yml'
 permissions:
   contents: read
 jobs:

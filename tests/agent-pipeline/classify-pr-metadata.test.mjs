@@ -14,7 +14,7 @@ const header = (over = {}) => Object.entries({
   REVIEW_VERDICT: 'PENDING', PROMOTION: 'NO', ...over,
 }).map(([k, v]) => `${k}: ${v}`).join('\n');
 const migration = ['supabase/migrations/20990101000000_x.sql', 'lib/voice/x.ts'];
-const run = (body, files = migration) => classify({ files, body, base: 'integration', headRef: 'claude/x' });
+const run = (body, files = migration) => classify({ files, body, base: 'main', headRef: 'claude/x' });
 
 test('a migration with exactly LEVEL: L3 passes; L2 is refused and says what was read and why', () => {
   assert.deepEqual(run(header()).errors, []);
@@ -64,4 +64,11 @@ test('missing fields are still reported one by one', () => {
   const bold = run(header().replace('LEVEL: L3', '**LEVEL:** L3'));
   assert.equal(bold.ok, false);
   assert.match(bold.errors.join('\n'), /Missing PR metadata field: LEVEL \(write "LEVEL: <value>" on its own line, plain text, no markdown/);
+});
+
+test('reject retired branches and promotion metadata', () => {
+  for (const [base,headRef] of [['integration','feat/x'],['main','integration'],['main','release/auto-pr-1']]) {
+    assert.equal(classify({files:migration,body:header(),base,headRef}).ok,false);
+  }
+  assert.equal(run(header({PROMOTION:'YES'})).ok,false);
 });

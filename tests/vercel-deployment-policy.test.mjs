@@ -18,14 +18,12 @@ test('SC deployment allowlist keeps ordinary feature commits out of Vercel', () 
   assert.deepEqual(config.git, {
     deploymentEnabled: {
       '**': false,
-      integration: true,
       main: true,
-      'release/**': true,
     },
   });
 });
 
-test('SC deployment examples: integration, main and release are eligible (preview freeze lifted 2026-11-11); everything else is not', () => {
+test('Only main deploys', () => {
   const rules = config.git.deploymentEnabled;
   // Vercel's documented priority: any matching true rule beats a false rule.
   // The assertions above fix the rule set, and these examples test intent.
@@ -35,10 +33,11 @@ test('SC deployment examples: integration, main and release are eligible (previe
     if (pattern === 'release/**') return branch.startsWith('release/');
     return false;
   });
-  for (const branch of ['main', 'integration', 'release/sales-only-20261011', 'release/v1/hotfix']) {
+  for (const branch of ['main']) {
     assert.equal(isEligible(branch), true, branch);
   }
   for (const branch of [
+    'integration', 'release/auto-pr-1', 'release/v1/hotfix',
     'feat/sc-019mvp-free-preselection',
     'feat/sc-021-ai-gateway-foundation',
     'fix/sc005-safe-diagnostics',

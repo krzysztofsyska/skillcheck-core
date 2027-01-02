@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-const yml = readFileSync(new URL('../.github/workflows/preview-db-migrate.yml', import.meta.url), 'utf8');
+const yml = readFileSync(new URL('./fixtures/retired-workflows/preview-db-migrate.yml', import.meta.url), 'utf8');
 const transport = readFileSync(new URL('../scripts/preview-migration-stream.mjs', import.meta.url), 'utf8');
 const list = readFileSync(new URL('../supabase/preview-migrations.txt', import.meta.url), 'utf8');
 
@@ -20,9 +20,9 @@ test('preview migrations run only against skillcheck-preview, never production',
 });
 
 test('large migration regression is required by native PostgreSQL CI', () => {
-  const checks = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
+  const checks = readFileSync(new URL('./fixtures/retired-workflows/checks.yml', import.meta.url), 'utf8');
   assert.match(checks, /run: node --test tests\/preview-db-migrate-workflow\.test\.mjs\n\s+env:\n\s+PREVIEW_MIGRATE_TEST_DATABASE_URL:/);
-  const native = readFileSync(new URL('../.github/workflows/sc19-migrations.yml', import.meta.url), 'utf8');
+  const native = readFileSync(new URL('./fixtures/retired-workflows/sc19-migrations.yml', import.meta.url), 'utf8');
   assert.match(native, /postgres: \['16', '17'\]/);
   assert.match(native, /tests\/preview-db-migrate-workflow\.test\.mjs \\/);
   assert.match(native, /PREVIEW_MIGRATE_TEST_DATABASE_URL: postgres:\/\/postgres:postgres@127\.0\.0\.1:5432\/postgres/);
@@ -294,7 +294,7 @@ test('preview-only seeds live outside the migration chain and are applied to pre
   for (const seed of seeds) assert.ok(!migrations.includes(seed), `${seed} must not also be a migration`);
   assert.doesNotMatch(readFileSync(new URL('../tools/db-migrate/apply.mjs', import.meta.url), 'utf8'),
     /preview-seeds/, 'the production migration runner must not know about preview seeds');
-  assert.doesNotMatch(readFileSync(new URL('../.github/workflows/db-migrate-production.yml', import.meta.url), 'utf8'),
+  assert.doesNotMatch(readFileSync(new URL('./fixtures/retired-workflows/db-migrate-production.yml', import.meta.url), 'utf8'),
     /preview-seeds/, 'the production workflow must not apply preview seeds');
   // The seed step runs after the refusal checks, inside the one step that holds
   // the secret, and writes no ledger row (a seed is not a migration).

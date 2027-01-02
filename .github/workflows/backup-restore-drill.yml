@@ -4,7 +4,7 @@
 #   -> pg_dump inside this runner
 #   -> pg_restore into a DISPOSABLE Postgres 17.6 container started in this runner
 #   -> completeness check (every table, exact row counts) and the pending migrations of
-#      `integration` applied on top of the restored copy
+#      `main` applied on top of the restored copy
 #   -> report in the run summary (counts and SQLSTATE codes only, never row data).
 # The container, the dump and the report directory are removed at the end. Nothing is restored
 # into any Supabase project; no project is created. No manual start (no workflow_dispatch).
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: integration
+          ref: main
           path: candidate
           persist-credentials: false
           sparse-checkout: supabase/migrations

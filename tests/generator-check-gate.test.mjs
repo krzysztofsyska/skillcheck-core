@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 //      copy and FAIL when any single one of its output files is tampered with (so a missing, empty or
 //      partial `--check` is caught, including a generator with several outputs).
 //   2. WIRING: some workflow step (a non-comment line) runs `node <script> --check`, and the workflow that
-//      runs it triggers on both pull_request and push for a change to the script (an absent `paths` filter
+//      runs it triggers on pull_request for a change to the script (an absent `paths` filter
 //      counts as "always"; the `on.<trigger>.paths` lists are parsed, not text-matched).
 //   3. Generators whose output lands in supabase/ must be run by sc19-migrations.yml (the Migrations job),
 //      before the step that downloads PostgreSQL clients from the network.
@@ -148,7 +148,7 @@ export const checkLines = (text, script) => text.split('\n').map((line, index) =
 
 const workflowFiles = readdirSync(join(root, '.github/workflows')).filter(name => /\.ya?ml$/.test(name));
 const workflows = Object.fromEntries(workflowFiles.map(name => [name, read(`.github/workflows/${name}`)]));
-export const wiredIn = (script, files) => Object.entries(files).filter(([, text]) => checkLines(text, script).length > 0 && ['pull_request', 'push'].every(trigger => triggerCovers(parseTriggers(text), trigger, script))).map(([name]) => name);
+export const wiredIn = (script, files) => Object.entries(files).filter(([, text]) => checkLines(text, script).length > 0 && triggerCovers(parseTriggers(text), 'pull_request', script)).map(([name]) => name);
 
 // ---- behavioural check in a throw-away copy ------------------------------------------------------------------
 const OLD = new Date('2000-01-01T00:00:00Z');
@@ -209,10 +209,10 @@ test('every exemption still matches a writer (no stale exemptions)', () => {
   for (const [script, { why }] of Object.entries(RUNTIME_PINNED)) { assert.ok(generators.includes(script), `stale runtime pin: ${script}`); assert.ok(why); }
 });
 
-test('every generator is run with --check by a workflow that triggers on pull_request and push for it', () => {
+test('every generator is run with --check by a workflow that triggers on pull_request for it', () => {
   for (const script of generators) {
     assert.ok(wiredIn(script, workflows).length > 0,
-      `no workflow step (outside comments) runs "node ${script} --check" in a workflow whose pull_request and push triggers cover ${script}`);
+      `no workflow step (outside comments) runs "node ${script} --check" in a workflow whose pull_request triggers cover ${script}`);
   }
 });
 
@@ -227,7 +227,7 @@ test('generators writing supabase/ run in the Migrations workflow before the net
     const hits = checkLines(workflows[MIGRATIONS_WORKFLOW], script);
     assert.ok(hits.length > 0, `${MIGRATIONS_WORKFLOW} does not run: node ${script} --check`);
     assert.equal(wiredIn(script, { [MIGRATIONS_WORKFLOW]: workflows[MIGRATIONS_WORKFLOW] }).length, 1,
-      `${MIGRATIONS_WORKFLOW} pull_request and push path filters must both cover ${script}`);
+      `${MIGRATIONS_WORKFLOW} pull_request path filters must cover ${script}`);
     assert.ok(hits.every(({ index }) => index < networkLine), `${script} --check must run before "${NETWORK_STEP}" (offline checks must not depend on the network)`);
   }
 });
@@ -297,7 +297,7 @@ for (const script of Object.keys(RUNTIME_PINNED)) {
 test('every runtime-pinned generator runs --check in a workflow that pins an exact Node version', () => {
   for (const script of Object.keys(RUNTIME_PINNED)) {
     const exact = wiredIn(script, workflows).filter(name => exactNodePin(workflows[name]));
-    assert.ok(exact.length > 0, `${script}: no workflow that runs its --check (and triggers on pull_request and push) pins an exact node-version such as '24.19.0'`);
+    assert.ok(exact.length > 0, `${script}: no workflow that runs its --check (and triggers on pull_request) pins an exact node-version such as '24.19.0'`);
   }
 });
 
@@ -310,8 +310,8 @@ test('the gate rules reject unwired, commented-out and one-sided workflows', () 
   const inline = "  pull_request:\n    paths: ['scripts/a-*.mjs']\n  push:\n    paths: ['scripts/a-*.mjs']";
   assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(both, '- run: node scripts/a.mjs --check') }), ['w']);
   assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(both, '# - run: node scripts/a.mjs --check') }), [], 'a YAML comment is not a step');
-  assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(prOnly, '- run: node scripts/a.mjs --check') }), [], 'push filter must cover it too');
-  assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(dup, '- run: node scripts/a.mjs --check') }), [], 'two entries under one trigger are not two triggers');
+  assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(prOnly, '- run: node scripts/a.mjs --check') }), ['w'], 'PR coverage suffices');
+  assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(dup, '- run: node scripts/a.mjs --check') }), ['w'], 'duplicate PR paths still cover the file');
   assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(both, '- run: node scripts/b.mjs --check') }), [], 'a different generator does not count');
   assert.deepEqual(wiredIn('scripts/a.mjs', { w: wf(always, '- run: node scripts/a.mjs --check') }), ['w'], 'no paths filter means always');
   assert.deepEqual(wiredIn('scripts/a-b.mjs', { w: wf(inline, '- run: node scripts/a-b.mjs --check && echo ok') }), ['w'], 'inline lists and globs');

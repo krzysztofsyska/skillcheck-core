@@ -63,7 +63,7 @@ body:
     attributes:
       label: Merge gates
       options:
-        - label: Current CI and independent review authorize integration merge; routine owner acceptance does not
+        - label: Current CI and independent review authorize reviewed task PR merge into main; routine owner acceptance does not
           required: true
         - label: Production approval is required before production promotion/deploy
           required: true

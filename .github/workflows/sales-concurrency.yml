@@ -1,6 +1,6 @@
 name: Sales PostgreSQL acceptance
 on:
-  push:
+  pull_request:
     paths:
       - '.github/workflows/sales-concurrency.yml'
       - 'tests/prepare-sales-concurrency.mjs'

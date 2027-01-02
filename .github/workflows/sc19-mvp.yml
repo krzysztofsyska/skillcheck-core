@@ -1,7 +1,5 @@
 name: SC-019 MVP checks
 on:
-  push:
-    branches: [feat/sc-019mvp-free-preselection]
   pull_request:
     paths:
       - 'docs/prototypes/sc-019-mvp-credits.sql'

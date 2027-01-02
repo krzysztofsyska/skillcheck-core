@@ -18,25 +18,6 @@ on:
       - 'tsconfig.json'
       - 'docs/sc010c-offline-preparation-handoff.md'
       - '.github/workflows/voice-preparation.yml'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'lib/**'
-      - 'components/voice/**'
-      - 'app/api/voice/**'
-      - 'config/retell/**'
-      - 'db/**'
-      - 'supabase/migrations/**'
-      - 'tests/helpers/**'
-      - 'tests/voice-*.test.mjs'
-      - 'tests/retell-*.test.mjs'
-      - 'tests/contact-verification.test.mjs'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
-      - 'docs/sc010c-offline-preparation-handoff.md'
-      - '.github/workflows/voice-preparation.yml'
-
 permissions:
   contents: read
 

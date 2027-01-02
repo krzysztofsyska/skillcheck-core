@@ -55,11 +55,8 @@ export function classify({ files, body, base, headRef }) {
       .filter(Boolean).join(', ');
     errors.push(`DB, security, or controller changes require LEVEL: L3 (read: ${metadata.LEVEL}; because of: ${why})`);
   }
-  // #369: besides integration -> main, the automatic publisher opens release/auto-* -> main PRs
-  // (one reviewed PR cherry-picked onto main, or its automatic revert).
-  const releaseHead = headRef === 'integration' || /^release\/auto-[a-z0-9-]{1,60}$/.test(headRef ?? '');
-  if (base === 'main' && (!releaseHead || metadata.PROMOTION !== 'YES')) {
-    errors.push('Only an integration -> main promotion or an automatic release/auto-* release may target main');
+  if (base !== 'main' || !headRef || ['main','integration'].includes(headRef) || headRef.startsWith('release/') || metadata.PROMOTION !== 'NO') {
+    errors.push('Use a task branch targeting main with PROMOTION: NO');
   }
   return {
     ok: errors.length === 0,
@@ -108,7 +105,7 @@ function main() {
   };
   let body = '';
   let files = [];
-  let base = 'integration';
+  let base = 'main';
   let headRef = '';
   if (readArg('--body-file')) {
     body = readFileSync(readArg('--body-file'), 'utf8');
@@ -118,7 +115,7 @@ function main() {
   } else if (process.env.GITHUB_EVENT_PATH) {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
     body = event.pull_request?.body ?? '';
-    base = event.pull_request?.base?.ref ?? 'integration';
+    base = event.pull_request?.base?.ref ?? '';
     headRef = event.pull_request?.head?.ref ?? '';
     files = changedFiles(base);
   } else {

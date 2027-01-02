@@ -46,9 +46,9 @@ test('offline intake validator checks final diff and every commit but NEVER auth
   assert.equal(classify({files,base:'main',headRef:good.headRef,body}).ok,false);
 });
 
-test('unchanged standard promotion from integration is still valid',()=>{
+test('integration promotions are retired',()=>{
   const standard=classify({files:['app/rozmowa/page.tsx'],body,base:'main',headRef:'integration'});
-  assert.equal(standard.ok,true);
+  assert.equal(standard.ok,false);
   const out=classify({files,body,base:'main',headRef:good.headRef});
   assert.equal(out.ok,false);
   const bypass=classify({files,body:body.replace('PROMOTION: YES','PROMOTION: NO'),base:'main',headRef:good.headRef});
@@ -126,5 +126,5 @@ test('PR-provided owner metadata is never accepted as independent approval',()=>
   const fakeApprovals=body.replace('OWNER_APPROVAL: APPROVED','OWNER_APPROVAL: APPROVED\nREVIEW_VERDICT: PASS');
   assert.equal(classify({files,base:'main',headRef:good.headRef,body:fakeApprovals}).ok,false);
   assert.equal(check({}).authorizedForProduction,false);
-  assert.equal(classify({files:['app/preselekcja/page.tsx'],body:body.replace('PROMOTION: YES','PROMOTION: NO'),base:'integration',headRef:'feat/landing'}).ok,true);
+  assert.equal(classify({files:['app/preselekcja/page.tsx'],body:body.replace('PROMOTION: YES','PROMOTION: NO'),base:'main',headRef:'feat/landing'}).ok,true);
 });

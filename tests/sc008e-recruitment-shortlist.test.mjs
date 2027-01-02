@@ -11,6 +11,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as recruitmentStatus from '../lib/recruitment-status.ts';
 import * as screeningClosed from '../lib/screening-closed.ts';
+import * as shortlistTestStates from '../lib/shortlist-test-states.ts';
 import * as withdrawal from '../lib/application-withdrawal.ts';
 
 const RECRUITMENT_PAGE = 'app/dashboard/[companyId]/recruitments/[recruitmentId]/page.tsx';
@@ -116,6 +117,7 @@ async function render({ role = 'owner', pairs = [], entries = [], ...options }) 
     [LIB + 'recruitment-status']: recruitmentStatus,
     [LIB + 'screening-closed']: screeningClosed,
     [LIB + 'assessment-center-preview']: { assessmentCenterPreviewEnabled: () => false },
+    [LIB + 'shortlist-test-states']: shortlistTestStates,
     [LIB + 'preselection-currency']: {
       loadCurrentRanking: async () => new Map(),
       withGroupCurrency: rows => rows,

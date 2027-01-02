@@ -16,8 +16,6 @@ on:
       - 'tests/voice-interview-plan.test.mjs'
       - '.github/workflows/voice-mvp-free-preselekcja.yml'
       - 'docs/sc-voice-mvp-free-preselekcja.md'
-  push:
-    branches: [feat/sc-voice-mvp-free-preselekcja-offline]
 permissions:
   contents: read
 jobs:

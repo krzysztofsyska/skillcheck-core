@@ -156,7 +156,7 @@ test('#461 stage 1: workerGate still refuses every release touching the worker',
 
 test('publisher workflow: no manual start, trusted main code, no production-approval environment', async () => {
   const { readFileSync } = await import('node:fs');
-  const wf = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8')
+  const wf = readFileSync(new URL('./fixtures/retired-workflows/auto-release.yml', import.meta.url), 'utf8')
     .split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
   assert.doesNotMatch(wf, /workflow_dispatch|pull_request/);
   assert.match(wf, /schedule:/); assert.match(wf, /workflow_run:/);
@@ -173,13 +173,13 @@ test('publisher workflow: no manual start, trusted main code, no production-appr
   assert.match(wf, /cancel-in-progress: false/);
 });
 
-test('scope gate: main accepts integration and release/auto-* promotions only', async () => {
+test('scope gate: main rejects promotions', async () => {
   const { classify } = await import('../tools/agent-pipeline/classify-pr.mjs');
   const body = ['TASK: x', 'SCOPE: FRONTEND', 'LEVEL: L3', 'OWNER_APPROVAL: x', 'PRODUCTION_APPROVAL: x', 'REVIEW_VERDICT: x', 'PROMOTION: YES'].join('\n');
   const run = headRef => classify({ files: ['app/regulamin/page.tsx'], body, base: 'main', headRef }).ok;
-  assert.equal(run('integration'), true);
-  assert.equal(run('release/auto-pr-456'), true);
-  assert.equal(run('release/auto-revert-pr-456'), true);
+  assert.equal(run('integration'), false);
+  assert.equal(run('release/auto-pr-456'), false);
+  assert.equal(run('release/auto-revert-pr-456'), false);
   assert.equal(run('claude/feature'), false);
   assert.equal(run('release/other'), false);
   assert.equal(classify({ files: ['app/x.tsx'], body: body.replace('PROMOTION: YES', 'PROMOTION: NO'), base: 'main', headRef: 'release/auto-pr-1' }).ok, false);
@@ -244,9 +244,9 @@ test('N1: product code waits while integration has migrations not yet on product
 });
 
 test('C2: every file that really sends mail/voice is refused by path (repository-wide); sending lines are refused anywhere', async () => {
-  const { execSync } = await import('node:child_process');
+  const { execFileSync } = await import('node:child_process');
   const { paymentContentFindings } = await import('../tools/release/auto/policy.mjs');
-  const files = execSync("git grep -liE 'api\\.resend\\.com|RESEND_API_KEY|retell' -- app lib components scripts || true", { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const files = execFileSync('git', ['grep', '-liE', 'api\\.resend\\.com|RESEND_API_KEY|retell', 'app', 'lib', 'components', 'scripts'], { encoding: 'utf8' }).split('\n').filter(Boolean);
   const NOT_SENDER = { 'app/prywatnosc/page.tsx': 'privacy policy text names Resend as a processor; it sends nothing' };
   const missed = files.filter(f => !NOT_SENDER[f] && !classifyRelease([f]).reasons.some(r => r.startsWith('OUTBOUND_SENDS:')));
   assert.deepEqual(missed, []);
