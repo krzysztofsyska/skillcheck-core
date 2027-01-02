@@ -58,6 +58,26 @@ Zanim zaczniesz zadanie, przekaż je właściwemu podagentowi z .claude/agents:
 - literówki, teksty, drobne zmiany -> drobne-poprawki
 Sam rób tylko planowanie i przegląd. Oszczędzaj limit: proste rzeczy zawsze do drobne-poprawki.
 
-## Status report
+## Status report at the end of every session
 
-Report the change, focused test results and blockers briefly in Polish. Never include secrets or personal data. No automatic external reports.
+At the end of every work session the builder session (never a reviewer subagent) overwrites the
+status report on the owner's Google Drive.
+
+- Folder „Status projektów”, Drive folder id `1FGhTxEBZolwbfXPcxq2KyaCGTc6-WdHD`. File
+  `Status - SkillCheck.md`.
+- Always OVERWRITE, never create copies. If the tool cannot replace content in place: create the new
+  file in that folder, then move to the trash every other file in that folder named exactly
+  `Status - SkillCheck.md`. Never trash, delete or edit anything else, never delete permanently,
+  never change sharing.
+- Content comes from `docs/ROADMAP.md` (same items and statuses), short, in Polish, no jargon:
+  1. date and time (Europe/Warsaw);
+  2. stages 1–4 and items R1–R6 with status and one sentence on what is left;
+  3. what was done in this session;
+  4. blockers and decisions waiting for the owner;
+  5. next 3 steps;
+  6. under „Dla agentów (techniczne)”: branch, last commit, whether the latest Vercel deployment
+     succeeded (read deployment status only; never tools that create share or bypass links).
+- Never put secrets, keys, environment values, passwords or connection strings in the report, nor
+  candidate or customer personal data.
+- If the Drive connector is unavailable, say in the final report that the status report was not
+  updated and why.

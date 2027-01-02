@@ -20,9 +20,9 @@ test('preview migrations run only against skillcheck-preview, never production',
 });
 
 test('large migration regression is required by native PostgreSQL CI', () => {
-  const checks = readFileSync(new URL('./fixtures/retired-workflows/checks.yml', import.meta.url), 'utf8');
+  const checks = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
   assert.match(checks, /run: node --test tests\/preview-db-migrate-workflow\.test\.mjs\n\s+env:\n\s+PREVIEW_MIGRATE_TEST_DATABASE_URL:/);
-  const native = readFileSync(new URL('./fixtures/retired-workflows/sc19-migrations.yml', import.meta.url), 'utf8');
+  const native = readFileSync(new URL('../.github/workflows/sc19-migrations.yml', import.meta.url), 'utf8');
   assert.match(native, /postgres: \['16', '17'\]/);
   assert.match(native, /tests\/preview-db-migrate-workflow\.test\.mjs \\/);
   assert.match(native, /PREVIEW_MIGRATE_TEST_DATABASE_URL: postgres:\/\/postgres:postgres@127\.0\.0\.1:5432\/postgres/);
@@ -48,18 +48,14 @@ test('every listed migration exists and is a checked-in file name', () => {
   assert.deepEqual([...entries].sort(), entries, 'listed in migration order');
 });
 
-// The list is an allowlist, so an existing migration that nobody added is simply
-// never applied to preview: the objects it creates are missing there and the
-// feature fails at runtime with no failing check anywhere. The test above only
-// proves that listed entries exist, which cannot catch that.
-//
-// The set to check is therefore the CHAIN TAIL — every migration ordered after
-// M13 — and not migrations matching a name token. A name pattern (/sc019_|sc19_/)
-// silently misses the next migration of this very chain if it is named anything
-// else: `20261110000000_p24_provider_keys.sql` (the Przelewy24 adapter and its
-// keys, the likely next step) matches nothing and would never reach preview with
-// every check still green. The tail is derived from the file names, so a new
-// migration is in scope the moment it is checked in, whatever it is called.
+// Freeze historical coverage at the last migration actually deployed on Preview.
+// Later migrations use only the production workflow after isolated testing.
+const lastPreview = '20261228180000_r1_shortlist_test_states.sql';
+test('the legacy publisher and hosted preview workflows remain disabled', () => {
+  for (const name of ['auto-release','preview-db-migrate','preview-ai-smoke']) {
+    assert.equal(existsSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url)), false);
+  }
+});
 const previewChainTail = '20261021084732_sc019_credits_payments_inventory.sql';
 const previewExempt = new Map([
   // M13 and everything up to it was applied to preview before this list existed;
@@ -76,12 +72,13 @@ const previewExempt = new Map([
   ['20261102090000_sales_leads_enable.sql',
     'data switch that is deliberately a no-op on preview (no request signing secret there), and the contact form stays off on preview'],
 ]);
-test('every migration after the chain tail reaches preview, or is exempted with a reason', () => {
+test('archived Preview manifest covers the historical chain', () => {
   const entries = new Set(list.split('\n').map(l => l.replace(/#.*/, '').trim()).filter(Boolean));
   const all = readdirSync(new URL('../supabase/migrations/', import.meta.url))
     .filter(name => name.endsWith('.sql')).sort();
   assert.ok(all.includes(previewChainTail), `the chain tail ${previewChainTail} must exist`);
-  const tail = all.filter(name => name > previewChainTail);
+  assert.ok(entries.has(lastPreview));
+  const tail = all.filter(name => name > previewChainTail && name <= lastPreview);
   assert.ok(tail.length >= 3, 'the chain tail must be discoverable');
   const missing = tail.filter(name => !entries.has(name) && !previewExempt.has(name));
   assert.deepEqual(missing, [],
@@ -294,7 +291,7 @@ test('preview-only seeds live outside the migration chain and are applied to pre
   for (const seed of seeds) assert.ok(!migrations.includes(seed), `${seed} must not also be a migration`);
   assert.doesNotMatch(readFileSync(new URL('../tools/db-migrate/apply.mjs', import.meta.url), 'utf8'),
     /preview-seeds/, 'the production migration runner must not know about preview seeds');
-  assert.doesNotMatch(readFileSync(new URL('./fixtures/retired-workflows/db-migrate-production.yml', import.meta.url), 'utf8'),
+  assert.doesNotMatch(readFileSync(new URL('../.github/workflows/db-migrate-production.yml', import.meta.url), 'utf8'),
     /preview-seeds/, 'the production workflow must not apply preview seeds');
   // The seed step runs after the refusal checks, inside the one step that holds
   // the secret, and writes no ledger row (a seed is not a migration).

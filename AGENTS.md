@@ -90,7 +90,7 @@ never ask the owner to carry a handoff.
 
 ## Production loop
 
-List migrations and rollback steps in the same PR. Changes must tolerate the schema before migration. Never bypass required checks or independent review.
+List migrations and rollback steps in the same PR. Changes must tolerate the schema before migration. Never bypass required checks or independent review. After merge, check Vercel Production for the merged SHA and smoke-test public pages read-only. Report failures immediately and prepare a reviewed revert.
 
 ## Prohibited actions without explicit owner production approval
 
