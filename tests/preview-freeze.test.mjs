@@ -48,7 +48,7 @@ test('checked-in policy is RELEASED (freeze lifted 2026-11-11), keeps the histor
 
 for (const [file, job] of [['preview-db-migrate.yml', 'migrate'], ['preview-ai-smoke.yml', 'smoke']]) {
   test(`${file}: trusted preflight gates environment and secrets at job level`, () => {
-    const yml = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    const yml = readFileSync(new URL(`./fixtures/retired-workflows/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
     const preflight = yml.split('  preflight:\n')[1]?.split(`  ${job}:\n`)[0];
     assert.ok(preflight);
     assert.match(preflight, /ref: refs\/heads\/integration\n/);

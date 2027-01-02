@@ -148,6 +148,7 @@ type ExpectedFunctions =
   | "ac_assign_pair" | "ac_find_pair" | "ac_read_pair" | "ac_submit_sheet"
   | "list_competency_test_attempts"
   | "list_competency_test_access"
+  | "list_recruitment_competency_test_states"
   | "create_competency_test_grant"
   | "rotate_competency_test_grant"
   | "revoke_competency_test_grant"

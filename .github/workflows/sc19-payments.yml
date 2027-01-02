@@ -20,8 +20,6 @@ on:
       - 'docs/prototypes/sc-019-mvp-credits.sql'
       - 'docs/sc19-payments-handoff.md'
       - '.github/workflows/sc19-payments.yml'
-  push:
-    branches: [feat/sc19-payment-core-20261016]
 permissions:
   contents: read
 jobs:

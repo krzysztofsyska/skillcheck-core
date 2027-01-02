@@ -6,13 +6,6 @@ on:
       - 'lib/voice/fake-provider.ts'
       - 'tests/voice-provider.test.mjs'
       - '.github/workflows/voice-provider-tests.yml'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'lib/voice/provider.ts'
-      - 'lib/voice/fake-provider.ts'
-      - 'tests/voice-provider.test.mjs'
-      - '.github/workflows/voice-provider-tests.yml'
 permissions:
   contents: read
 jobs:

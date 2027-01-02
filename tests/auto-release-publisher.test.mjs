@@ -424,7 +424,7 @@ test('C5: the App installation token is refreshed before it expires (runs can ou
 
 test('C5: workflow passes only the App credentials to the publisher; no one-hour action token', async () => {
   const { readFileSync } = await import('node:fs');
-  const wf = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8');
+  const wf = readFileSync(new URL('./fixtures/retired-workflows/auto-release.yml', import.meta.url), 'utf8');
   assert.doesNotMatch(wf, /create-github-app-token/);
   assert.match(wf, /APP_PRIVATE_KEY: \$\{\{ secrets\.AGENT_PIPELINE_APP_PRIVATE_KEY \}\}/);
 });
@@ -652,7 +652,7 @@ test('#461: worker deployer runs the CLI on a worktree of the exact main SHA, wi
 
 test('#461 stage 1: workflow sets up the pinned Supabase CLI and passes the token to the publisher only', async () => {
   const { readFileSync } = await import('node:fs');
-  const wf = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8')
+  const wf = readFileSync(new URL('./fixtures/retired-workflows/auto-release.yml', import.meta.url), 'utf8')
     .split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
   assert.match(wf, /uses: supabase\/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1\.7\.3\n\s+with:\n\s+version: 2\.121\.0/);
   assert.match(wf, /environment: agent-control/);

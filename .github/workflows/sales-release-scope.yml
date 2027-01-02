@@ -4,7 +4,7 @@ name: Sales Release Scope
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
-    branches: [integration]
+    branches: [main]
     paths:
       - 'tools/agent-pipeline/lib/sales-release.mjs'
       - 'tools/agent-pipeline/classify-pr.mjs'

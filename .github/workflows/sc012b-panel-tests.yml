@@ -10,17 +10,6 @@ on:
       - '.github/workflows/sc012b-panel-tests.yml'
       - 'package.json'
       - 'package-lock.json'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'lib/voice/plan-panel-state.ts'
-      - 'components/voice/VoicePlanApprovalPanel.tsx'
-      - 'tests/voice-plan-panel-state.test.mjs'
-      - 'tests/voice-plan-panel-component.test.mjs'
-      - 'tests/voice-plan-panel-react-state.test.mjs'
-      - '.github/workflows/sc012b-panel-tests.yml'
-      - 'package.json'
-      - 'package-lock.json'
 permissions:
   contents: read
 jobs:

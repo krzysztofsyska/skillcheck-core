@@ -719,6 +719,8 @@ export type Database = {
       ac_session_record_entry: {Args:{session:string;application:string;stage:string|null;entry_kind:string;entry:Json};Returns:string};
       ac_session_find: {Args:{recruitment:string};Returns:string|null};
       ac_session_read: {Args:{session:string};Returns:Json};
+      /** SC-014ag: [{applicationId, state}] of the current shortlist, checked in lib/shortlist-test-states.ts. */
+      list_recruitment_competency_test_states: { Args:{target:string}; Returns:Json };
       list_competency_test_access: { Args:{target:string}; Returns:Json };
       create_competency_test_grant: { Args:{target_application:string;target_definition:string;start_by:string;request_key:string}; Returns:Json };
       rotate_competency_test_grant: { Args:{target:string;expected_revision:number;request_key:string}; Returns:Json };

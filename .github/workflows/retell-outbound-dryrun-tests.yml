@@ -17,24 +17,6 @@ on:
       - 'scripts/retell-config.mjs'
       - 'tests/retell-config.test.mjs'
       - '.github/workflows/retell-outbound-dryrun-tests.yml'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'lib/voice/retell-outbound-draft.ts'
-      - 'lib/voice/provider.ts'
-      - 'lib/voice/interview-plan.ts'
-      - 'lib/voice/mvp-package-gate.ts'
-      - 'lib/behavior-guide.ts'
-      - 'lib/position-fields.ts'
-      - 'lib/screening.ts'
-      - 'tests/voice-interview-plan.test.mjs'
-      - 'tests/voice-provider.test.mjs'
-      - 'tests/retell-outbound-draft.test.mjs'
-      - 'lib/voice/retell-config-profile.ts'
-      - 'config/retell/**'
-      - 'scripts/retell-config.mjs'
-      - 'tests/retell-config.test.mjs'
-      - '.github/workflows/retell-outbound-dryrun-tests.yml'
 permissions:
   contents: read
 jobs:

@@ -11,18 +11,6 @@ on:
       - '.github/workflows/sc012b-schema-prototype.yml'
       - 'package.json'
       - 'package-lock.json'
-  push:
-    branches: [integration, main]
-    paths:
-      - 'db/prototypes/sc012b-plan-schema.sql'
-      - 'tests/voice-plan-schema-prototype.test.mjs'
-      - 'tests/voice-plan-schema-concurrency.test.mjs'
-      - 'tests/helpers/sc012b-release-cas-test-only.sql'
-      - 'tests/helpers/screening-ranking-fixture.mjs'
-      - 'supabase/migrations/**'
-      - '.github/workflows/sc012b-schema-prototype.yml'
-      - 'package.json'
-      - 'package-lock.json'
 permissions:
   contents: read
 jobs:

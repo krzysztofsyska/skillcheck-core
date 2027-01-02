@@ -221,7 +221,7 @@ test('#491: backup evidence reader: GET only, fail closed, keeps status and time
 });
 
 test('#491: workflow: secret only in the auto-migrate jobs, App keys never there, no production-approval', () => {
-  const wf = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8')
+  const wf = readFileSync(new URL('./fixtures/retired-workflows/auto-release.yml', import.meta.url), 'utf8')
     .split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
   const jobs = Object.fromEntries(wf.slice(wf.indexOf('\njobs:\n')).split(/\n(?=  [a-z]+:\n)/).slice(1).map(b => [b.match(/^ {2}([a-z]+):/)[1], b]));
   assert.deepEqual(Object.keys(jobs), ['executor', 'publish', 'migrate', 'finish']);

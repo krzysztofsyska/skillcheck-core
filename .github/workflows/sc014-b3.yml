@@ -30,35 +30,6 @@ on:
       - 'docs/sc-014-b2-handoff.md'
       - 'package.json'
       - 'package-lock.json'
-  push:
-    branches: [integration]
-    paths:
-      - 'app/zadanie-kompetencyjne/**'
-      - 'lib/competency-candidate-document.ts'
-      - 'lib/competency-staff-response.ts'
-      - 'lib/competency-staff.ts'
-      - 'lib/competency-postgres-limiter.ts'
-      - 'app/dashboard/**/competency-forms.tsx'
-      - 'app/dashboard/**/competency-actions.ts'
-      - 'tests/competency-active-*.mjs'
-      - 'tests/helpers/competency-active-fixture.mjs'
-      - 'supabase/migrations/*sc_wer*'
-      - 'tests/competency-candidate-journey.test.mjs'
-      - 'tests/competency-candidate-document.test.mjs'
-      - 'app/api/competency/attempt/**'
-      - 'lib/competency-attempt-broker*.ts'
-      - 'lib/competency-attempt-transport.ts'
-      - 'lib/competency-broker-*.ts'
-      - 'tests/competency-broker-*'
-      - 'tests/helpers/competency-broker-*'
-      - '.github/workflows/sc014-b3.yml'
-      - 'db/isolated/sc014-b2-*.sql'
-      - 'scripts/sc014-b2-compose.mjs'
-      - 'db/isolated/sc010-r4-voice-retention.sql'
-      - 'docs/prototypes/sc-019-mvp-credits.sql'
-      - 'tests/helpers/competency-attempt-fixture.mjs'
-      - 'package.json'
-      - 'package-lock.json'
 permissions:
   contents: read
 jobs:

@@ -17,7 +17,7 @@ test('background pump: main-only schedule, one secret, no write permissions', ()
 });
 
 test('preview AI smoke: preview-only, bounded, secrets only in the preview-db environment', () => {
-  const yml = read('preview-ai-smoke.yml');
+  const yml = readFileSync(new URL('./fixtures/retired-workflows/preview-ai-smoke.yml', import.meta.url), 'utf8');
   const triggers = yml.slice(yml.indexOf('\non:'), yml.indexOf('\npermissions:'));
   assert.match(triggers, /- 'preview-ai\/\*\*'/);
   assert.doesNotMatch(triggers, /main|integration|pull_request|schedule/);

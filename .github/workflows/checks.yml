@@ -1,9 +1,5 @@
 name: Checks
 on:
-  push:
-    branches:
-      - main
-      - integration
   pull_request:
 permissions:
   contents: read
@@ -31,7 +27,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test tests/vercel-deployment-policy.test.mjs
+      - run: node --test tests/agent-pipeline/classify-pr-metadata.test.mjs tests/vercel-deployment-policy.test.mjs
       - run: node --test tests/migration-rollback-pairs.test.mjs
       - run: node --test tests/generator-check-gate.test.mjs
       - run: node --test tests/release-promotion-manifest.test.mjs
